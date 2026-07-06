@@ -820,6 +820,52 @@ namespace IPRO.DataAccess.Migrations
                     b.ToTable("OperateLogs");
                 });
 
+            modelBuilder.Entity("IPRO.Entities.PackageFeature", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("BillingRuleId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("FeatureCode")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<string>("FeatureName")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .HasColumnType("varchar(180)");
+
+                    b.Property<bool>("IsIncluded")
+                        .HasColumnType("tinyint(1)");
+
+                    b.Property<string>("LimitLabel")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("varchar(120)");
+
+                    b.Property<int?>("LimitValue")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BillingRuleId", "FeatureCode")
+                        .IsUnique();
+
+                    b.ToTable("PackageFeatures");
+                });
+
             modelBuilder.Entity("IPRO.Entities.Scheduler", b =>
                 {
                     b.Property<int>("Id")
@@ -1055,6 +1101,17 @@ namespace IPRO.DataAccess.Migrations
                     b.Navigation("NewsLetter");
                 });
 
+            modelBuilder.Entity("IPRO.Entities.PackageFeature", b =>
+                {
+                    b.HasOne("IPRO.Entities.BillingRule", "BillingRule")
+                        .WithMany("Features")
+                        .HasForeignKey("BillingRuleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("BillingRule");
+                });
+
             modelBuilder.Entity("IPRO.Entities.AgentUser", b =>
                 {
                     b.Navigation("Billings");
@@ -1069,6 +1126,11 @@ namespace IPRO.DataAccess.Migrations
             modelBuilder.Entity("IPRO.Entities.Billing", b =>
                 {
                     b.Navigation("Invoices");
+                });
+
+            modelBuilder.Entity("IPRO.Entities.BillingRule", b =>
+                {
+                    b.Navigation("Features");
                 });
 
             modelBuilder.Entity("IPRO.Entities.Client", b =>
