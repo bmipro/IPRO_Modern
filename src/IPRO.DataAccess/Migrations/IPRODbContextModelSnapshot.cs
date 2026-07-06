@@ -903,6 +903,77 @@ namespace IPRO.DataAccess.Migrations
                     b.ToTable("Schedulers");
                 });
 
+            modelBuilder.Entity("IPRO.Entities.SubscriptionChange", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AgentUserId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("AmountDue")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<DateTime?>("AppliedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int?>("BillingId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("CancelledAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("ChangeType")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("varchar(3)");
+
+                    b.Property<int?>("CurrentBillingRuleId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("EffectiveDate")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("Period")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("ProratedCharge")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<decimal>("ProratedCredit")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<int>("RequestedBillingRuleId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgentUserId");
+
+                    b.HasIndex("BillingId");
+
+                    b.HasIndex("CurrentBillingRuleId");
+
+                    b.HasIndex("RequestedBillingRuleId");
+
+                    b.ToTable("SubscriptionChanges");
+                });
+
             modelBuilder.Entity("IPRO.Entities.Testimonial", b =>
                 {
                     b.Property<int>("Id")
@@ -1110,6 +1181,39 @@ namespace IPRO.DataAccess.Migrations
                         .IsRequired();
 
                     b.Navigation("BillingRule");
+                });
+
+            modelBuilder.Entity("IPRO.Entities.SubscriptionChange", b =>
+                {
+                    b.HasOne("IPRO.Entities.AgentUser", "AgentUser")
+                        .WithMany()
+                        .HasForeignKey("AgentUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("IPRO.Entities.Billing", "Billing")
+                        .WithMany()
+                        .HasForeignKey("BillingId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("IPRO.Entities.BillingRule", "CurrentBillingRule")
+                        .WithMany()
+                        .HasForeignKey("CurrentBillingRuleId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("IPRO.Entities.BillingRule", "RequestedBillingRule")
+                        .WithMany()
+                        .HasForeignKey("RequestedBillingRuleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("AgentUser");
+
+                    b.Navigation("Billing");
+
+                    b.Navigation("CurrentBillingRule");
+
+                    b.Navigation("RequestedBillingRule");
                 });
 
             modelBuilder.Entity("IPRO.Entities.AgentUser", b =>
