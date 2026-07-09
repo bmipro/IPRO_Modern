@@ -933,6 +933,83 @@ namespace IPRO.DataAccess.Migrations
                     b.ToTable("NewsLetterArticles");
                 });
 
+            modelBuilder.Entity("IPRO.Entities.NewsLetterRecipient", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("BouncedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime?>("ClickedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int?>("ClientId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime?>("DeliveredAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<DateTime?>("FailedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("FailureReason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<string>("LastEvent")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("varchar(80)");
+
+                    b.Property<int>("NewsLetterId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("OpenedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<string>("RecipientName")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("varchar(160)");
+
+                    b.Property<string>("SendGridMessageId")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)");
+
+                    b.Property<DateTime?>("SentAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClientId");
+
+                    b.HasIndex("SendGridMessageId");
+
+                    b.HasIndex("NewsLetterId", "Email");
+
+                    b.ToTable("NewsLetterRecipients");
+                });
+
             modelBuilder.Entity("IPRO.Entities.OperateLog", b =>
                 {
                     b.Property<int>("Id")
@@ -1386,6 +1463,24 @@ namespace IPRO.DataAccess.Migrations
                     b.Navigation("NewsLetter");
                 });
 
+            modelBuilder.Entity("IPRO.Entities.NewsLetterRecipient", b =>
+                {
+                    b.HasOne("IPRO.Entities.Client", "Client")
+                        .WithMany()
+                        .HasForeignKey("ClientId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("IPRO.Entities.NewsLetter", "NewsLetter")
+                        .WithMany("Recipients")
+                        .HasForeignKey("NewsLetterId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Client");
+
+                    b.Navigation("NewsLetter");
+                });
+
             modelBuilder.Entity("IPRO.Entities.PackageFeature", b =>
                 {
                     b.HasOne("IPRO.Entities.BillingRule", "BillingRule")
@@ -1471,6 +1566,8 @@ namespace IPRO.DataAccess.Migrations
             modelBuilder.Entity("IPRO.Entities.NewsLetter", b =>
                 {
                     b.Navigation("Articles");
+
+                    b.Navigation("Recipients");
                 });
 
             modelBuilder.Entity("IPRO.Entities.WebsiteTemplate", b =>
