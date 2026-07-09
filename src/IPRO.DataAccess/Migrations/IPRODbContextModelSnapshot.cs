@@ -1034,6 +1034,12 @@ namespace IPRO.DataAccess.Migrations
                     b.Property<int>("AudienceType")
                         .HasColumnType("int");
 
+                    b.Property<int?>("ClientCategoryId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("ClientId")
+                        .HasColumnType("int");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)");
 
@@ -1059,6 +1065,10 @@ namespace IPRO.DataAccess.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ClientCategoryId");
+
+                    b.HasIndex("ClientId");
 
                     b.HasIndex("NewsLetterId");
 
@@ -1553,6 +1563,16 @@ namespace IPRO.DataAccess.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("IPRO.Entities.ClientCategory", "ClientCategory")
+                        .WithMany()
+                        .HasForeignKey("ClientCategoryId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("IPRO.Entities.Client", "Client")
+                        .WithMany()
+                        .HasForeignKey("ClientId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("IPRO.Entities.NewsLetter", "NewsLetter")
                         .WithMany("Sends")
                         .HasForeignKey("NewsLetterId")
@@ -1560,6 +1580,10 @@ namespace IPRO.DataAccess.Migrations
                         .IsRequired();
 
                     b.Navigation("AgentUser");
+
+                    b.Navigation("Client");
+
+                    b.Navigation("ClientCategory");
 
                     b.Navigation("NewsLetter");
                 });
