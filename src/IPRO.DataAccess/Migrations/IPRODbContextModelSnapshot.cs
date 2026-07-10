@@ -721,6 +721,65 @@ namespace IPRO.DataAccess.Migrations
                     b.ToTable("DripCampaigns");
                 });
 
+            modelBuilder.Entity("IPRO.Entities.DripCampaignEnrollment", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AgentUserId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("CancelledAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int?>("ClientCategoryId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ClientId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("CompletedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("DripCampaignId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("LastError")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)");
+
+                    b.Property<DateTime?>("LastSentAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime>("NextSendAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("NextStepIndex")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("StartedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClientCategoryId");
+
+                    b.HasIndex("ClientId");
+
+                    b.HasIndex("AgentUserId", "Status", "NextSendAt");
+
+                    b.HasIndex("DripCampaignId", "ClientId", "Status");
+
+                    b.ToTable("DripCampaignEnrollments");
+                });
+
             modelBuilder.Entity("IPRO.Entities.DripCampaignStep", b =>
                 {
                     b.Property<int>("Id")
@@ -1475,6 +1534,40 @@ namespace IPRO.DataAccess.Migrations
                     b.Navigation("AgentUser");
                 });
 
+            modelBuilder.Entity("IPRO.Entities.DripCampaignEnrollment", b =>
+                {
+                    b.HasOne("IPRO.Entities.AgentUser", "AgentUser")
+                        .WithMany()
+                        .HasForeignKey("AgentUserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("IPRO.Entities.ClientCategory", "ClientCategory")
+                        .WithMany()
+                        .HasForeignKey("ClientCategoryId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("IPRO.Entities.Client", "Client")
+                        .WithMany()
+                        .HasForeignKey("ClientId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("IPRO.Entities.DripCampaign", "DripCampaign")
+                        .WithMany("Enrollments")
+                        .HasForeignKey("DripCampaignId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("AgentUser");
+
+                    b.Navigation("Client");
+
+                    b.Navigation("ClientCategory");
+
+                    b.Navigation("DripCampaign");
+                });
+
             modelBuilder.Entity("IPRO.Entities.DripCampaignStep", b =>
                 {
                     b.HasOne("IPRO.Entities.DripCampaign", "DripCampaign")
@@ -1662,6 +1755,8 @@ namespace IPRO.DataAccess.Migrations
 
             modelBuilder.Entity("IPRO.Entities.DripCampaign", b =>
                 {
+                    b.Navigation("Enrollments");
+
                     b.Navigation("Steps");
                 });
 
