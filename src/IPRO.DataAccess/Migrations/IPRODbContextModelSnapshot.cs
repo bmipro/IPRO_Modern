@@ -1058,6 +1058,11 @@ namespace IPRO.DataAccess.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
+                    b.Property<string>("UnsubscribeToken")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("varchar(80)");
+
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime(6)");
 
@@ -1068,6 +1073,8 @@ namespace IPRO.DataAccess.Migrations
                     b.HasIndex("NewsLetterSendId");
 
                     b.HasIndex("SendGridMessageId");
+
+                    b.HasIndex("UnsubscribeToken");
 
                     b.HasIndex("NewsLetterId", "Email");
 
