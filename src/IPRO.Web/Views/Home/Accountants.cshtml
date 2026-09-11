@@ -3,16 +3,17 @@
 @{
     // 478 (2026-09-11): the accountants landing page, from the designer's package
     // (accountants-page-v2-font-revision). The designer's markup and copy are kept as delivered;
-    // the four slots -- header, footer, pricing table, preview -- are the platform's.
+    // the four slots -- header, footer, pricing table, preview -- are the platform's. The footer and
+    // the pricing cards are the partials every vertical page shares (the corrected four-column footer
+    // arrived with the mortgage package the same day); so is the stylesheet, landing-page.css.
     ViewData["Title"] = "Websites and Client Management for Accountants in Canada | IPRO Advisers";
+    ViewData["BusinessType"] = "Accountants";
     Layout = null;
     var configuredBase = AccountantsSeoConfig["App:BaseUrl"];
     var seoOrigin = !string.IsNullOrWhiteSpace(configuredBase) && !configuredBase.Contains("yourdomain", StringComparison.OrdinalIgnoreCase)
         ? configuredBase.TrimEnd('/')
         : "https://app.iproadvisers.com";
     var rootDomain = ViewBag.TemporaryRootDomain as string ?? "247advisers.com";
-    var now = DateTime.UtcNow;
-    static string Money(decimal amount) => amount % 1 == 0 ? amount.ToString("N0") : amount.ToString("N2");
 }
 <!doctype html>
 <html lang="en">
@@ -27,7 +28,7 @@
   <meta property="og:description" content="A professional website, client portal, follow-ups, documents, and newsletters for Canadian accountants and bookkeepers.">
   <meta property="og:url" content="@seoOrigin/accountants">
   <link rel="icon" href="/favicon.ico">
-  <link rel="stylesheet" href="/css/accountants-page.css" asp-append-version="true">
+  <link rel="stylesheet" href="/css/landing-page.css" asp-append-version="true">
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to content</a>
@@ -92,22 +93,22 @@
         </div>
         <div class="row benefit-grid">
           <article class="col-lg-3 benefit">
-            <img src="/images/accountants/icon-website.svg" alt="">
+            <img src="/images/landing/icon-website.svg" alt="">
             <h3>Start with a ready site</h3>
             <p>Accountant starter pages and a Resources section are already written for the questions clients ask first.</p>
           </article>
           <article class="col-lg-3 benefit">
-            <img src="/images/accountants/icon-portal.svg" alt="">
+            <img src="/images/landing/icon-portal.svg" alt="">
             <h3>Keep documents together</h3>
             <p>Clients upload slips and documents, then message your team from the same place.</p>
           </article>
           <article class="col-lg-3 benefit">
-            <img src="/images/accountants/icon-followups.svg" alt="">
+            <img src="/images/landing/icon-followups.svg" alt="">
             <h3>Make follow-ups visible</h3>
             <p>Reminders and follow-ups turn tax season into a list you can work through.</p>
           </article>
           <article class="col-lg-3 benefit">
-            <img src="/images/accountants/icon-newsletter.svg" alt="">
+            <img src="/images/landing/icon-newsletter.svg" alt="">
             <h3>Stay in touch simply</h3>
             <p>Send newsletters and Did you know teasers from the same articles, in your own name.</p>
           </article>
@@ -156,33 +157,7 @@
         </div>
         <div>
           @* Slot: PRICING_TABLE -- the live packages, the same rows the platform home shows. *@
-          <div class="pricing-cards">
-            @foreach (var package in Model)
-            {
-              var setupFeeDue = package.SetupFee > 0 && !(package.SetupFeeWaived || (package.SetupFeeWaivedUntil.HasValue && package.SetupFeeWaivedUntil.Value > now));
-              var included = package.Features.Where(f => f.IsIncluded).OrderBy(f => f.SortOrder).Take(6).ToList();
-              <article class="pricing-card">
-                <h3>@package.PackageName</h3>
-                <p class="price">$@Money(package.MonthlyPrice) <small>per month</small></p>
-                <p class="price-note">
-                  @if (package.AnnualPrice > 0) { <text>or $@Money(package.AnnualPrice) per year. </text> }
-                  @if (setupFeeDue) { <text>One-time setup fee $@Money(package.SetupFee). </text> }
-                  Canadian dollars before applicable tax.
-                </p>
-                @if (included.Count > 0)
-                {
-                  <ul>
-                    @foreach (var feature in included)
-                    {
-                      <li>@feature.FeatureName@(string.IsNullOrWhiteSpace(feature.LimitLabel) ? "" : $" ({feature.LimitLabel})")</li>
-                    }
-                  </ul>
-                }
-                <a class="btn btn-primary" href="/Account/Register?businessType=Accountants&amp;package=@Uri.EscapeDataString(package.PackageName)">Register with @package.PackageName</a>
-              </article>
-            }
-          </div>
-          <p class="pricing-more">Every feature, package by package: <a href="/#i2-pricing">compare the full table</a>.</p>
+          <partial name="_LandingPricing" model="Model" />
         </div>
       </div>
     </section>
@@ -206,13 +181,7 @@
     </section>
   </main>
 
-  @* Slot: FOOTER -- the platform's footer line and legal links. *@
-  <footer class="site-footer">
-    <div class="container footer-inner">
-      <span>IPRO Advisers</span>
-      <span>Websites and client management for professional practices.</span>
-      <nav class="footer-links" aria-label="Footer"><a href="/">IPRO Advisers home</a><a href="/Home/Terms">Terms</a><a href="/Home/Privacy">Privacy</a><a href="/Account/Login">Sign in</a></nav>
-    </div>
-  </footer>
+  @* Slot: FOOTER -- the footer every vertical page shares. *@
+  <partial name="_LandingFooter" />
 </body>
 </html>
