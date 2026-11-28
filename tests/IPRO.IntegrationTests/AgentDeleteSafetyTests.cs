@@ -91,7 +91,8 @@ public class AgentDeleteSafetyTests
         var store = new RecordingBlobStore();
         var audit = new RecordingAudit();
         var controller = NewController(db, store, audit: audit, billing: billing);
-        var result = await controller.Delete(agentId, eraseFinancialRecords: true);
+        var result = await controller.Delete(agentId, eraseFinancialRecords: true,
+            confirmUserName: await db.AgentUsers.AsNoTracking().Where(a => a.Id == agentId).Select(a => a.UserName).SingleAsync());
 
         Assert.IsType<RedirectToActionResult>(result);
         db.ChangeTracker.Clear();
@@ -257,6 +258,84 @@ public class AgentDeleteSafetyTests
         Assert.DoesNotContain("PayPal subscription cancelled", warning);
         var entry = Assert.Single(audit.Entries, e => e.Action == "AgentDelete");
         Assert.Contains("no PayPal subscription to cancel", entry.Details);
+    }
+
+    // 683 (the audit of 2026-11-26, A01-05; the owner's decision of 2026-11-28): "also erase the financial records"
+    // had no check on the server: a tick by mistake erased invoices kept six years for tax. It takes the username
+    // typed now, and the page lists the paid invoices that would go. A real paid invoice does not stop the erase.
+    [Fact]
+    public async Task Erasing_the_financial_records_takes_the_username_typed_and_the_page_lists_the_paid_invoices()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: true);
+        await using var db = testDb.CreateContext();
+        var agentId = await SeedAgentAsync(db, "erase");
+        var userName = await db.AgentUsers.AsNoTracking().Where(a => a.Id == agentId).Select(a => a.UserName).SingleAsync();
+        await SeedRetainedLedgerAsync(db, agentId);                       // one paid invoice of 67.80 on the real package
+        var realBillingId = await db.Billings.AsNoTracking().Where(b => b.AgentUserId == agentId).Select(b => b.Id).SingleAsync();
+        var testRule = new BillingRule { PackageName = ($"QA-{Guid.NewGuid():N}")[..20], MonthlyPrice = 5m, IsHiddenTestPackage = true };
+        db.Add(testRule);
+        await db.SaveChangesAsync();
+        var testBilling = new IPRO.Entities.Billing { AgentUserId = agentId, BillingRuleId = testRule.Id, Amount = 5m, Status = BillingStatus.Cancelled, StartDate = DateTime.UtcNow.AddDays(-60) };
+        db.Add(testBilling);
+        await db.SaveChangesAsync();
+        db.AddRange(
+            new Invoice { BillingId = testBilling.Id, AgentUserId = agentId, InvoiceNumber = ($"QA-{Guid.NewGuid():N}")[..18], SubTotal = 5m, Total = 5m, IsPaid = true },      // a sandbox charge
+            new Invoice { BillingId = realBillingId, AgentUserId = agentId, InvoiceNumber = ($"UN-{Guid.NewGuid():N}")[..18], SubTotal = 60m, Total = 67.80m, IsPaid = false });  // never paid
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        // The page: only the paid invoice on a real package is listed.
+        var preview = NewController(db, new RecordingBlobStore());
+        Assert.IsType<ViewResult>(await preview.ErasurePreview(agentId));
+        var listed = Assert.Single(Assert.IsType<List<Invoice>>(preview.ViewData["PaidInvoices"]));
+        Assert.Equal(67.80m, listed.Total);
+        Assert.True(listed.IsPaid);
+
+        // The tick with no name, and with another name: nothing happens, and the page says what would have gone.
+        foreach (var typed in new string?[] { null, "", "someone-else", userName.ToUpperInvariant() + "x" })
+        {
+            db.ChangeTracker.Clear();
+            var store = new RecordingBlobStore();
+            var audit = new RecordingAudit();
+            var refused = NewController(db, store, audit: audit);
+            var result = Assert.IsType<RedirectToActionResult>(await refused.Delete(agentId, eraseFinancialRecords: true, confirmUserName: typed));
+            Assert.Equal("ErasurePreview", result.ActionName);
+            Assert.StartsWith("Nothing was deleted.", refused.TempData["Error"] as string);
+            Assert.Contains("1 paid invoice(s) totalling 67.80", refused.TempData["Error"] as string);
+            Assert.Contains(audit.Entries, e => e.Action == "AgentDeleteRefused" && e.Details.Contains("without the username typed") && e.Details.Contains("67.80"));
+            Assert.Empty(store.Deleted);
+            Assert.True(await db.AgentUsers.AsNoTracking().AnyAsync(a => a.Id == agentId && a.IsActive));
+            Assert.Equal(3, await db.Invoices.AsNoTracking().CountAsync(i => i.AgentUserId == agentId));
+        }
+
+        // The name typed (spaces around it forgiven): the adviser and the financial records are gone, and the log says what went.
+        db.ChangeTracker.Clear();
+        var confirmedAudit = new RecordingAudit();
+        var confirmed = NewController(db, new RecordingBlobStore(), audit: confirmedAudit);
+        await confirmed.Delete(agentId, eraseFinancialRecords: true, confirmUserName: $"  {userName} ");
+        db.ChangeTracker.Clear();
+        Assert.False(await db.AgentUsers.AsNoTracking().AnyAsync(a => a.Id == agentId));
+        Assert.Equal(0, await db.Invoices.AsNoTracking().CountAsync(i => i.AgentUserId == agentId));
+        var entry = Assert.Single(confirmedAudit.Entries, e => e.Action == "AgentDelete");
+        Assert.Contains("Financial records erased too (the username was typed to confirm): 1 paid invoice(s) totalling 67.80", entry.Details);
+    }
+
+    // A delete that keeps the financial records needs no name typed, as before.
+    [Fact]
+    public async Task A_delete_that_keeps_the_financial_records_needs_no_username_typed()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: true);
+        await using var db = testDb.CreateContext();
+        var agentId = await SeedAgentAsync(db, "keep");
+        await SeedRetainedLedgerAsync(db, agentId);
+
+        var controller = NewController(db, new RecordingBlobStore());
+        await controller.Delete(agentId);
+
+        db.ChangeTracker.Clear();
+        Assert.False(await db.AgentUsers.AsNoTracking().AnyAsync(a => a.Id == agentId));
+        Assert.Equal(1, await db.Invoices.AsNoTracking().CountAsync(i => i.AgentUserId == agentId));   // kept for the books
+        Assert.Contains("Financial records retained: 1 invoices", controller.TempData["Warning"] as string);
     }
 
     // ------------------------------------------------------------------------------ plumbing --

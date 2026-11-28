@@ -104,7 +104,7 @@ Locks, resets and every turn-on and turn-off are warnings in the container log (
   review a year on; nothing is ever deleted automatically.
 - **Activate** ends a suspension: they can sign in again. Their PayPal billing stays cancelled, so they subscribe again from Billing,
   and their website comes back once they have a plan.
-- **Delete** permanently removes the agent and dependent information. Use only after confirming retention requirements.
+- **Delete** permanently removes the agent and dependent information. Use only after confirming retention requirements. The invoices and other financial records are kept unless **Also erase the financial records** is ticked on the erasure preview: that is for test accounts, it takes the agent's username typed in the box under the tick, and the page lists any paid invoices on real packages that would be erased from the Revenue Report.
 
 ## Review Agent Billing
 

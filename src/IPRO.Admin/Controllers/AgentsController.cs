@@ -770,6 +770,21 @@ public class AgentsController : Controller
         return RedirectToAction(nameof(Details), new { id });
     }
 
+    // 683 (audit 2026-11-26, A01-05): the adviser's paid invoices that count as revenue, newest first. The same
+    // positive match the Revenue report uses: only an invoice on a hidden test package is left out, so one whose
+    // billing row is missing still counts.
+    private async Task<List<Invoice>> PaidRealInvoicesAsync(int agentId)
+    {
+        var testBillingIds = await _db.Billings.AsNoTracking()
+            .Where(b => b.AgentUserId == agentId && b.BillingRule.IsHiddenTestPackage)
+            .Select(b => b.Id)
+            .ToListAsync();
+        return await _db.Invoices.AsNoTracking()
+            .Where(i => i.AgentUserId == agentId && i.IsPaid && i.Total > 0 && !testBillingIds.Contains(i.BillingId))
+            .OrderByDescending(i => i.IssuedAt).ThenByDescending(i => i.Id)
+            .ToListAsync();
+    }
+
     // Read-only "what would be deleted" view. Deliberately the same predicates the erasure runs, so the
     // preview can never claim something different from what deletion actually does.
     [Authorize(Policy = "SuperAdmin")]
@@ -778,11 +793,12 @@ public class AgentsController : Controller
         var agent = await _agents.GetByIdAsync(id);
         if (agent == null) return NotFound();
         ViewBag.Agent = agent;
+        ViewBag.PaidInvoices = await PaidRealInvoicesAsync(id);   // 683 (A01-05): what "also erase the financial records" would take
         return View(await IPRO.DataAccess.AgentDataEraser.PreviewAsync(_db, id));
     }
 
     [HttpPost, ValidateAntiForgeryToken, Authorize(Policy = "SuperAdmin")]
-    public async Task<IActionResult> Delete(int id, bool eraseFinancialRecords = false)
+    public async Task<IActionResult> Delete(int id, bool eraseFinancialRecords = false, string? confirmUserName = null)
     {
         var agent = await _agents.GetByIdAsync(id);
         if (agent == null) return NotFound();
@@ -805,6 +821,25 @@ public class AgentsController : Controller
                                 "refund(s). Resolve them in the Refunds queue (mark Refunded or Waived) before " +
                                 "deleting — deleting now would bury money the business owes.";
             return RedirectToAction(nameof(Details), new { id });
+        }
+
+        // 683 (audit 2026-11-26, A01-05; the owner's decision of 2026-11-28): erasing the financial records as well
+        // takes the agent's username typed, and it is checked HERE. The only guards were the tick box's label and
+        // the browser's "are you sure": a tick by mistake erased invoices the business keeps six years for tax,
+        // with no way back. A real paid invoice does not stop the erase (the owner's own test accounts have paid
+        // real money); the page lists what would go, and the name must be typed. Refused before anything is
+        // attempted, as the refund check above is: no PayPal call, nothing deleted.
+        var paidInvoices = eraseFinancialRecords ? await PaidRealInvoicesAsync(id) : new List<Invoice>();
+        if (eraseFinancialRecords && !string.Equals((confirmUserName ?? string.Empty).Trim(), userName, StringComparison.Ordinal))
+        {
+            var wouldGo = paidInvoices.Count > 0
+                ? $" {paidInvoices.Count} paid invoice(s) totalling {paidInvoices.Sum(i => i.Total):0.00} would have been erased."
+                : string.Empty;
+            await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "AgentDeleteRefused",
+                $"Agent '{userName}' (id {id}) NOT deleted: erasing the financial records was asked without the username typed.{wouldGo}");
+            TempData["Error"] = $"Nothing was deleted. To erase {userName}'s financial records as well, type their username exactly " +
+                                $"in the box under the tick.{wouldGo}";
+            return RedirectToAction(nameof(ErasurePreview), new { id });
         }
 
         // Blob storage is resolved up front and treated as required, for the same reason billing is:
@@ -987,7 +1022,9 @@ public class AgentsController : Controller
         // deletion of the 599 test account, 2026-10-26).
         var paypalNote = hasActiveSubscription ? "PayPal subscription cancelled" : "no PayPal subscription to cancel";
         var financialNote = eraseFinancialRecords
-            ? "Financial records erased too (test-agent shred)."
+            ? "Financial records erased too (the username was typed to confirm): " + (paidInvoices.Count > 0
+                ? $"{paidInvoices.Count} paid invoice(s) totalling {paidInvoices.Sum(i => i.Total):0.00} on real packages are gone from the books."
+                : "no paid invoice on a real package among them.")
             : $"Financial records retained: {report.RetainedInvoices} invoices ({report.RetainedRows} rows).";
         await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "AgentDelete",
             $"Agent '{userName}' (id {id}) permanently deleted; {paypalNote}. " +
