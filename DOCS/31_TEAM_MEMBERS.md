@@ -47,7 +47,7 @@ After 5 wrong passwords in a row a team member's sign-in is locked for 15 minute
 
 ## A Team Member Who Keeps Getting Locked Out
 
-Someone who knows a team member's email can keep locking their sign-in with wrong passwords. To get them back in, click the envelope icon on their row (**Email a sign-in link**). They get a link at their login email that works once, within an hour: it lets them choose a new password and signs them in straight away, without the sign-in form, so the lock does not stop them. If two-step sign-in is on for them, they type their code next, as usual. Sending a new link makes the earlier one stop working.
+Someone who knows a team member's email can keep locking their sign-in with wrong passwords. To get them back in, click the envelope icon on their row (**Email a sign-in link**). They get a link at their login email that works once, within an hour: it lets them choose a new password and signs them in straight away, without the sign-in form, so the lock does not stop them. If two-step sign-in is on for them, they type their code next, as usual. Sending a new link makes the earlier one stop working. A link can go to the same person once every 10 minutes, and links can be waiting for up to 5 team members at a time (a link waits one hour, or until it is used).
 
 
 ## Two-Step Sign-In for Team Members

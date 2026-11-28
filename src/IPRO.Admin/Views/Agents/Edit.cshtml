@@ -82,9 +82,12 @@
                     <input asp-for="PromotionCode" class="form-control" maxlength="80" disabled="@(!canEditIdentity)"/>
                 </div>
                 <div class="col-md-4 d-flex align-items-end">
-                    <div class="form-check form-switch">
-                        <input asp-for="IsActive" class="form-check-input" type="checkbox" disabled="@(!canEditIdentity)"/>
-                        <label asp-for="IsActive" class="form-check-label fw-semibold">Active</label>
+                    @* 683 (audit 2026-11-26, A01-02): shown, not changed here. Suspend cancels the billing first;
+                       this switch did not. *@
+                    <div>
+                        <span class="fw-semibold">Status:</span>
+                        <span class="badge @(Model.IsActive ? "bg-success-subtle text-success" : "bg-secondary-subtle text-secondary")">@(Model.IsActive ? "Active" : "Not active")</span>
+                        <div class="form-text">Changed with <strong>@(Model.IsActive ? "Suspend" : "Activate")</strong> on the agent's page.</div>
                     </div>
                 </div>
                 <div class="col-md-4 d-flex align-items-end">

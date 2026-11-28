@@ -262,6 +262,15 @@ public class PollsController : Controller
         var survey = await _db.PollSurveys.FirstOrDefaultAsync(p => p.Id == model.PollSurveyId && p.AgentUserId == AgentId);
         if (survey == null) return NotFound();
 
+        // 683 (audit 2026-11-26, W03-04): what the Send page asks before it shows is asked again here, where
+        // the send is made. The page is only offered for a draft with questions; this action took any poll
+        // by its address: one already sent, one with no questions, or the same draft from a second press.
+        if (!await _db.PollQuestions.AnyAsync(q => q.PollSurveyId == survey.Id))
+        {
+            TempData["Error"] = "Add at least one question before sending this poll.";
+            return RedirectToAction(nameof(Preview), new { id = survey.Id });
+        }
+
         ValidateSendRequest(model);
         if (!ModelState.IsValid)
         {
@@ -298,11 +307,28 @@ public class PollsController : Controller
             Status = PollSendStatus.Scheduled,
             ScheduledAt = AgentTimeZoneHelper.ToUtc(localSendAt, agentTimeZone)
         };
-        _db.PollSends.Add(send);
-
-        survey.Status = PollSurveyStatus.Scheduled;
-        survey.UpdatedAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync();
+        // 683 (W03-04): the draft is claimed by ONE conditional update, with its send in the same transaction.
+        // Two presses of Confirm Send each added a send and each mailed the list; the one that matches no
+        // draft now stops here. CancelSend puts the poll back to Draft, so a cancelled poll can go again.
+        await using (var claiming = await _db.Database.BeginTransactionAsync())
+        {
+            var surveyId = survey.Id;
+            var claimed = await _db.PollSurveys
+                .Where(p => p.Id == surveyId && p.AgentUserId == AgentId && p.Status == PollSurveyStatus.Draft)
+                .ExecuteUpdateAsync(u => u
+                    .SetProperty(p => p.Status, PollSurveyStatus.Scheduled)
+                    .SetProperty(p => p.UpdatedAt, DateTime.UtcNow));
+            if (claimed != 1)
+            {
+                await claiming.RollbackAsync();
+                TempData["Error"] = "This poll has already been sent or scheduled, so it was not sent again. Use Duplicate to send its questions as a new poll.";
+                return RedirectToAction(nameof(Preview), new { id = surveyId });
+            }
+            _db.PollSends.Add(send);
+            await _db.SaveChangesAsync();
+            await claiming.CommitAsync();
+        }
+        await _db.Entry(survey).ReloadAsync();   // the row as the claim left it, for the dispatcher below
 
         if (model.SendNow)
         {

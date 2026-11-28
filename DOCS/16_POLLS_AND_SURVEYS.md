@@ -19,7 +19,7 @@ A poll stays a Draft — fully editable and deletable — until you actually sen
 1. From the poll's Preview page, click **Send**.
 2. Choose an audience: all newsletter subscribers, clients in a specific account type, or one individual client. This reuses the same subscriber list your newsletters send to.
 3. Choose **Send now** or schedule a future date/time (using your agent profile's time zone).
-4. Click **Confirm Send**.
+4. Click **Confirm Send**. One press is enough: a poll is sent once, and a second press (or a poll that was already sent or scheduled) sends nothing more.
 
 Recipients get an email with the poll's intro text and a **Take the poll** button linking to their own personal, one-time voting page.
 

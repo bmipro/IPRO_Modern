@@ -73,8 +73,10 @@ public class AdminController : Controller
             return View();
         }
 
+        // 683 (audit 2026-11-26, A01-03): no Update(). The row is tracked, so only LastLoginAt is written; the
+        // whole-row save put back the password, role and Active switch as this request had read them, undoing
+        // a reset or a deactivation made meanwhile (AgentService.UpdateAsync was changed the same way in 593).
         user!.LastLoginAt = DateTime.UtcNow;
-        _uow.AdminUsers.Update(user);
         await _uow.SaveChangesAsync();
         await _auditLog.LogAsync(user.Id, user.Username, "LoginSucceeded", $"Successful login for '{user.Username}'.");
 
@@ -127,8 +129,7 @@ public class AdminController : Controller
         if (!string.IsNullOrWhiteSpace(color) && PortalAccentColors.Contains(color))
         {
             user.PortalAccentColor = color.ToLowerInvariant();
-            _uow.AdminUsers.Update(user);
-            await _uow.SaveChangesAsync();
+            await _uow.SaveChangesAsync();   // 683 (A01-03): tracked, so only the colour is written
             await SignInAdminAsync(user, new AuthenticationProperties { IsPersistent = false, ExpiresUtc = DateTimeOffset.UtcNow.AddHours(4) },
                 IPRO.Admin.Infrastructure.AdminSignIn.SignedInAtOf(User) ?? DateTime.UtcNow);
         }

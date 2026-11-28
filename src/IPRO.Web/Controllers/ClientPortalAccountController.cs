@@ -213,7 +213,9 @@ public class ClientPortalAccountController : Controller
             new(ClaimTypes.NameIdentifier, client.Id.ToString()),
             new("AgentUserId", client.AgentUserId.ToString()),
             new(ClaimTypes.Email, client.Email),
-            new("FullName", $"{client.FirstName} {client.LastName}".Trim())
+            new("FullName", $"{client.FirstName} {client.LastName}".Trim()),
+            // 683 (audit 2026-11-26, W11-02): the password this session was made under (ClientPortalCookieRevalidator).
+            new(IPRO.Web.Infrastructure.ClientPortalCookieRevalidator.PasswordClaimType, IPRO.Web.Infrastructure.TwoStepGate.Fingerprint(client.PortalPasswordHash))
         };
         await HttpContext.SignInAsync(
             "ClientPortal",

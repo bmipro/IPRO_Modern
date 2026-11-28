@@ -16,6 +16,29 @@ namespace IPRO.Web.Infrastructure;
 public static class TeamSignInLinks
 {
     public const int ValidMinutes = 60;
+    // 683 (audit 2026-11-26, ACC-2): the link could be sent without limit, to an address the owner typed and
+    // nobody confirmed: email to a stranger, out of the allowance password resets also need. One link to a
+    // member every 10 minutes, and links waiting for at most 5 members of one account at a time (a link
+    // waits 60 minutes): 30 an hour for an account at the very most.
+    public const int MinutesBetweenLinks = 10;
+    public const int MembersWithALinkAtOnce = 5;
+
+    // Null when a link may go to this member now; otherwise what to tell the owner. No new column: a
+    // link's end time says when it was issued, and a used link is cleared.
+    public static async Task<string?> RefusalAsync(IPRODbContext db, TeamMember member, DateTime nowUtc)
+    {
+        if (member.SignInLinkHash != null && member.SignInLinkExpiresAt is { } ends)
+        {
+            var wait = ends.AddMinutes(-ValidMinutes).AddMinutes(MinutesBetweenLinks) - nowUtc;
+            if (wait > TimeSpan.Zero && wait <= TimeSpan.FromMinutes(MinutesBetweenLinks))
+                return $"A sign-in link went to {member.Email} a few minutes ago and still works. Another can be sent in {Math.Max(1, (int)Math.Ceiling(wait.TotalMinutes))} minute(s); or reset their password instead.";
+        }
+        var waiting = await db.TeamMembers.CountAsync(t => t.AgentUserId == member.AgentUserId && t.Id != member.Id
+            && t.SignInLinkHash != null && t.SignInLinkExpiresAt > nowUtc);
+        return waiting >= MembersWithALinkAtOnce
+            ? $"Sign-in links are waiting for {waiting} of your team members. Once one is used or runs out ({ValidMinutes} minutes), another can be sent; or reset this person's password instead."
+            : null;
+    }
 
     public static string Hash(string token) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token))).ToLowerInvariant();

@@ -61,7 +61,7 @@ public class ClientRecycleBinTests
         db.ChangeTracker.Clear();
 
         // ---- delete: the rows go, the files stay, the bin has a snapshot --------------------------
-        var item = await ClientRecycleBin.DeleteToBinAsync(db, originalId);
+        var item = (await ClientRecycleBin.DeleteToBinAsync(db, originalId))!;
         db.ChangeTracker.Clear();
 
         Assert.False(await db.Clients.AnyAsync(c => c.Id == originalId));

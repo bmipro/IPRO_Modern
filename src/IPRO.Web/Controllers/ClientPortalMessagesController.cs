@@ -60,10 +60,23 @@ public class ClientPortalMessagesController : Controller
             return RedirectToAction(nameof(Index));
         }
 
-        body = body?.Trim() ?? string.Empty;
+        // 683 (audit 2026-11-26, W03-02): a length and an hourly count (PortalMessage).
+        var fitted = PortalMessage.Fit(body);
+        if (fitted == null)
+        {
+            TempData["Error"] = $"That message is longer than {PortalMessage.MaxBodyLength:N0} characters. Send it in parts, or upload it as a document.";
+            return RedirectToAction(nameof(Index));
+        }
+        body = fitted;
         if (string.IsNullOrWhiteSpace(body))
         {
             TempData["Error"] = "Enter a message before sending.";
+            return RedirectToAction(nameof(Index));
+        }
+        var hourAgo = DateTime.UtcNow.AddHours(-1);
+        if (await _db.PortalMessages.CountAsync(m => m.ClientId == ClientId && m.IsFromClient && m.CreatedAt >= hourAgo) >= PortalMessage.MaxFromClientPerHour)
+        {
+            TempData["Error"] = "You have sent a lot of messages in the last hour. Please wait a little before sending more, or contact your advisor directly.";
             return RedirectToAction(nameof(Index));
         }
 

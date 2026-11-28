@@ -177,6 +177,18 @@
         <h6 class="fw-bold mb-3"><i class="fas fa-user-shield me-2 text-success"></i>Client Portal</h6>
         @if (portalAccess?.IsIncluded != true)
         {
+          @* 683 (audit 2026-11-26, W02-03): the plan has no client portal, but a client who was given access
+             still reads their documents, invoices and messages there (598). Ending it is offered on every plan. *@
+          @if (Model.PortalActivatedAt.HasValue || !string.IsNullOrWhiteSpace(Model.PortalInviteToken))
+          {
+            <div class="small text-warning mb-2"><i class="fas fa-eye me-1" aria-hidden="true"></i>@(Model.PortalActivatedAt.HasValue
+              ? $"{Model.FirstName} can still sign in and read the documents, invoices and messages already there. Nothing new can be added on your plan."
+              : $"{Model.FirstName} has an invitation that still works.")</div>
+            <form asp-action="RevokePortal" asp-route-id="@Model.Id" method="post" class="mb-2">
+              @Html.AntiForgeryToken()
+              <button type="submit" class="btn btn-sm btn-outline-danger js-confirm-submit" data-confirm-message="Revoke portal access for @Model.FirstName?">Revoke Access</button>
+            </form>
+          }
           <p class="text-muted small mb-0">@portalAccess?.UpgradeMessage</p>
         }
         else if (Model.PortalActivatedAt.HasValue)

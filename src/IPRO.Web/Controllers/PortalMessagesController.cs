@@ -101,7 +101,14 @@ public class PortalMessagesController : Controller
         var client = await _db.Clients.AsNoTracking().FirstOrDefaultAsync(c => c.Id == clientId && c.AgentUserId == AgentId);
         if (client == null) return NotFound();
 
-        body = body?.Trim() ?? string.Empty;
+        // 683 (audit 2026-11-26, W03-02): the same length as the client's side (PortalMessage.Fit).
+        var fitted = PortalMessage.Fit(body);
+        if (fitted == null)
+        {
+            TempData["Error"] = $"That message is longer than {PortalMessage.MaxBodyLength:N0} characters. Send it in parts, or share it as a document on the client's page.";
+            return RedirectToAction(nameof(Thread), new { clientId });
+        }
+        body = fitted;
         if (string.IsNullOrWhiteSpace(body))
         {
             TempData["Error"] = "Enter a message before sending.";

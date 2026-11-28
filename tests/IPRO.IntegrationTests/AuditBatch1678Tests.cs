@@ -471,7 +471,7 @@ public class AuditBatch1678Tests
         db.Add(new NewsLetterRecipient { NewsLetterId = newsletter.Id, ClientId = clientId, Email = "bin-678@example.test", RecipientName = "In Bin" });
         await db.SaveChangesAsync();
 
-        var item = await ClientRecycleBin.DeleteToBinAsync(db, clientId);
+        var item = (await ClientRecycleBin.DeleteToBinAsync(db, clientId))!;
         Assert.True(await db.NewsLetterRecipients.AnyAsync(r => r.Email == "bin-678@example.test"));   // a restore can bring it back
 
         await db.ClientRecycleBinItems.Where(i => i.Id == item.Id).ExecuteUpdateAsync(u => u.SetProperty(i => i.PurgeAfter, DateTime.UtcNow.AddMinutes(-1)));
@@ -654,7 +654,7 @@ public class AuditBatch1678Tests
         db.ChangeTracker.Clear();
 
         Assert.Equal(ClientPortalCookieRevalidator.Verdict.Ok,
-            await ClientPortalCookieRevalidator.EvaluateAsync(db, clientId.ToString(), agentId.ToString(), "Portal-678@Example.test"));
+            await ClientPortalCookieRevalidator.EvaluateAsync(db, clientId.ToString(), agentId.ToString(), "Portal-678@Example.test", TwoStepGate.Fingerprint(hash)));
 
         var email = new TestEmailRecorder();
         var refused = PortalProfile(db, clientId, email);
@@ -665,7 +665,7 @@ public class AuditBatch1678Tests
         Assert.Equal("new-678@example.test", await db.Clients.AsNoTracking().Where(c => c.Id == clientId).Select(c => c.Email).SingleAsync());
         Assert.Equal("portal-678@example.test", Assert.Single(email.Sent).To);   // the old address is told
         Assert.Equal(ClientPortalCookieRevalidator.Verdict.Reject,
-            await ClientPortalCookieRevalidator.EvaluateAsync(db, clientId.ToString(), agentId.ToString(), "portal-678@example.test"));
+            await ClientPortalCookieRevalidator.EvaluateAsync(db, clientId.ToString(), agentId.ToString(), "portal-678@example.test", TwoStepGate.Fingerprint(hash)));
     }
 
     [Fact]

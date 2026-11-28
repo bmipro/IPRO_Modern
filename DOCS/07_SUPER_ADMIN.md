@@ -48,7 +48,7 @@ in SuperAdmin** button to the adviser's page. They go to `Support:NotificationEm
 
 1. Open the agent record.
 2. Click **Edit**.
-3. Update login, package, business type, registration, address, or phone information.
+3. Update login, package, business type, registration, address, or phone information. The form shows whether the agent is **Active** but does not change it: use **Suspend** (which cancels the PayPal billing first) or **Activate** on the agent's page.
 4. Save changes.
 
 Optional fields such as fax, mobile phone, promotion code, designation, and company address may remain blank.

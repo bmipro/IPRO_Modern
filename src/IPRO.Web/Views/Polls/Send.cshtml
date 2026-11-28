@@ -129,7 +129,7 @@
           <p class="text-muted small">Each recipient gets a unique link to submit their answers, with no login required.</p>
           <div class="alert alert-info small py-2" role="status" aria-live="polite">Goes to: <strong id="audienceSummary">All newsletter subscribers</strong></div>
           <span asp-validation-for="AudienceType" class="text-danger small d-block mb-2"></span>
-          <button type="submit" class="btn btn-success btn-lg w-100"><i class="fas fa-paper-plane me-2"></i>Confirm Send</button>
+          <button type="submit" class="btn btn-success btn-lg w-100" id="confirmSend" data-pressed="Sending..."><i class="fas fa-paper-plane me-2"></i>Confirm Send</button>
         </div>
       </div>
     </div>
@@ -188,6 +188,18 @@
     sendNow.addEventListener('change', syncScheduledInput);
     sendLater.addEventListener('change', syncScheduledInput);
     syncScheduledInput();
+
+    // 683 (W03-04): one press. A second one while the first is being sent made a second send to the same people.
+    const confirmSend = document.getElementById('confirmSend');
+    const confirmSendLabel = confirmSend.innerHTML;
+    confirmSend.form.addEventListener('submit', () => {
+      confirmSend.disabled = true;
+      confirmSend.textContent = confirmSend.dataset.pressed;
+    });
+    window.addEventListener('pageshow', () => {
+      confirmSend.disabled = false;
+      confirmSend.innerHTML = confirmSendLabel;
+    });
 
     // 683 (W05-01): a list and its button say the same thing (as on the newsletter's Send page).
     const audAll = document.getElementById('audAll');

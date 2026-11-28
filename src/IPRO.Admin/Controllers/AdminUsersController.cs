@@ -159,9 +159,8 @@ public class AdminUsersController : Controller
         user.FullName = fullName;
         user.Role = role;
         user.IsActive = isActive;
-        _uow.AdminUsers.Update(user);
 
-        await _uow.SaveChangesAsync();
+        await _uow.SaveChangesAsync();   // 683 (A01-03): tracked, so only what changed is written (never the password)
         if (changes.Any())
         {
             await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "AdminUserUpdated", $"Updated '{user.Username}': {string.Join(", ", changes)}.");
@@ -184,8 +183,7 @@ public class AdminUsersController : Controller
         }
 
         user.PasswordHash = _hasher.HashPassword(user, newPassword);
-        _uow.AdminUsers.Update(user);
-        await _uow.SaveChangesAsync();
+        await _uow.SaveChangesAsync();   // 683 (A01-03): tracked, so only the password is written (never the role or Active)
         // 583: a new password unlocks sign-in at once.
         var account = new SignInAccount(SignInAccountKind.Admin, user.Id);
         if (await SignInLockout.ClearAsync(_uow.Context, account, DateTime.UtcNow))

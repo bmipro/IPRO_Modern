@@ -32,6 +32,12 @@ public class AuditFixTests
     // this fix on 2026-08-27 (AgentCookieRevalidator) and Admin on 2026-08-20 (ADMIN-7); the
     // client scheme is the third instance of the same pattern and was simply never carried across.
 
+    // 683 (W11-02): a session carries the fingerprint of the portal password it was made under.
+    private static async Task<string> PasswordClaimAsync(IPRODbContext db, int clientId) =>
+        IPRO.Web.Infrastructure.TwoStepGate.Fingerprint(
+            await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.SingleAsync(
+                db.Clients.Where(c => c.Id == clientId).Select(c => c.PortalPasswordHash)));
+
     [Fact]
     public async Task A_revoked_client_portal_session_is_rejected_on_the_next_request()
     {
@@ -40,7 +46,7 @@ public class AuditFixTests
         var (agentId, clientId) = await SeedPortalClientAsync(db, agentActive: true, portalEnabled: false);
 
         var verdict = await IPRO.Web.Infrastructure.ClientPortalCookieRevalidator
-            .EvaluateAsync(db, clientId.ToString(), agentId.ToString());
+            .EvaluateAsync(db, clientId.ToString(), agentId.ToString(), null, await PasswordClaimAsync(db, clientId));
 
         Assert.Equal(IPRO.Web.Infrastructure.ClientPortalCookieRevalidator.Verdict.Reject, verdict);
     }
@@ -52,7 +58,7 @@ public class AuditFixTests
         await using var db = testDb.CreateContext();
 
         var verdict = await IPRO.Web.Infrastructure.ClientPortalCookieRevalidator
-            .EvaluateAsync(db, "999999999", "1");
+            .EvaluateAsync(db, "999999999", "1", null, "0");
 
         Assert.Equal(IPRO.Web.Infrastructure.ClientPortalCookieRevalidator.Verdict.Reject, verdict);
     }
@@ -67,7 +73,7 @@ public class AuditFixTests
         var (agentId, clientId) = await SeedPortalClientAsync(db, agentActive: false, portalEnabled: true);
 
         var verdict = await IPRO.Web.Infrastructure.ClientPortalCookieRevalidator
-            .EvaluateAsync(db, clientId.ToString(), agentId.ToString());
+            .EvaluateAsync(db, clientId.ToString(), agentId.ToString(), null, await PasswordClaimAsync(db, clientId));
 
         Assert.Equal(IPRO.Web.Infrastructure.ClientPortalCookieRevalidator.Verdict.Reject, verdict);
     }
@@ -82,7 +88,7 @@ public class AuditFixTests
         var (agentId, clientId) = await SeedPortalClientAsync(db, agentActive: true, portalEnabled: true);
 
         var verdict = await IPRO.Web.Infrastructure.ClientPortalCookieRevalidator
-            .EvaluateAsync(db, clientId.ToString(), (agentId + 12345).ToString());
+            .EvaluateAsync(db, clientId.ToString(), (agentId + 12345).ToString(), null, await PasswordClaimAsync(db, clientId));
 
         Assert.Equal(IPRO.Web.Infrastructure.ClientPortalCookieRevalidator.Verdict.Reject, verdict);
     }
@@ -97,7 +103,7 @@ public class AuditFixTests
         var (agentId, clientId) = await SeedPortalClientAsync(db, agentActive: true, portalEnabled: true);
 
         var verdict = await IPRO.Web.Infrastructure.ClientPortalCookieRevalidator
-            .EvaluateAsync(db, clientId.ToString(), agentId.ToString());
+            .EvaluateAsync(db, clientId.ToString(), agentId.ToString(), null, await PasswordClaimAsync(db, clientId));
 
         Assert.Equal(IPRO.Web.Infrastructure.ClientPortalCookieRevalidator.Verdict.Ok, verdict);
     }

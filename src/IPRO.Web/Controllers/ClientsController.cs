@@ -146,8 +146,12 @@ public class ClientsController : Controller
         return View(client);
     }
 
-    // One gate for every Client Portal action in this controller, so a new one cannot be added
-    // without the check the way UploadPortalDocument/Download/Delete/RevokePortal were.
+    // The gate for what ADDS to the Client Portal (an upload here; InvitePortal has its own copy that
+    // returns to the client's page).
+    // 683 (audit 2026-11-26, W02-03): Download, Delete and Revoke no longer pass through it. Since 598 a
+    // client whose adviser's plan lost the portal keeps reading it, so the adviser on that plan could
+    // neither end the access nor remove (or even fetch) the documents the client still read. Taking
+    // away and reading what is already there needs no plan; adding to it does.
     private async Task<IActionResult?> RequireClientPortalAccessAsync()
     {
         var access = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.ClientPortal);
@@ -277,9 +281,6 @@ public class ClientsController : Controller
 
     public async Task<IActionResult> DownloadPortalDocument(int id)
     {
-        var gate = await RequireClientPortalAccessAsync();
-        if (gate != null) return gate;
-
         var document = await _db.PortalDocuments.Include(d => d.Client).AsNoTracking().FirstOrDefaultAsync(d => d.Id == id && d.Client.AgentUserId == AgentId);
         if (document == null) return NotFound();
 
@@ -292,9 +293,6 @@ public class ClientsController : Controller
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> DeletePortalDocument(int id)
     {
-        var gate = await RequireClientPortalAccessAsync();
-        if (gate != null) return gate;
-
         var document = await _db.PortalDocuments.Include(d => d.Client).FirstOrDefaultAsync(d => d.Id == id && d.Client.AgentUserId == AgentId);
         if (document == null) return NotFound();
 
@@ -310,9 +308,6 @@ public class ClientsController : Controller
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> RevokePortal(int id)
     {
-        var gate = await RequireClientPortalAccessAsync();
-        if (gate != null) return gate;
-
         var client = await _db.Clients.FirstOrDefaultAsync(c => c.Id == id && c.AgentUserId == AgentId);
         if (client == null) return NotFound();
 
@@ -688,6 +683,7 @@ public class ClientsController : Controller
         var client = await _clients.GetByIdAsync(id);
         if (client == null || client.AgentUserId != AgentId) return NotFound();
         await IPRO.Business.Services.ContactOptOuts.RememberAsync(_db, id);
+        // 683 (W02-09): null when another press of Delete got there first; the client is in the bin once.
         await ClientRecycleBin.DeleteToBinAsync(_db, id);
         TempData["Success"] = $"{client.FirstName} {client.LastName} moved to Recently Deleted. You can restore them for {ClientRecycleBin.RetentionDays} days.";
         return RedirectToAction(nameof(Index));

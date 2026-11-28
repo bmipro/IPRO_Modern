@@ -38,7 +38,7 @@ An invitation link opens on your own address or on the shared one, not on anothe
 
 A client can change their own details under **My Information** in the portal. Changing the email they sign in with takes their current password; the old address is told by email, and every session signed in under the old address ends, so they sign in again with the new one. The same happens when you correct a client's email on their profile.
 
-Click **Revoke Access** on the client's profile at any time. This immediately clears their portal password, so they can no longer log in until re-invited.
+Click **Revoke Access** on the client's profile at any time. This immediately clears their portal password, so they can no longer log in until re-invited. Any session they have open ends at once, and it stays ended after a new invitation: they sign in again with the password they choose then.
 
 ## When a Client's Sign-In Is Locked
 
@@ -57,7 +57,7 @@ While a client is locked, their profile's **Client Portal** card says so, until 
 
 Clients see the same thread from their side of the portal — it is one continuous conversation per client, not a ticket system.
 
-When a client sends a message, uploads a document or asks for an appointment, you get a short email ("New in your client portal") with a link to it. You get at most one of these an hour; anything else that arrives meanwhile is waiting in the portal. The email never includes the message itself.
+When a client sends a message, uploads a document or asks for an appointment, you get a short email ("New in your client portal") with a link to it. You get at most one of these an hour; anything else that arrives meanwhile is waiting in the portal. The email never includes the message itself. A message can be up to 5,000 characters (longer text is better shared as a document), and a client can send up to 30 messages an hour.
 
 ## Portal Requests (Appointments)
 
@@ -109,7 +109,7 @@ On that page the client can act on what you sent:
 
 ## When Your Plan No Longer Includes the Client Portal
 
-If you move to a plan without the client portal, or your subscription lapses, your clients can still sign in and **read** everything (messages, documents, invoices, appointments), and change their own contact details and email preferences. They can't send new messages, upload or delete documents, or ask for appointments; the portal tells them to contact you directly. Everything works again as soon as your plan includes the portal.
+If you move to a plan without the client portal, or your subscription lapses, your clients can still sign in and **read** everything (messages, documents, invoices, appointments), and change their own contact details and email preferences. They can't send new messages, upload or delete documents, or ask for appointments; the portal tells them to contact you directly. Everything works again as soon as your plan includes the portal. Meanwhile you can still download or delete the documents already shared, and click **Revoke Access** on a client's profile to end their access; inviting clients and uploading documents need the plan.
 
 ## Preferences
 

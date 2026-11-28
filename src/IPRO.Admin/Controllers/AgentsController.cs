@@ -737,6 +737,13 @@ public class AgentsController : Controller
             }
         }
 
+        // 683 (audit 2026-11-26, A01-02): Active is shown on this form and not taken from it, for anyone.
+        // Unticking it here blocked the sign-in and took the site offline with none of what Suspend does (no
+        // PayPal cancellation, so a locked-out customer kept being charged: the fault 599 removed from
+        // Deactivate), and ticking it on a suspended adviser left the suspension's dates behind. Suspend and
+        // Activate on the adviser's page are the only doors.
+        model.IsActive = agent.IsActive;
+
         ValidateAgentEdit(model);
         await ValidateUniqueAgentFieldsAsync(id, model);
         if (!ModelState.IsValid)
@@ -1228,7 +1235,7 @@ public class AgentsController : Controller
         agent.DomainName = model.DomainName ?? "";
         agent.PackageId = model.PackageId;
         agent.PromotionCode = model.PromotionCode ?? "";
-        agent.IsActive = model.IsActive;
+        // 683 (A01-02): IsActive is not written here. Suspend (Deactivate) and Activate change it.
         agent.MustChangePassword = model.MustChangePassword;
     }
 

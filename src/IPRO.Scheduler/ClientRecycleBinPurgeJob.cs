@@ -42,14 +42,23 @@ public class ClientRecycleBinPurgeJob
                 _db.ClientRecycleBinItems.Remove(item);
                 await _db.SaveChangesAsync();
 
+                // 683 (audit 2026-11-26, W02-09): a file something still points at is kept. The snapshot's rows
+                // are gone by now, so anything that names the file is live: a client restored from another copy
+                // of this bin item (two overlapping Deletes made two before this fix), or a document attached
+                // elsewhere. Asked per file, in the nightly job, where the time it takes costs no one a page.
                 var removed = 0;
+                var kept = 0;
                 foreach (var url in urls)
                 {
-                    try { if (await _blob.DeleteAsync(url)) removed++; }
+                    try
+                    {
+                        if (await BlobReferences.IsReferencedAsync(_db, url)) { kept++; continue; }
+                        if (await _blob.DeleteAsync(url)) removed++;
+                    }
                     catch (Exception ex) { _logger.LogWarning(ex, "Recycle bin purge: could not delete file {Url} for item {Id}", url, item.Id); }
                 }
-                _logger.LogInformation("Recycle bin purge: item {Id} ({Name}, agent {AgentId}) removed after {Days} days, {Files}/{Total} file(s) deleted",
-                    item.Id, item.DisplayName, item.AgentUserId, ClientRecycleBin.RetentionDays, removed, urls.Count);
+                _logger.LogInformation("Recycle bin purge: item {Id} ({Name}, agent {AgentId}) removed after {Days} days, {Files}/{Total} file(s) deleted, {Kept} kept (still in use)",
+                    item.Id, item.DisplayName, item.AgentUserId, ClientRecycleBin.RetentionDays, removed, urls.Count, kept);
             }
             catch (Exception ex)
             {

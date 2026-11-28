@@ -144,6 +144,13 @@ public class TeamController : Controller
         var owner = await _uow.AgentUsers.GetByIdAsync(AgentId);
         if (owner == null) return NotFound();
 
+        // 683 (audit 2026-11-26, ACC-2): a pace (TeamSignInLinks.RefusalAsync).
+        if (await IPRO.Web.Infrastructure.TeamSignInLinks.RefusalAsync(_uow.Context, member, DateTime.UtcNow) is { } refusal)
+        {
+            TempData["Error"] = refusal;
+            return RedirectToAction(nameof(Index));
+        }
+
         var token = IPRO.Web.Infrastructure.TeamSignInLinks.Issue(member, DateTime.UtcNow);
         // Tracked (GetOwnedMemberAsync): only the two link columns are written.
         await _uow.SaveChangesAsync();

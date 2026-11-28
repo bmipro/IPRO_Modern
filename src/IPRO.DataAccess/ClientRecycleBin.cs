@@ -45,11 +45,22 @@ public static class ClientRecycleBin
 
     // Snapshot, then erase, in one transaction: either the client is in the bin with everything, or
     // nothing happened.
-    public static async Task<ClientRecycleBinItem> DeleteToBinAsync(IPRODbContext db, int clientId)
+    //
+    // 683 (audit 2026-11-26, W02-09): the client's row is locked first, and null comes back when it is no
+    // longer there. Two presses of Delete that overlapped each took the same snapshot and the same file
+    // list, so the client sat in the bin twice; restoring one and letting the other run out its 30 days
+    // deleted the restored client's files. The second press now waits for the first, finds no row and
+    // adds nothing.
+    public static async Task<ClientRecycleBinItem?> DeleteToBinAsync(IPRODbContext db, int clientId)
     {
-        var client = await db.Clients.AsNoTracking().FirstAsync(c => c.Id == clientId);
-
         await using var transaction = await db.Database.BeginTransactionAsync();
+
+        if ((await IdsAsync(db, "SELECT `Id` FROM `Clients` WHERE `Id` = @p0 FOR UPDATE", clientId)).Count == 0)
+        {
+            await transaction.RollbackAsync();
+            return null;
+        }
+        var client = await db.Clients.AsNoTracking().FirstAsync(c => c.Id == clientId);
 
         var clientRow = (await RowsAsync(db, "SELECT * FROM `Clients` WHERE `Id` = @p0", clientId)).Single();
         var tables = new Dictionary<string, List<Dictionary<string, object?>>>(StringComparer.OrdinalIgnoreCase);

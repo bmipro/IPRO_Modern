@@ -259,8 +259,8 @@ public class MoreFixes683Tests
         var mary = new Client { AgentUserId = agentId, FirstName = "Mary", LastName = "Reid", Email = "mary.reid@example.test" };
         db.Clients.AddRange(john, mary);
         await db.SaveChangesAsync();
-        var johnsItem = await ClientRecycleBin.DeleteToBinAsync(db, john.Id);
-        var marysItem = await ClientRecycleBin.DeleteToBinAsync(db, mary.Id);
+        var johnsItem = (await ClientRecycleBin.DeleteToBinAsync(db, john.Id))!;
+        var marysItem = (await ClientRecycleBin.DeleteToBinAsync(db, mary.Id))!;
         db.ChangeTracker.Clear();
 
         // John signs up again on the website while he is in the bin: restoring him made two rows with one address.
