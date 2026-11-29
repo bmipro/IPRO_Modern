@@ -163,12 +163,15 @@ public class FirstBatch624To627Tests
     [Fact]
     public void A_limited_account_can_still_take_its_data()
     {
+        // 683 (audit 2026-11-26, W04-05): the rule is asked, not read from Program.cs (BillingGatePaths); the page
+        // is drawn for a limited account in SeventhBatch683Tests.
         var program = Read("src/IPRO.Web/Program.cs");
         foreach (var path in new[] { "/Clients/ExportCsv", "/ClientInvoices/Export", "/WebsiteLeads/Export" })
         {
-            Assert.Contains($"path.Equals(\"{path}\", StringComparison.OrdinalIgnoreCase)", program);
+            Assert.True(IPRO.Web.Infrastructure.BillingGatePaths.IsOwnDataExport(path));
             Assert.Contains($"href=\"/portal{path}\"", Read("src/IPRO.Web/Views/Billing/Index.cshtml"));
         }
+        Assert.Contains("var canExportOwnData = IPRO.Web.Infrastructure.BillingGatePaths.IsOwnDataExport(path);", program);
         Assert.Contains("&& !canExportOwnData)", program);
     }
 

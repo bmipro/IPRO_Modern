@@ -86,11 +86,27 @@ public class AgentService : IAgentService
         var user = await _uow.AgentUsers.FirstOrDefaultAsync(u => u.Email == normalizedEmail);
         if (user == null || !user.IsActive) return null;
 
-        user.PasswordResetToken = Guid.NewGuid().ToString("N");
-        user.PasswordResetTokenExpiresAt = DateTime.UtcNow.AddHours(1);
+        // 683 (audit 2026-11-26, W01-02): the limit on this page was per visitor only, and every request
+        // replaced the link. A stranger who knows an adviser's address (it is on their website) could send
+        // that inbox an email a minute, each one killing the link in the one before, so the adviser could
+        // never finish a reset (their only way out of a sign-in lock), and use up the platform's hourly
+        // email allowance for everyone. Now an account gets one of these emails a minute and five an hour
+        // (null here: the page answers as it does for an address it does not know), and a link that has not
+        // expired is kept, so every email still in the inbox opens the same working page.
+        var now = DateTime.UtcNow;
+        if (!await AdviserSendAllowances.TryTakeAsync(_uow.Context, user.Id, AdviserSendAllowances.PasswordReset,
+                PasswordResetAtMostEvery, PasswordResetsAnHour, TimeSpan.FromHours(1), now))
+            return null;
+
+        if (string.IsNullOrEmpty(user.PasswordResetToken) || user.PasswordResetTokenExpiresAt is not { } expires || expires <= now)
+            user.PasswordResetToken = Guid.NewGuid().ToString("N");
+        user.PasswordResetTokenExpiresAt = now.AddHours(1);
         await _uow.SaveChangesAsync();   // tracked: the token's two columns only (593, UpdateAsync)
         return user;
     }
+
+    public static readonly TimeSpan PasswordResetAtMostEvery = TimeSpan.FromMinutes(1);
+    public const int PasswordResetsAnHour = 5;
 
     public async Task<AgentUser?> GetByValidPasswordResetTokenAsync(string token)
     {

@@ -48,6 +48,10 @@ public static class StartupSchemaRepair
             await EnsureTableColumnAsync(db, "AgentWebsites", "CustomDomainDisplay", "ALTER TABLE `AgentWebsites` ADD COLUMN `CustomDomainDisplay` varchar(255) CHARACTER SET utf8mb4 NOT NULL DEFAULT ''");
             // 578: the language the website is written in (WebsiteLanguages).
             await EnsureTableColumnAsync(db, "AgentWebsites", "SiteLanguage", "ALTER TABLE `AgentWebsites` ADD COLUMN `SiteLanguage` varchar(5) CHARACTER SET utf8mb4 NOT NULL DEFAULT 'en'");
+            // 683 (W12-04): when Resources was first built (EnsureResourcesProvisionedOnceAsync fills it in for
+            // the websites that have the section today). Here, in the first step, because EF reads every
+            // mapped column of AgentWebsites.
+            await EnsureTableColumnAsync(db, "AgentWebsites", "ResourcesProvisionedAt", "ALTER TABLE `AgentWebsites` ADD COLUMN `ResourcesProvisionedAt` datetime(6) NULL");
             await db.Database.ExecuteSqlRawAsync(
                 "UPDATE `AgentWebsites` SET `HeaderSettingsJson` = {0} WHERE `HeaderSettingsJson` IS NULL OR `HeaderSettingsJson` = ''",
                 "{}");
@@ -1788,6 +1792,31 @@ public static class StartupSchemaRepair
         `OutputTokens` bigint NOT NULL,
         `UpdatedAt` datetime(6) NOT NULL,
         PRIMARY KEY (`AgentUserId`, `Date`)
+    ) CHARACTER SET=utf8mb4;");
+    }
+
+    // 683 (audit 2026-11-26, W12-04): a website that has a Resources page today had the section built, so it is
+    // marked as built. Without this, an adviser who re-addressed the page before ever opening Website Pages
+    // again would still get a second Resources. Runs at every start and changes nothing after the first.
+    public static async Task EnsureResourcesProvisionedOnceAsync(IPRODbContext db)
+    {
+        await db.Database.ExecuteSqlRawAsync(
+            "UPDATE `AgentWebsites` SET `ResourcesProvisionedAt` = UTC_TIMESTAMP(6) WHERE `ResourcesProvisionedAt` IS NULL " +
+            "AND EXISTS (SELECT 1 FROM `WebsitePages` p WHERE p.`AgentWebsiteId` = `AgentWebsites`.`Id` AND p.`Slug` = 'resources')");
+    }
+
+    // 683 (audit 2026-11-26, W01-02 and W03-01): emails of one kind per adviser's account (AdviserSendAllowance).
+    // Matches the EF model. No foreign key, like the table above: AgentDataEraser's map removes the rows.
+    public static async Task EnsureAdviserSendAllowanceSchemaAsync(IPRODbContext db)
+    {
+        await db.Database.ExecuteSqlRawAsync(@"
+    CREATE TABLE IF NOT EXISTS `AdviserSendAllowances` (
+        `AgentUserId` int NOT NULL,
+        `Purpose` varchar(40) CHARACTER SET utf8mb4 NOT NULL,
+        `WindowStartedAt` datetime(6) NOT NULL,
+        `SentInWindow` int NOT NULL,
+        `LastSentAt` datetime(6) NULL,
+        PRIMARY KEY (`AgentUserId`, `Purpose`)
     ) CHARACTER SET=utf8mb4;");
     }
 

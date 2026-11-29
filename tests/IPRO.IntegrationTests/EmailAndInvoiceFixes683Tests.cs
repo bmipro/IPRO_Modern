@@ -345,6 +345,78 @@ public class EmailAndInvoiceFixes683Tests
         Assert.Null((await db.ClientInvoices.AsNoTracking().SingleAsync(i => i.Id == voided.Id)).SentAt);
     }
 
+    // ---------------------------------------------------------------- W04-07 (with W04-05: the money screens' own tests)
+
+    [Fact]
+    public async Task Mark_paid_and_void_refuse_a_document_in_the_wrong_state()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var agentId = await SeedAgentAsync(db);
+        var client = Person(agentId, "Ava", onNewsletterList: false);
+        db.Clients.Add(client);
+        await db.SaveChangesAsync();
+        var paidAt = new DateTime(2026, 11, 2, 15, 0, 0, DateTimeKind.Utc);
+        ClientInvoice Document(string number, ClientInvoiceDocumentType type, ClientInvoiceStatus status) => new()
+        {
+            AgentUserId = agentId, ClientId = client.Id, DocumentType = type, Status = status, DocumentNumber = number, ViewToken = Guid.NewGuid().ToString("N"),
+            IssueDate = new DateTime(2026, 11, 1), SubTotal = 100m, Total = 100m, Currency = "CAD",
+            PaidAt = status == ClientInvoiceStatus.Paid ? paidAt : null, PaidMethod = status == ClientInvoiceStatus.Paid ? ClientInvoicePaymentMethod.Cheque : null
+        };
+        var sent = Document("INV-1", ClientInvoiceDocumentType.Invoice, ClientInvoiceStatus.Sent);
+        var paid = Document("INV-2", ClientInvoiceDocumentType.Invoice, ClientInvoiceStatus.Paid);
+        var voided = Document("INV-3", ClientInvoiceDocumentType.Invoice, ClientInvoiceStatus.Void);
+        var draft = Document("INV-4", ClientInvoiceDocumentType.Invoice, ClientInvoiceStatus.Draft);
+        var estimate = Document("EST-5", ClientInvoiceDocumentType.Estimate, ClientInvoiceStatus.Approved);
+        var toVoid = Document("INV-6", ClientInvoiceDocumentType.Invoice, ClientInvoiceStatus.Sent);
+        db.ClientInvoices.AddRange(sent, paid, voided, draft, estimate, toVoid);
+        await db.SaveChangesAsync();
+        var email = new RecordingEmail();
+        Task<ClientInvoice> StoredAsync(ClientInvoice document) => db.ClientInvoices.AsNoTracking().SingleAsync(i => i.Id == document.Id);
+
+        async Task<string?> MarkPaidAsync(ClientInvoice document)
+        {
+            var controller = Invoices(db, agentId, email);
+            Assert.IsType<RedirectToActionResult>(await controller.MarkPaid(document.Id, ClientInvoicePaymentMethod.Cash));
+            return controller.TempData["Error"] as string;
+        }
+        async Task<string?> VoidAsync(ClientInvoice document)
+        {
+            var controller = Invoices(db, agentId, email);
+            Assert.IsType<RedirectToActionResult>(await controller.Void(document.Id));
+            return controller.TempData["Error"] as string;
+        }
+
+        // The one state the page offers Mark Paid in still works.
+        Assert.Null(await MarkPaidAsync(sent));
+        Assert.Equal((ClientInvoiceStatus.Paid, ClientInvoicePaymentMethod.Cash), ((await StoredAsync(sent)).Status, (await StoredAsync(sent)).PaidMethod!.Value));
+
+        // From a tab opened earlier: a paid invoice keeps its date and method, a void one stays void, a draft
+        // and an estimate are not "paid".
+        Assert.Equal("Invoice INV-2 is already marked paid. Nothing was changed.", await MarkPaidAsync(paid));
+        Assert.Equal((paidAt, ClientInvoicePaymentMethod.Cheque), ((await StoredAsync(paid)).PaidAt!.Value, (await StoredAsync(paid)).PaidMethod!.Value));
+        Assert.Equal("Invoice INV-3 is void, so it was not marked paid.", await MarkPaidAsync(voided));
+        Assert.Equal(ClientInvoiceStatus.Void, (await StoredAsync(voided)).Status);
+        Assert.Equal("Invoice INV-4 has not been sent yet. Send it to the client first, then mark it paid.", await MarkPaidAsync(draft));
+        Assert.Equal(ClientInvoiceStatus.Draft, (await StoredAsync(draft)).Status);
+        Assert.Equal("Estimate EST-5 is an estimate: convert it to an invoice, then mark that paid.", await MarkPaidAsync(estimate));
+        Assert.Equal(ClientInvoiceStatus.Approved, (await StoredAsync(estimate)).Status);
+
+        // Void: what the page offers still works; a paid one stays paid, a void one is not voided again.
+        Assert.Null(await VoidAsync(toVoid));
+        Assert.Equal(ClientInvoiceStatus.Void, (await StoredAsync(toVoid)).Status);
+        Assert.Null(await VoidAsync(draft));
+        Assert.Null(await VoidAsync(estimate));
+        Assert.Equal("Invoice INV-2 is paid, so it cannot be voided.", await VoidAsync(paid));
+        Assert.Equal(ClientInvoiceStatus.Paid, (await StoredAsync(paid)).Status);
+        Assert.Equal("Invoice INV-3 is already void.", await VoidAsync(voided));
+
+        // Someone else's document is not found at all, as before.
+        var other = await SeedAgentAsync(db);
+        Assert.IsType<NotFoundResult>(await Invoices(db, other, email).MarkPaid(paid.Id, ClientInvoicePaymentMethod.Cash));
+        Assert.IsType<NotFoundResult>(await Invoices(db, other, email).Void(toVoid.Id));
+    }
+
     // ---------------------------------------------------------------- W04-03
 
     [Fact]

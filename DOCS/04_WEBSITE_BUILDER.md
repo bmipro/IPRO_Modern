@@ -141,7 +141,7 @@ From **Manage Pages**:
 - Arrow buttons change page order.
 - **Show in navigation** controls menu visibility.
 - **Published** controls public availability.
-- **Delete** permanently removes a page. The home page cannot be deleted until another page becomes home.
+- **Delete** permanently removes a page. The home page cannot be deleted until another page becomes home. The **Resources** section your website started with can be deleted, or given another address, like any page: it is built once and does not come back by itself (iPro support can build it again for you).
 
 ## Set the Home Page
 

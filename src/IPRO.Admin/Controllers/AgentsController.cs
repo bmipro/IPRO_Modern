@@ -387,7 +387,10 @@ public class AgentsController : Controller
             // (WebsitePagesController calls EnsureResourcesAsync on both Index and Navigation), so this
             // agent will get the current three-level structure automatically. Reported as a neutral
             // message rather than a red error, which read as "the button is broken".
-            TempData["Warning"] = "This agent has no Resources section yet, so there was nothing to rebuild. " +
+            // 683 (W12-04): Resources is built once, so an adviser who removed it does not get it back by
+            // themselves; this button is how SuperAdmin gives it back.
+            await IPRO.DataAccess.WebsiteStarterResourcesHelper.BuildAgainAsync(_db, website.Id);
+            TempData["Warning"] = "This agent has no Resources section (never built, or they removed it), so there was nothing to rebuild. " +
                                   "They will get the current three-level structure automatically the next time they " +
                                   "open Website Pages or Menu & Header Settings in their portal.";
             return RedirectToAction(nameof(Details), new { id });
@@ -412,6 +415,8 @@ public class AgentsController : Controller
         _db.WebsiteContentBlocks.RemoveRange(blocks);
         _db.WebsitePages.RemoveRange(doomed);
         await _db.SaveChangesAsync();
+        // 683 (W12-04): Resources is built once; this is what lets the next portal visit build it again.
+        await IPRO.DataAccess.WebsiteStarterResourcesHelper.BuildAgainAsync(_db, website.Id);
 
         await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "AgentRebuildResources",
             $"Removed {doomed.Count} Resources pages for agent #{id} so they rebuild at three levels");

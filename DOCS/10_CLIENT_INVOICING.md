@@ -100,7 +100,7 @@ The invoice's issue date becomes today and its due date 15 days later. If you wa
 2. Choose how it was paid (Paid Online, Paid by Cheque, Paid by Cash, Paid by EFT, or Paid (Other)) and click **Mark Paid**.
 3. The invoice status updates to Paid and the payment date/method is recorded.
 
-**Mark Paid** appears once the invoice has been sent; a draft must be sent first, and a paid or void invoice no longer shows it.
+**Mark Paid** appears once the invoice has been sent; a draft must be sent first, and a paid or void invoice no longer shows it. From a page left open since before the invoice changed, the button answers with what the invoice is now (already paid, void, still a draft) and changes nothing; **Void** does the same for a paid or already void document.
 
 ### Duplicate or Void a Document
 

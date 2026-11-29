@@ -123,6 +123,36 @@ public class PortalBatch598Tests
         Assert.Contains($"/portal/Clients/Details/{clientId}", sent.Body);
     }
 
+    // 683 (audit 2026-11-26, W03-01): the hour was worked out by counting the client's items of the last hour,
+    // and a deleted upload is not there to count, so each upload after a delete was "the first of a quiet hour".
+    [Fact]
+    public async Task Upload_delete_upload_emails_the_adviser_once_not_every_time()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var (agentId, clientId) = await SeedAsync(db);
+        var email = new RecordingEmail();
+        IPRO.Web.Controllers.ClientPortalDocumentsController Documents() =>
+            AsClient(new IPRO.Web.Controllers.ClientPortalDocumentsController(db, new Blobs(), new Plan(portal: true), email, Config(), NullLogger<IPRO.Web.Controllers.ClientPortalDocumentsController>.Instance), clientId, agentId);
+
+        for (var i = 0; i < 5; i++)
+        {
+            await Documents().Upload(TextFile($"note{i}.txt", "x"));
+            var uploaded = await db.PortalDocuments.AsNoTracking().SingleAsync(d => d.ClientId == clientId);
+            await Documents().Delete(uploaded.Id);
+            Assert.Equal(0, await db.PortalDocuments.CountAsync(d => d.ClientId == clientId));
+        }
+        Assert.Single(email.Sent);
+
+        // An hour after that one email, the next item sends again; whatever came in between is in the portal.
+        await db.AdviserSendAllowances.Where(a => a.AgentUserId == agentId)
+            .ExecuteUpdateAsync(u => u.SetProperty(a => a.LastSentAt, DateTime.UtcNow.AddMinutes(-61)).SetProperty(a => a.WindowStartedAt, DateTime.UtcNow.AddMinutes(-61)));
+        await Documents().Upload(TextFile("later.txt", "x"));
+        Assert.Equal(2, email.Sent.Count);
+        await Documents().Upload(TextFile("and-again.txt", "x"));
+        Assert.Equal(2, email.Sent.Count);
+    }
+
     // ---------------------------------------------------------------- storage
 
     [Fact]

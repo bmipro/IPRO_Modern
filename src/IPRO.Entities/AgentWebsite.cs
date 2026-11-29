@@ -26,6 +26,11 @@ public class AgentWebsite
     public string HeaderSettingsJson { get; set; } = "{}";
     public string FooterSettingsJson { get; set; } = "{}";
     public bool IsPublished { get; set; } = false;
+    // 683 (audit 2026-11-26, W12-04): when the Resources section was first built for this website; null = not
+    // yet. Built once: an adviser who deletes Resources, or gives it another address, does not get it back
+    // on their next visit (WebsiteStarterResourcesHelper). Only SuperAdmin's Rebuild and "Start the website
+    // again" clear it.
+    public DateTime? ResourcesProvisionedAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     public AgentUser AgentUser { get; set; } = null!;

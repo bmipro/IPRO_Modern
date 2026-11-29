@@ -17,8 +17,10 @@ namespace IPRO.Web.Infrastructure;
 // second is the client's right to stop email.
 //
 // Notice: a client's message, upload or appointment request emails the adviser, at most once an hour
-// per adviser -- only the first item of a quiet hour sends, so a busy client can't fill the adviser's
-// inbox or the platform's hourly email allowance.
+// per adviser, so a busy client can't fill the adviser's inbox or the platform's hourly email allowance.
+// 683 (audit 2026-11-26, W03-01): the hour is kept on the adviser's account (AdviserSendAllowances), claimed
+// with one statement. It used to be worked out by counting the client items of the last hour, and a
+// deleted upload is no longer there to count: upload, delete, upload sent an email every time.
 public static class ClientPortalActivity
 {
     public const string ReadOnlyMessage =
@@ -36,16 +38,13 @@ public static class ClientPortalActivity
 
     public enum Kind { Message, Document, AppointmentRequest }
 
-    // True when this item is the only client activity for the adviser in the last hour, i.e. the one
-    // that should send. Call after the item is saved.
-    public static async Task<bool> IsFirstInQuietHourAsync(IPRODbContext db, int adviserId, DateTime nowUtc)
-    {
-        var since = nowUtc.AddHours(-1);
-        var messages = await db.PortalMessages.CountAsync(m => m.IsFromClient && m.CreatedAt >= since && m.Client.AgentUserId == adviserId);
-        var uploads = await db.PortalDocuments.CountAsync(d => d.UploadedByClient && d.UploadedAt >= since && d.Client.AgentUserId == adviserId);
-        var requests = await db.PortalAppointmentRequests.CountAsync(r => r.CreatedAt >= since && r.Client.AgentUserId == adviserId);
-        return messages + uploads + requests <= 1;
-    }
+    public static readonly TimeSpan NoticeAtMostEvery = TimeSpan.FromHours(1);
+
+    // True for the one item that should email the adviser: the first since their last notice an hour or more
+    // ago. Counted as it is asked (one statement), so two items at the same moment send one email.
+    public static Task<bool> MayNotifyAsync(IPRODbContext db, int adviserId, DateTime nowUtc) =>
+        AdviserSendAllowances.TryTakeAsync(db, adviserId, AdviserSendAllowances.ClientPortalNotice,
+            NoticeAtMostEvery, 1, NoticeAtMostEvery, nowUtc);
 
     public static async Task NotifyAdviserAsync(IPRODbContext db, IEmailService email, IConfiguration configuration, int clientId, Kind kind, ILogger logger)
     {
@@ -53,7 +52,7 @@ public static class ClientPortalActivity
         {
             var client = await db.Clients.AsNoTracking().Include(c => c.AgentUser).FirstOrDefaultAsync(c => c.Id == clientId);
             if (client?.AgentUser == null || string.IsNullOrWhiteSpace(client.AgentUser.Email)) return;
-            if (!await IsFirstInQuietHourAsync(db, client.AgentUserId, DateTime.UtcNow)) return;
+            if (!await MayNotifyAsync(db, client.AgentUserId, DateTime.UtcNow)) return;
 
             var name = $"{client.FirstName} {client.LastName}".Trim();
             var portal = PortalUrlHelper.GetAgentPortalBaseUrl(configuration) + "/portal";

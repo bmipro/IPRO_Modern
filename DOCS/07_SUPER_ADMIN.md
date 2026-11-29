@@ -396,11 +396,14 @@ Azure's own point-in-time backups (35 days) are separate and unaffected.
 
 New agents get their Resources section built automatically from the starter articles for their business
 type. Agents who signed up before a change to that starter content keep whatever shape they were given —
-the build only runs when the agent has no Resources page yet, so it will not reshape an existing one.
+the build runs once for a website, so it will not reshape an existing one, and an agent who deletes the
+section or gives it another address does not get it back by themselves.
 
 **Rebuild Resources** on the agent details screen deletes that agent's Resources page and everything
 beneath it, so the section is rebuilt from current starter content the next time the agent opens their
-Pages or Menu screen. Use it after adding starter articles or changing how they are categorized.
+Pages or Menu screen. Use it after adding starter articles or changing how they are categorized. It is also
+how you give the section back to an agent who removed it: with no Resources page to delete, the button says
+so and the section is built on the agent's next visit to Pages or Menu.
 
 It affects only the Resources page tree. The agent's Articles themselves are not deleted, and the rebuild
 reuses any article the agent already has under the same title — so an agent who edited a starter article

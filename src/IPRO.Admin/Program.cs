@@ -397,6 +397,10 @@ using (var scope = app.Services.CreateScope())
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureOwnWebsiteSchemaAsync", () => StartupSchemaRepair.EnsureOwnWebsiteSchemaAsync(db), db, app.Logger);
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureEmailSignupConfirmationSchemaAsync", () => StartupSchemaRepair.EnsureEmailSignupConfirmationSchemaAsync(db), db, app.Logger);
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureAiAdviserDailyUsageSchemaAsync", () => StartupSchemaRepair.EnsureAiAdviserDailyUsageSchemaAsync(db), db, app.Logger);
+    // 683 (W01-02, W03-01): emails of one kind per adviser's account (its own table).
+    await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureAdviserSendAllowanceSchemaAsync", () => StartupSchemaRepair.EnsureAdviserSendAllowanceSchemaAsync(db), db, app.Logger);
+    // 683 (W12-04): the websites that have a Resources section today are marked as having had it built.
+    await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureResourcesProvisionedOnceAsync", () => StartupSchemaRepair.EnsureResourcesProvisionedOnceAsync(db), db, app.Logger);
     // 508: the one billing period a promotion code works with (PromotionCodePeriodLimit); after the
     // promotion code tables it points at.
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsurePromotionCodePeriodLimitSchemaAsync", () => StartupSchemaRepair.EnsurePromotionCodePeriodLimitSchemaAsync(db), db, app.Logger);

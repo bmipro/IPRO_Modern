@@ -206,7 +206,10 @@ else if (subscription == null && paidThrough == null)
     <strong>No active subscription.</strong> Choose a package below to activate your website.
   </div>
 }
-else if (currentPackage == null)
+@* 683 (audit 2026-11-26, W04-06): only for a subscription whose package is gone. Without the first half it was
+   also true for everyone with no subscription, so an adviser who had cancelled read "you keep Gold until
+   December 20" and, under it, "Your current package is no longer available". *@
+else if (subscription != null && currentPackage == null)
 {
   <div class="alert alert-warning border-0 shadow-sm mb-4">
     <i class="fas fa-exclamation-triangle me-2"></i>

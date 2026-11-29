@@ -26,7 +26,17 @@ public static class WebsiteStarterResourcesHelper
         // Deliberately not gated on "agent has zero pages" like EnsureStarterPagesAsync -- Resources
         // is new, additive content that should backfill onto agents who already have real pages too,
         // not just brand-new signups.
-        if (await db.WebsitePages.AnyAsync(p => p.AgentWebsiteId == website.Id && p.Slug == ResourcesSlug)) return;
+        // 683 (audit 2026-11-26, W12-04): built ONCE. The only guard was "a page at /resources exists", and
+        // this runs on every Website Pages and Menu visit and at every publish: an adviser who deleted
+        // Resources, or moved it to /insights, got it straight back, published and in the menu, with a second
+        // copy of every article page at "-2" addresses. AgentWebsites.ResourcesProvisionedAt records the
+        // first build; a website that already has the page is marked here (and at start-up).
+        if (await db.AgentWebsites.Where(w => w.Id == website.Id).Select(w => w.ResourcesProvisionedAt).FirstOrDefaultAsync() != null) return;
+        if (await db.WebsitePages.AnyAsync(p => p.AgentWebsiteId == website.Id && p.Slug == ResourcesSlug))
+        {
+            await MarkProvisionedAsync(db, website.Id);
+            return;
+        }
 
         var agent = await db.AgentUsers.AsNoTracking().FirstAsync(a => a.Id == agentId);
         var selected = await SelectArticlesAsync(db, agent.BusinessType);
@@ -300,7 +310,18 @@ public static class WebsiteStarterResourcesHelper
         }
 
         await db.SaveChangesAsync();
+        await MarkProvisionedAsync(db, website.Id);
     }
+
+    private static Task<int> MarkProvisionedAsync(IPRODbContext db, int websiteId) =>
+        db.AgentWebsites.Where(w => w.Id == websiteId && w.ResourcesProvisionedAt == null)
+            .ExecuteUpdateAsync(u => u.SetProperty(w => w.ResourcesProvisionedAt, DateTime.UtcNow));
+
+    // 683 (W12-04): Resources may be built again for this website. For SuperAdmin's Rebuild Resources and
+    // "Start the website again" only: nothing an adviser does in the portal calls this.
+    public static Task<int> BuildAgainAsync(IPRODbContext db, int websiteId) =>
+        db.AgentWebsites.Where(w => w.Id == websiteId && w.ResourcesProvisionedAt != null)
+            .ExecuteUpdateAsync(u => u.SetProperty(w => w.ResourcesProvisionedAt, (DateTime?)null));
 
     // The starter articles a Resources section of this business type carries: one per title, the
     // business type's own before the shared ("All") one, in the pack's order. 584: the start-again

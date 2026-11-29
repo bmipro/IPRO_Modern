@@ -306,6 +306,7 @@ public static class SiteStartAgainService
 
         // Sign-up's own provisioning: the site has no page now, so the starter pages go in, then Resources.
         await WebsiteStarterPagesHelper.EnsureStarterPagesAsync(db, site, agentId);
+        await WebsiteStarterResourcesHelper.BuildAgainAsync(db, site.Id);   // 683 (W12-04): this IS the first build again
         await WebsiteStarterResourcesHelper.EnsureResourcesAsync(db, site, agentId);
 
         var added = await db.WebsitePages.AsNoTracking().Where(p => p.AgentWebsiteId == site.Id)

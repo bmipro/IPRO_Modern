@@ -518,9 +518,8 @@ app.Use(async (context, next) =>
     // 626: the Terms give 30 days after cancelling to "reactivate or export" and say data is never held as
     // leverage in a billing dispute. Export sat behind the same gate as everything else, so it needed the
     // reactivation. The three exports read the adviser's own records and change nothing.
-    var canExportOwnData = path.Equals("/Clients/ExportCsv", StringComparison.OrdinalIgnoreCase)
-        || path.Equals("/ClientInvoices/Export", StringComparison.OrdinalIgnoreCase)
-        || path.Equals("/WebsiteLeads/Export", StringComparison.OrdinalIgnoreCase);
+    // 683 (W04-05): the list is BillingGatePaths, where a test can ask it.
+    var canExportOwnData = IPRO.Web.Infrastructure.BillingGatePaths.IsOwnDataExport(path);
     var isAgentSession = context.User.Identity?.AuthenticationType == CookieAuthenticationDefaults.AuthenticationScheme;
 
     // Team members (#379) act as their agent everywhere EXCEPT the owner-only controls: Billing
@@ -855,6 +854,10 @@ using (var scope = app.Services.CreateScope())
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureOwnWebsiteSchemaAsync", () => StartupSchemaRepair.EnsureOwnWebsiteSchemaAsync(db), db, app.Logger);
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureEmailSignupConfirmationSchemaAsync", () => StartupSchemaRepair.EnsureEmailSignupConfirmationSchemaAsync(db), db, app.Logger);
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureAiAdviserDailyUsageSchemaAsync", () => StartupSchemaRepair.EnsureAiAdviserDailyUsageSchemaAsync(db), db, app.Logger);
+    // 683 (W01-02, W03-01): emails of one kind per adviser's account (its own table).
+    await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureAdviserSendAllowanceSchemaAsync", () => StartupSchemaRepair.EnsureAdviserSendAllowanceSchemaAsync(db), db, app.Logger);
+    // 683 (W12-04): the websites that have a Resources section today are marked as having had it built.
+    await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureResourcesProvisionedOnceAsync", () => StartupSchemaRepair.EnsureResourcesProvisionedOnceAsync(db), db, app.Logger);
     // 508: the one billing period a promotion code works with (PromotionCodePeriodLimit); after the
     // promotion code tables it points at.
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsurePromotionCodePeriodLimitSchemaAsync", () => StartupSchemaRepair.EnsurePromotionCodePeriodLimitSchemaAsync(db), db, app.Logger);

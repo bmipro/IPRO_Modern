@@ -110,6 +110,19 @@ public static class EmailDeliverySchema
 
     private const string TrackingTokenDefinition = "varchar(64) CHARACTER SET utf8mb4 NOT NULL DEFAULT ''";
 
+    // 683 (audit 2026-11-26, W11-03): the tables a provider's event is looked up in by message id
+    // (EmailEventCorrelation) that had no index on it. NewsLetterRecipients and ClientInvoiceEmails have theirs
+    // from the model. The index name is the one the EF model gives it, so a database made from the model
+    // already has it and nothing is added twice.
+    public static readonly string[] MessageIdTables =
+    {
+        "DripCampaignStepSends",
+        "ECardRecipients",
+        "ELetterRecipients",
+        "PollRecipients",
+        "DidYouKnowEmailQueueItems"
+    };
+
     private static readonly (string Column, string Definition)[] SendClaimColumns =
     {
         ("ClaimedAt",     "datetime(6) NULL"),
@@ -191,6 +204,9 @@ public static class EmailDeliverySchema
                 // Every pixel load and every click is a lookup by token; without this it is a table scan.
                 await EnsureIndexAsync(db, table, $"idx_{table.ToLowerInvariant()}_tracking_token", "`TrackingToken`");
             }
+
+            // 683 (W11-03): last, so nothing above waits on it.
+            await EnsureMessageIdIndexesAsync(db);
         }
         finally
         {
@@ -213,6 +229,45 @@ public static class EmailDeliverySchema
         create.CommandText =
             "CREATE INDEX `idx_clients_email_preferences_token` ON `Clients` (`EmailPreferencesToken`);";
         await create.ExecuteNonQueryAsync();
+    }
+
+    // 683 (audit 2026-11-26, W11-03): an index on the message id in MessageIdTables. A column that is not a
+    // varchar (a database made long ago from a model without the length) cannot take a plain index and is
+    // passed over. Does nothing where the index is already there.
+    public static async Task EnsureMessageIdIndexesAsync(IPRODbContext db)
+    {
+        var ownsConnection = db.Database.GetDbConnection().State != ConnectionState.Open;
+        if (ownsConnection) await db.Database.OpenConnectionAsync();
+        try
+        {
+            foreach (var table in MessageIdTables)
+            {
+                if (!await TableExistsAsync(db, table)) continue;
+                if (!await IsVarcharAsync(db, table, "SendGridMessageId")) continue;
+                await EnsureIndexAsync(db, table, $"IX_{table}_SendGridMessageId", "`SendGridMessageId`");
+            }
+        }
+        finally
+        {
+            if (ownsConnection) await db.Database.CloseConnectionAsync();
+        }
+    }
+
+    private static async Task<bool> IsVarcharAsync(IPRODbContext db, string table, string column)
+    {
+        await using var command = db.Database.GetDbConnection().CreateCommand();
+        command.CommandText =
+            "SELECT DATA_TYPE FROM information_schema.COLUMNS " +
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = @table AND COLUMN_NAME = @column;";
+        var tableParameter = command.CreateParameter();
+        tableParameter.ParameterName = "@table";
+        tableParameter.Value = table;
+        command.Parameters.Add(tableParameter);
+        var columnParameter = command.CreateParameter();
+        columnParameter.ParameterName = "@column";
+        columnParameter.Value = column;
+        command.Parameters.Add(columnParameter);
+        return string.Equals(Convert.ToString(await command.ExecuteScalarAsync()), "varchar", StringComparison.OrdinalIgnoreCase);
     }
 
     // Generalised from EnsureTokenIndexAsync. Identifiers come from the compile-time arrays above.

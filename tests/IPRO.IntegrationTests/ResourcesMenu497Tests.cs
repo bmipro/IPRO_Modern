@@ -82,6 +82,110 @@ public class ResourcesMenu497Tests
         Assert.Equal(VerticalCalculatorCatalog.ForBusinessType("Mortgage").Count, pages.Count(p => p.ParentPageId == calculators.Id));
     }
 
+    // 683 (audit 2026-11-26, W12-04): Resources is built ONCE. Its only guard was "a page at /resources exists",
+    // checked on every Website Pages and Menu visit and at every publish.
+    [Fact]
+    public async Task Resources_deleted_or_given_another_address_does_not_come_back()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        await SeedStarterContentAsync(db);
+        var (agentId, website) = await SeedAgentWithWebsiteAsync(db, "Accountants");
+        async Task<System.Collections.Generic.List<WebsitePage>> PagesAsync()
+        {
+            db.ChangeTracker.Clear();
+            return await db.WebsitePages.AsNoTracking().Where(p => p.AgentWebsiteId == website.Id).ToListAsync();
+        }
+        Task<DateTime?> BuiltAtAsync() => db.AgentWebsites.AsNoTracking().Where(w => w.Id == website.Id).Select(w => w.ResourcesProvisionedAt).SingleAsync();
+
+        Assert.Null(await BuiltAtAsync());
+        await WebsiteStarterResourcesHelper.EnsureResourcesAsync(db, website, agentId);
+        var built = await PagesAsync();
+        Assert.Contains(built, p => p.Slug == "resources");
+        Assert.NotNull(await BuiltAtAsync());
+
+        // The adviser gives Resources another address. The next visit used to build a second Resources beside
+        // it, with every article page again at a "-2" address.
+        await db.WebsitePages.Where(p => p.AgentWebsiteId == website.Id && p.Slug == "resources").ExecuteUpdateAsync(u => u.SetProperty(p => p.Slug, "insights"));
+        await WebsiteStarterResourcesHelper.EnsureResourcesAsync(db, website, agentId);
+        var moved = await PagesAsync();
+        Assert.Equal(built.Count, moved.Count);
+        Assert.DoesNotContain(moved, p => p.Slug == "resources" || p.Slug.EndsWith("-2"));
+
+        // The adviser deletes it (its pages move up a level, as the portal's Delete does).
+        var section = moved.Single(p => p.Slug == "insights");
+        await db.WebsitePages.Where(p => p.ParentPageId == section.Id).ExecuteUpdateAsync(u => u.SetProperty(p => p.ParentPageId, (int?)null));
+        await db.WebsiteContentBlocks.Where(b => b.WebsitePageId == section.Id).ExecuteDeleteAsync();
+        await db.WebsitePages.Where(p => p.Id == section.Id).ExecuteDeleteAsync();
+        await WebsiteStarterResourcesHelper.EnsureResourcesAsync(db, website, agentId);
+        await WebsiteStarterResourcesHelper.EnsureResourcesAsync(db, website, agentId);
+        var deleted = await PagesAsync();
+        Assert.Equal(built.Count - 1, deleted.Count);
+        Assert.DoesNotContain(deleted, p => p.Slug == "resources" || p.Slug.EndsWith("-2"));
+
+        // SuperAdmin's Rebuild (and "Start the website again") is how it is built again.
+        Assert.Equal(1, await WebsiteStarterResourcesHelper.BuildAgainAsync(db, website.Id));
+        Assert.Null(await BuiltAtAsync());
+        await db.WebsitePages.Where(p => p.AgentWebsiteId == website.Id && p.ParentPageId != null).ExecuteUpdateAsync(u => u.SetProperty(p => p.ParentPageId, (int?)null));
+        await db.WebsiteContentBlocks.Where(b => b.WebsitePage.AgentWebsiteId == website.Id).ExecuteDeleteAsync();
+        await db.WebsitePages.Where(p => p.AgentWebsiteId == website.Id).ExecuteDeleteAsync();
+        await WebsiteStarterResourcesHelper.EnsureResourcesAsync(db, website, agentId);
+        var again = await PagesAsync();
+        Assert.Equal(built.Count, again.Count);
+        Assert.Contains(again, p => p.Slug == "resources");
+        Assert.NotNull(await BuiltAtAsync());
+        var admin = Read(@"src\IPRO.Admin\Controllers\AgentsController.cs");
+        Assert.Equal(2, admin.Split("WebsiteStarterResourcesHelper.BuildAgainAsync(_db, website.Id)").Length - 1);
+        Assert.Contains("await WebsiteStarterResourcesHelper.BuildAgainAsync(db, site.Id);", Read(@"src\IPRO.Business\SiteImport\SiteStartAgainService.cs"));
+    }
+
+    // A website that has Resources from before this (no mark yet) is marked, at start-up and on its next visit,
+    // and gets nothing added; one that never had it is still given it once.
+    [Fact]
+    public async Task A_website_that_already_has_resources_is_marked_as_built_and_one_without_is_still_given_it()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        await SeedStarterContentAsync(db);
+        var (withId, with) = await SeedAgentWithWebsiteAsync(db, "Accountants");
+        var (withoutId, without) = await SeedAgentWithWebsiteAsync(db, "Accountants");
+        var (visitId, visit) = await SeedAgentWithWebsiteAsync(db, "Accountants");
+        await WebsiteStarterResourcesHelper.EnsureResourcesAsync(db, with, withId);
+        await WebsiteStarterResourcesHelper.EnsureResourcesAsync(db, visit, visitId);
+        // Production before this release: the column is new and empty everywhere.
+        await db.Database.ExecuteSqlRawAsync("ALTER TABLE `AgentWebsites` DROP COLUMN `ResourcesProvisionedAt`");
+        await StartupSchemaRepair.EnsureWebsiteTemplateSchemaAsync(db);
+        db.ChangeTracker.Clear();
+        async Task<bool> MarkedAsync(int websiteId) => await db.AgentWebsites.AsNoTracking().Where(w => w.Id == websiteId).Select(w => w.ResourcesProvisionedAt).SingleAsync() != null;
+        Assert.False(await MarkedAsync(with.Id));
+
+        // On its next visit, before any start-up step has marked it.
+        var before = await db.WebsitePages.CountAsync(p => p.AgentWebsiteId == visit.Id);
+        await WebsiteStarterResourcesHelper.EnsureResourcesAsync(db, visit, visitId);
+        Assert.True(await MarkedAsync(visit.Id));
+        Assert.Equal(before, await db.WebsitePages.CountAsync(p => p.AgentWebsiteId == visit.Id));
+
+        // At start-up: the ones that have the page, and only those; twice over changes nothing.
+        await StartupSchemaRepair.EnsureResourcesProvisionedOnceAsync(db);
+        var markedAt = await db.AgentWebsites.AsNoTracking().Where(w => w.Id == with.Id).Select(w => w.ResourcesProvisionedAt).SingleAsync();
+        await StartupSchemaRepair.EnsureResourcesProvisionedOnceAsync(db);
+        Assert.NotNull(markedAt);
+        Assert.Equal(markedAt, await db.AgentWebsites.AsNoTracking().Where(w => w.Id == with.Id).Select(w => w.ResourcesProvisionedAt).SingleAsync());
+        Assert.False(await MarkedAsync(without.Id));
+
+        await WebsiteStarterResourcesHelper.EnsureResourcesAsync(db, without, withoutId);
+        Assert.True(await MarkedAsync(without.Id));
+        Assert.True(await db.WebsitePages.AnyAsync(p => p.AgentWebsiteId == without.Id && p.Slug == "resources"));
+    }
+
+    private static string Read(string relative)
+    {
+        var dir = AppContext.BaseDirectory;
+        while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir, "IPRO.sln"))) dir = System.IO.Path.GetDirectoryName(dir);
+        Assert.NotNull(dir);
+        return System.IO.File.ReadAllText(System.IO.Path.Combine(dir!, relative));
+    }
+
     private static async Task SeedStarterContentAsync(IPRODbContext db)
     {
         await WebsiteTemplateSeeder.SeedAsync(db);

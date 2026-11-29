@@ -58,6 +58,8 @@ public class IPRODbContext : DbContext
     public DbSet<AgentOwnWebsite> AgentOwnWebsites => Set<AgentOwnWebsite>();
     public DbSet<EmailSignupConfirmation> EmailSignupConfirmations => Set<EmailSignupConfirmation>();
     public DbSet<AiAdviserDailyUsage> AiAdviserDailyUsages => Set<AiAdviserDailyUsage>();
+    // 683 (W01-02, W03-01): emails of one kind sent to an adviser's account lately.
+    public DbSet<AdviserSendAllowance> AdviserSendAllowances => Set<AdviserSendAllowance>();
     // 523 (slice 3): the adviser's invoice-reminder schedule, and the stages sent per invoice.
     public DbSet<ClientInvoiceReminderSettings> ClientInvoiceReminderSettings => Set<ClientInvoiceReminderSettings>();
     public DbSet<ClientInvoiceReminderSend> ClientInvoiceReminderSends => Set<ClientInvoiceReminderSend>();
@@ -603,6 +605,26 @@ public class IPRODbContext : DbContext
         {
             e.HasKey(u => new { u.AgentUserId, u.Date });
         });
+
+        // 683 (audit 2026-11-26, W01-02 and W03-01): an allowance of emails per adviser and purpose. No
+        // relationship, like the row above: the rows go with the account through AgentDataEraser's map.
+        modelBuilder.Entity<AdviserSendAllowance>(e =>
+        {
+            e.HasKey(a => new { a.AgentUserId, a.Purpose });
+            e.Property(a => a.Purpose).HasMaxLength(40);
+        });
+
+        // 683 (audit 2026-11-26, W11-03): every delivery, open, bounce or complaint the email provider reports
+        // is matched to its row by message id (EmailEventCorrelation), table after table. Only the newsletter
+        // and invoice tables had an index on it, so each event for a drip step, card, letter, poll or
+        // Did You Know email read up to five whole tables. The column is varchar(200) in the database already
+        // (StartupSchemaRepair, EmailDeliverySchema); the length here lets the model carry the index too.
+        // The same index is added to an existing database by EmailDeliverySchema.EnsureAsync, under this name.
+        modelBuilder.Entity<DripCampaignStepSend>(e => { e.Property(r => r.SendGridMessageId).HasMaxLength(200); e.HasIndex(r => r.SendGridMessageId); });
+        modelBuilder.Entity<ECardRecipient>(e => { e.Property(r => r.SendGridMessageId).HasMaxLength(200); e.HasIndex(r => r.SendGridMessageId); });
+        modelBuilder.Entity<ELetterRecipient>(e => { e.Property(r => r.SendGridMessageId).HasMaxLength(200); e.HasIndex(r => r.SendGridMessageId); });
+        modelBuilder.Entity<PollRecipient>(e => { e.Property(r => r.SendGridMessageId).HasMaxLength(200); e.HasIndex(r => r.SendGridMessageId); });
+        modelBuilder.Entity<DidYouKnowEmailQueueItem>(e => { e.Property(r => r.SendGridMessageId).HasMaxLength(200); e.HasIndex(r => r.SendGridMessageId); });
 
         // 678 (audit D-4): a website sign-up waits for the person's own click (double opt-in).
         modelBuilder.Entity<EmailSignupConfirmation>(e =>

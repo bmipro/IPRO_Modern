@@ -722,6 +722,21 @@ public class ClientInvoicesController : Controller
         var invoice = await _db.ClientInvoices.FirstOrDefaultAsync(i => i.Id == id && i.AgentUserId == AgentId);
         if (invoice == null) return NotFound();
 
+        // 683 (audit 2026-11-26, W04-07, found with W04-05's tests): only the page hid this button; the action
+        // took any document in any state. From a tab opened earlier, a voided invoice was marked paid, a paid
+        // one was marked again (its paid date and method overwritten), and an estimate became "Paid".
+        var label = $"{(invoice.DocumentType == ClientInvoiceDocumentType.Estimate ? "Estimate" : "Invoice")} {invoice.DocumentNumber}";
+        var refusal = invoice.DocumentType != ClientInvoiceDocumentType.Invoice ? $"{label} is an estimate: convert it to an invoice, then mark that paid."
+            : invoice.Status == ClientInvoiceStatus.Paid ? $"{label} is already marked paid. Nothing was changed."
+            : invoice.Status == ClientInvoiceStatus.Void ? $"{label} is void, so it was not marked paid."
+            : invoice.Status is not (ClientInvoiceStatus.Sent or ClientInvoiceStatus.Approved) ? $"{label} has not been sent yet. Send it to the client first, then mark it paid."
+            : null;
+        if (refusal != null)
+        {
+            TempData["Error"] = refusal;
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
         invoice.Status = ClientInvoiceStatus.Paid;
         invoice.PaidAt = DateTime.UtcNow;
         invoice.PaidMethod = method;
@@ -740,6 +755,15 @@ public class ClientInvoicesController : Controller
 
         var invoice = await _db.ClientInvoices.FirstOrDefaultAsync(i => i.Id == id && i.AgentUserId == AgentId);
         if (invoice == null) return NotFound();
+
+        // 683 (W04-07): a paid document is not voided (the payment stays on the books), and a void one is
+        // not voided again. The page shows no Void button for either; an earlier tab still had it.
+        if (invoice.Status is ClientInvoiceStatus.Paid or ClientInvoiceStatus.Void)
+        {
+            var label = $"{(invoice.DocumentType == ClientInvoiceDocumentType.Estimate ? "Estimate" : "Invoice")} {invoice.DocumentNumber}";
+            TempData["Error"] = invoice.Status == ClientInvoiceStatus.Paid ? $"{label} is paid, so it cannot be voided." : $"{label} is already void.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
 
         invoice.Status = ClientInvoiceStatus.Void;
         invoice.UpdatedAt = DateTime.UtcNow;

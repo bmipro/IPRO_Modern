@@ -185,6 +185,8 @@ public static class AgentDataEraser
         ("EmailSignupConfirmations",    "AgentUserId = @agentId"),
         // 678 (audit F-4): their AI drafting per day.
         ("AiAdviserDailyUsages",        "AgentUserId = @agentId"),
+        // 683 (W01-02, W03-01): the emails of one kind their account was sent lately.
+        ("AdviserSendAllowances",       "AgentUserId = @agentId"),
         // 646: keep my own website.
         ("AgentOwnWebsites",            "AgentUserId = @agentId"),
         // 523 (slice 3): the adviser's invoice-reminder schedule and the stages sent per invoice.
