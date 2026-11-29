@@ -136,12 +136,14 @@ public class FifthBatch683Tests
         Assert.Equal(true, byWord.ViewData["IsFiltered"]);
         Assert.Equal(12, Rows(await Screen().AuditLog(action: "packageedit")).Count);
 
-        // One admin, and a span of days (both ends included).
+        // One admin, and a span of days (both ends included; 686: days on the SuperAdmin clock, Eastern here,
+        // so 2 November starts at 05:00 UTC).
         Assert.Equal(40, Rows(await Screen().AuditLog(adminUserId: staffId)).Count);
         var days = Screen();
         rows = Rows(await days.AuditLog(from: new DateTime(2026, 11, 2), to: new DateTime(2026, 11, 3)));
         Assert.Equal(48, rows.Count);
-        Assert.All(rows, r => Assert.InRange(r.CreatedAt, new DateTime(2026, 11, 2), new DateTime(2026, 11, 4).AddTicks(-1)));
+        Assert.All(rows, r => Assert.InRange(r.CreatedAt, new DateTime(2026, 11, 2, 5, 0, 0), new DateTime(2026, 11, 4, 5, 0, 0).AddTicks(-1)));
+        Assert.Equal("(GMT-05:00) Eastern Time (US & Canada)", days.ViewData["Zone"]);
 
         // A page past the end shows the last one.
         var past = Screen();

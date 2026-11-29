@@ -24,7 +24,7 @@ After 5 wrong passwords in a row an admin name is locked for 15 minutes, even wi
 
 Select **Audit Log** (Super Admin only, under **System**) to see every logged action across the portal, newest first — login success/failure, admin-account changes, and every meaningful change made on Agents, Packages, Promotion Codes, Tax Rates, Company Details, Domains, Newsletter Templates, Website Templates, Starter Content, and Support Tickets. Each entry shows when it happened, which admin did it, a short action code, and a human-readable detail.
 
-Filter by acting admin, search action/detail text, or set a date range. Results are paginated 50 per page. The list is read a page at a time (50 rows), with links to the first and last pages and the pages around the one you are on.
+Filter by acting admin, search action/detail text, or set a date range. Results are paginated 50 per page. The list is read a page at a time (50 rows), with links to the first and last pages and the pages around the one you are on. Times are shown on the SuperAdmin clock (the time zone in the header, Eastern by default), and a day picked in the date range is a day on that clock.
 
 ## Dashboard
 

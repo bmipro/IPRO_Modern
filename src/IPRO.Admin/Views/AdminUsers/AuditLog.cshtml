@@ -6,6 +6,9 @@
     string? action = ViewBag.Action;
     string? from = ViewBag.From;
     string? to = ViewBag.To;
+    var zone = ViewBag.Zone as string;   // 686: the SuperAdmin clock, as on the other screens
+    // 686: the searched word goes into the page links escaped ("&" or "#" in it cut the address short).
+    var pageLink = "/AdminUsers/AuditLog?adminUserId=" + adminUserId + "&action=" + Uri.EscapeDataString(action ?? string.Empty) + "&from=" + from + "&to=" + to + "&page=";
 }
 
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
@@ -75,7 +78,7 @@
           @foreach (var entry in Model)
           {
             <tr>
-              <td class="small text-muted text-nowrap">@entry.CreatedAt.ToString("MMM d, yyyy h:mm tt")</td>
+              <td class="small text-muted text-nowrap">@IPRO.Admin.Infrastructure.AdminClock.Format(entry.CreatedAt, zone)</td>
               <td>@entry.AdminUsername</td>
               <td><span class="badge bg-light text-dark border">@entry.Action</span></td>
               <td class="small">@entry.Details</td>
@@ -104,7 +107,7 @@
               <li class="page-item disabled"><span class="page-link">&hellip;</span></li>
             }
             <li class="page-item @(p == currentPage ? "active" : "")">
-              <a class="page-link" href="/AdminUsers/AuditLog?adminUserId=@adminUserId&action=@action&from=@from&to=@to&page=@p">@p</a>
+              <a class="page-link" href="@(pageLink + p)">@p</a>
             </li>
             previousShown = p;
           }

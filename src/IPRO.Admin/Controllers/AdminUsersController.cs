@@ -226,7 +226,12 @@ public class AdminUsersController : Controller
         return RedirectToAction(nameof(Edit), new { id });
     }
 
-    public async Task<IActionResult> AuditLog(int page = 1, int? adminUserId = null, string? action = null, DateTime? from = null, DateTime? to = null)
+    // 686: [FromQuery] on `action` is what makes this page list anything. A parameter named "action" is filled
+    // from the ROUTE before the query string, so it was always this action's own name, "AuditLog": the page
+    // searched the log for that word on every visit, found nothing, and said "0 matching" from the day it was
+    // written (2026-07-19), whatever was typed in the box. RouteNameBinding686Tests keeps the name out of every
+    // other action.
+    public async Task<IActionResult> AuditLog(int page = 1, int? adminUserId = null, [FromQuery(Name = "action")] string? action = null, DateTime? from = null, DateTime? to = null)
     {
         const int pageSize = 50;
         page = Math.Max(1, page);
@@ -238,6 +243,10 @@ public class AdminUsersController : Controller
         // ever added to, so that is the order of CreatedAt, and it is the table's own key.
         var all = _uow.Context.AdminAuditLogEntries.AsNoTracking();
         var entries = all;
+        // 686: a picked day is a day on the SuperAdmin clock (the header's zone, Eastern when unset), and the
+        // rows' times are printed on it; the log itself is kept in UTC.
+        var configuration = HttpContext.RequestServices.GetService<IConfiguration>();
+        var zone = configuration is null ? AgentLocalTime.Normalize(null) : AdminClock.Zone(configuration);
 
         if (adminUserId.HasValue)
         {
@@ -251,12 +260,12 @@ public class AdminUsersController : Controller
         }
         if (from.HasValue)
         {
-            var start = from.Value.Date;
+            var start = AgentLocalTime.ToUtc(from.Value.Date, zone);
             entries = entries.Where(e => e.CreatedAt >= start);
         }
         if (to.HasValue)
         {
-            var end = to.Value.Date.AddDays(1);
+            var end = AgentLocalTime.ToUtc(to.Value.Date.AddDays(1), zone);
             entries = entries.Where(e => e.CreatedAt < end);
         }
 
@@ -270,6 +279,7 @@ public class AdminUsersController : Controller
         ViewBag.Action = action;
         ViewBag.From = from?.ToString("yyyy-MM-dd");
         ViewBag.To = to?.ToString("yyyy-MM-dd");
+        ViewBag.Zone = zone;
         ViewBag.Page = page;
         ViewBag.TotalPages = totalPages;
         ViewBag.TotalCount = totalCount;
