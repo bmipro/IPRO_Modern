@@ -87,7 +87,8 @@ public class PollDispatcher
                 // The survey is unwound to Draft as well. Leaving it Sending would lock the agent out
                 // of Edit and AddQuestion, which both gate on Draft -- so the poll they need to fix
                 // would be the one poll they could no longer touch.
-                survey.Status = PollSurveyStatus.Draft;
+                // 685: back to where the poll rests. A poll that already went to people stays Sent.
+                survey.Status = await PollAudience.RestingStatusAsync(_db, survey.Id);
                 await _db.SaveChangesAsync();
 
                 await FailAndReleaseAsync(sendId, heldAttempts.Value,
@@ -108,6 +109,19 @@ public class PollDispatcher
                 _logger.LogInformation(
                     "Poll send {SendId}: {Suppressed} of {Total} clients skipped -- unsubscribed.",
                     send.Id, suppressedCount, audience.Count);
+            }
+
+            // 685 (the owner, 2026-11-28): a poll can be sent again, to more people, and nobody gets it twice.
+            // Whoever this poll already went to (by client or by address, in any earlier send) is left out
+            // of this send's list; their answers are counted in the same results as the new ones.
+            var had = await PollAudience.AlreadySentAsync(_db, survey.Id);
+            var alreadyCount = eligible.Count(c => had.Has(c.Id, c.Email));
+            if (alreadyCount > 0)
+            {
+                eligible = eligible.Where(c => !had.Has(c.Id, c.Email)).ToList();
+                _logger.LogInformation(
+                    "Poll send {SendId}: {Already} of the audience already have this poll and are skipped.",
+                    send.Id, alreadyCount);
             }
 
             recipients = eligible

@@ -8,6 +8,7 @@
     var agentNow = ViewBag.AgentNow as DateTime? ?? DateTime.Now;
     var scheduledAtValue = (Model.ScheduledAt ?? agentNow.AddMinutes(5)).ToString("yyyy-MM-ddTHH:mm");
     var scheduledMinValue = agentNow.ToString("yyyy-MM-ddTHH:mm");
+    var alreadySent = (int)(ViewBag.AlreadySent ?? 0);   // 685: people this poll has already gone to
 }
 
 <div class="d-flex justify-content-between align-items-start mb-4">
@@ -19,13 +20,19 @@
         <li class="breadcrumb-item active">Send</li>
       </ol>
     </nav>
-    <h2 class="fw-bold mb-1"><i class="fas fa-paper-plane me-2 text-success"></i>Send Poll</h2>
+    <h2 class="fw-bold mb-1"><i class="fas fa-paper-plane me-2 text-success"></i>@(alreadySent > 0 ? "Send Poll to More People" : "Send Poll")</h2>
     <div class="text-muted">@Model.Title</div>
   </div>
   <a href="/portal/Polls/Preview/@Model.PollSurveyId" class="btn btn-outline-secondary">Back to Preview</a>
 </div>
 
 @await Component.InvokeAsync("MailingAddressNotice")
+
+@* 685 (the owner, 2026-11-28): a later send of a poll goes only to people who have not had it. *@
+@if (alreadySent > 0)
+{
+  <div class="alert alert-info small" role="status"><i class="fas fa-circle-info me-1" aria-hidden="true"></i>This poll has already gone to <strong>@alreadySent</strong> @(alreadySent == 1 ? "person" : "people"). They are skipped: this send goes only to people in the audience you choose who have not received it, and every answer is counted in the same results.</div>
+}
 
 <form asp-action="Send" method="post">
   @Html.AntiForgeryToken()

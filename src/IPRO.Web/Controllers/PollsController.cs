@@ -18,14 +18,19 @@ public class PollsController : Controller
     private readonly IClientService _clients;
     private readonly IPackageEntitlementService _entitlements;
     private readonly PollDispatcher _dispatcher;
+    // 685: asked who may be mailed a poll, where the Send page counts the people a later send would reach. The
+    // rule itself stays in EmailConsentService, its one home.
+    private readonly IPRO.Business.Services.IEmailConsentService? _consent;
     private int AgentId => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
-    public PollsController(IPRODbContext db, IClientService clients, IPackageEntitlementService entitlements, PollDispatcher dispatcher)
+    public PollsController(IPRODbContext db, IClientService clients, IPackageEntitlementService entitlements, PollDispatcher dispatcher,
+        IPRO.Business.Services.IEmailConsentService? consent = null)
     {
         _db = db;
         _clients = clients;
         _entitlements = entitlements;
         _dispatcher = dispatcher;
+        _consent = consent;
     }
 
     public async Task<IActionResult> Index()
@@ -242,8 +247,15 @@ public class PollsController : Controller
             TempData["Error"] = "Add at least one question before sending this poll.";
             return RedirectToAction(nameof(Preview), new { id });
         }
+        // 685: a poll can be sent again once the send before it has gone; one that is waiting or going out comes first.
+        if (survey.Status is PollSurveyStatus.Scheduled or PollSurveyStatus.Sending)
+        {
+            TempData["Error"] = SendUnderWay;
+            return RedirectToAction(nameof(Preview), new { id });
+        }
 
         await LoadSendContextAsync();
+        await LoadAlreadySentAsync(survey.Id);
         return View(new PollSendViewModel
         {
             PollSurveyId = survey.Id,
@@ -272,9 +284,22 @@ public class PollsController : Controller
         }
 
         ValidateSendRequest(model);
+        // 685 (the owner, 2026-11-28): a poll that was sent can be sent to MORE people. A later send goes to
+        // those in its audience who have not had the poll (PollAudience); with nobody new there is nothing
+        // to send, and saying so here beats a send that reaches no one.
+        if (ModelState.IsValid)
+        {
+            var had = await PollAudience.AlreadySentAsync(_db, survey.Id);
+            if (had.Any && await CountNewAsync(model, had) == 0)
+            {
+                ModelState.AddModelError(NewsletterSendRules.AudienceField,
+                    "Nobody new in that audience can be sent this poll: everyone there has already received it, or has unsubscribed from these emails. Choose another audience.");
+            }
+        }
         if (!ModelState.IsValid)
         {
             await LoadSendContextAsync();
+            await LoadAlreadySentAsync(survey.Id);
             model.Title = survey.Title;
             return View(model);
         }
@@ -314,14 +339,17 @@ public class PollsController : Controller
         {
             var surveyId = survey.Id;
             var claimed = await _db.PollSurveys
-                .Where(p => p.Id == surveyId && p.AgentUserId == AgentId && p.Status == PollSurveyStatus.Draft)
+                // 685: a draft, or a poll whose earlier send has gone. Scheduled and Sending match nothing, so two
+                // presses still make one send, and a second send waits until the first is out or cancelled.
+                .Where(p => p.Id == surveyId && p.AgentUserId == AgentId
+                         && (p.Status == PollSurveyStatus.Draft || p.Status == PollSurveyStatus.Sent))
                 .ExecuteUpdateAsync(u => u
                     .SetProperty(p => p.Status, PollSurveyStatus.Scheduled)
                     .SetProperty(p => p.UpdatedAt, DateTime.UtcNow));
             if (claimed != 1)
             {
                 await claiming.RollbackAsync();
-                TempData["Error"] = "This poll has already been sent or scheduled, so it was not sent again. Use Duplicate to send its questions as a new poll.";
+                TempData["Error"] = SendUnderWay;
                 return RedirectToAction(nameof(Preview), new { id = surveyId });
             }
             _db.PollSends.Add(send);
@@ -370,13 +398,17 @@ public class PollsController : Controller
         }
         IPRO.DataAccess.SendClaims.ForgetTracked<PollSend>(_db, sendId);
 
-        var hasOtherActiveSend = await _db.PollSends.AnyAsync(s => s.PollSurveyId == pollSurveyId && s.Id != sendId && s.Status != PollSendStatus.Cancelled);
-        if (!hasOtherActiveSend)
+        // 685: with no other send of the poll waiting or going out, the poll goes back to where it rests: Sent
+        // when an earlier send reached people (it stays locked and can go to more), else Draft. It used to stay
+        // "Scheduled" for good whenever an earlier send existed.
+        var anotherUnderWay = await _db.PollSends.AnyAsync(s => s.PollSurveyId == pollSurveyId && s.Id != sendId
+            && (s.Status == PollSendStatus.Scheduled || s.Status == PollSendStatus.Sending));
+        if (!anotherUnderWay)
         {
             var survey = await _db.PollSurveys.FirstOrDefaultAsync(p => p.Id == pollSurveyId);
             if (survey != null && survey.Status == PollSurveyStatus.Scheduled)
             {
-                survey.Status = PollSurveyStatus.Draft;
+                survey.Status = await PollAudience.RestingStatusAsync(_db, pollSurveyId);
                 await _db.SaveChangesAsync();
             }
         }
@@ -500,6 +532,33 @@ public class PollsController : Controller
         }
 
         return ModelState.IsValid;
+    }
+
+    // 685: what both doors of Send say while a send of the poll is waiting or going out.
+    public const string SendUnderWay =
+        "A send of this poll is already scheduled or going out, so nothing more was sent. Once it has gone, or you cancel it under Send History, you can send the poll to more people.";
+
+    // 685: how many people this poll has already gone to by email (the Send page says they are skipped).
+    private async Task LoadAlreadySentAsync(int surveyId)
+    {
+        var had = await PollAudience.AlreadySentAsync(_db, surveyId);
+        ViewBag.AlreadySent = Math.Max(had.ClientIds.Count, had.Emails.Count);
+    }
+
+    // 685: the people in the posted audience who may be mailed a poll and have not had this one. The same audience
+    // the dispatcher resolves (every client of the adviser, one group, or one client) and the same consent
+    // answer it asks for (EmailConsentService.IsSuppressed: an address, not unsubscribed, on the bulk list).
+    private async Task<int> CountNewAsync(PollSendViewModel model, PollAudience.Had had)
+    {
+        var audience = _db.Clients.AsNoTracking().Where(c => c.AgentUserId == AgentId);
+        if (model.AudienceType == NewsLetterAudienceType.AccountType)
+            audience = audience.Where(c => c.Categories.Any(cat => cat.Id == model.ClientCategoryId));
+        else if (model.AudienceType == NewsLetterAudienceType.IndividualClient)
+            audience = audience.Where(c => c.Id == model.ClientId);
+        var people = await audience.ToListAsync();
+        return people.Count(c => !string.IsNullOrWhiteSpace(c.Email)
+            && _consent?.IsSuppressed(c, IPRO.Business.Services.EmailChannel.Poll) != true
+            && !had.Has(c.Id, c.Email));
     }
 
     private void ValidateSendRequest(PollSendViewModel model)

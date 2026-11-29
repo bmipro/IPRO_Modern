@@ -19,9 +19,19 @@ A poll stays a Draft — fully editable and deletable — until you actually sen
 1. From the poll's Preview page, click **Send**.
 2. Choose an audience: all newsletter subscribers, clients in a specific account type, or one individual client. This reuses the same subscriber list your newsletters send to.
 3. Choose **Send now** or schedule a future date/time (using your agent profile's time zone).
-4. Click **Confirm Send**. One press is enough: a poll is sent once, and a second press (or a poll that was already sent or scheduled) sends nothing more.
+4. Click **Confirm Send**. One press is enough: a second press sends nothing more.
 
 Recipients get an email with the poll's intro text and a **Take the poll** button linking to their own personal, one-time voting page.
+
+## Send a Poll to More People
+
+A poll is not finished after its first send (added 2026-11-28). On a sent poll's page click **Send to More People**, choose an audience and send, exactly as the first time.
+
+- Anyone who already received the poll is skipped, whichever audience you pick, so nobody gets it twice. The Send page says how many people already have it.
+- Every answer is counted in the same results, old and new together.
+- The questions stay locked, because answers are already counting. To ask different questions, use **Duplicate**.
+- One send at a time: while a send is scheduled or going out, wait for it or cancel it under **Send History**, then send again.
+- If nobody new in the audience you pick can be sent the poll (everyone there already has it, or has unsubscribed), nothing is sent and the page says so.
 
 ## View Results
 
@@ -41,7 +51,7 @@ Add a **Poll Results** block to any page in the Website Builder, then pick which
 
 ## Reuse a Poll
 
-Once a poll leaves Draft status (it's been sent or scheduled), it can no longer be edited or sent again directly — this protects existing results and prevents the same recipient from voting twice on the same poll. To reuse it, click **Duplicate** (available from the Polls list or a poll's Preview page, on any poll regardless of status). This copies the title, subject, intro text, and all questions/options into a brand-new Draft poll, which you then edit and send like any other — to the same audience again, a different one, or just to catch people who missed the first round. The original poll and its results are untouched.
+Once a poll leaves Draft status (it's been sent or scheduled), its questions can no longer be edited, though it can still be sent to more people (see **Send a Poll to More People**) — this protects the existing results, and nobody is ever sent the same poll twice. To ask different questions, click **Duplicate** (available from the Polls list or a poll's Preview page, on any poll regardless of status). This copies the title, subject, intro text, and all questions/options into a brand-new Draft poll, which you then edit and send like any other — to the same audience again, a different one, or just to catch people who missed the first round. The original poll and its results are untouched.
 
 ## Deleting a Poll
 

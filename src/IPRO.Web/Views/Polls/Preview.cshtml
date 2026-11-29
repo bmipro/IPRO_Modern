@@ -31,6 +31,11 @@
       }
       <a href="/portal/Polls/Send/@Model.Id" class="btn btn-primary"><i class="fas fa-paper-plane me-1"></i>Send</a>
     }
+    @* 685 (the owner, 2026-11-28): a poll that was sent can go to more people; whoever has it is skipped. *@
+    @if (Model.Status == IPRO.Entities.PollSurveyStatus.Sent)
+    {
+      <a href="/portal/Polls/Send/@Model.Id" class="btn btn-primary"><i class="fas fa-paper-plane me-1"></i>Send to More People</a>
+    }
     @if (sends.Any() || responseCount > 0)
     {
       <a href="/portal/Polls/Results/@Model.Id" class="btn btn-outline-primary"><i class="fas fa-chart-column me-1"></i>Results</a>
@@ -47,7 +52,14 @@
 }
 @if (Model.Status != IPRO.Entities.PollSurveyStatus.Draft)
 {
-  <div class="alert alert-light border small text-muted mb-4"><i class="fas fa-circle-info me-1"></i>This poll has already been sent and can't be edited or sent again. Use <strong>Duplicate</strong> to reuse its questions in a new draft — send it to a different audience or the same one again.</div>
+  @if (Model.Status == IPRO.Entities.PollSurveyStatus.Sent)
+  {
+    <div class="alert alert-light border small text-muted mb-4"><i class="fas fa-circle-info me-1" aria-hidden="true"></i>This poll has been sent, so its questions are locked and the answers keep counting. <strong>Send to More People</strong> sends it to others: anyone who already received it is skipped, and every answer is counted in the same results. To ask different questions, use <strong>Duplicate</strong> to start a new poll.</div>
+  }
+  else
+  {
+    <div class="alert alert-light border small text-muted mb-4"><i class="fas fa-circle-info me-1" aria-hidden="true"></i>A send of this poll is scheduled or going out, and its questions are locked. Once it has gone you can send the poll to more people. To stop a scheduled send, use <strong>Cancel</strong> under Send History.</div>
+  }
 }
 
 <div class="card border-0 shadow-sm mb-4">

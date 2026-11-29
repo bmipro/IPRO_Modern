@@ -298,7 +298,7 @@ public class FourthBatch683Tests
         db.ChangeTracker.Clear();
         var second = Polls();
         Assert.Equal("Preview", Assert.IsType<RedirectToActionResult>(await second.Send(Later(survey.Id))).ActionName);
-        Assert.StartsWith("This poll has already been sent or scheduled", second.TempData["Error"] as string);
+        Assert.StartsWith("A send of this poll is already scheduled or going out", second.TempData["Error"] as string);
         Assert.Equal(new[] { PollSendStatus.Scheduled }, await SendsAsync(survey.Id));
 
         // A poll with no questions is not sent by its address either.
