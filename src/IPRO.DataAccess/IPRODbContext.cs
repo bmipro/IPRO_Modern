@@ -796,6 +796,8 @@ public class IPRODbContext : DbContext
             e.Property(t => t.SignInLockNoticeAt).Metadata.SetAfterSaveBehavior(Microsoft.EntityFrameworkCore.Metadata.PropertySaveBehavior.Ignore);
             e.Property(t => t.SignInLinkHash).HasMaxLength(64);
         });
+        // 685 part B: a share link is looked up by its code on every opening of the link.
+        modelBuilder.Entity<PollSurvey>(e => e.HasIndex(p => p.ShareCode));
         modelBuilder.Entity<Client>(e =>
         {
             e.Property(c => c.FailedSignInCount).Metadata.SetAfterSaveBehavior(Microsoft.EntityFrameworkCore.Metadata.PropertySaveBehavior.Ignore);

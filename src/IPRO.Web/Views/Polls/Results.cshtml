@@ -14,7 +14,7 @@
     @if (Model.TotalSent == 0)
     {
       @* 668: a poll only on the website was never sent, so a response rate means nothing. *@
-      <div class="text-muted">@Model.TotalResponded response@(Model.TotalResponded == 1 ? "" : "s") from your website poll block.</div>
+      <div class="text-muted">@Model.TotalResponded response@(Model.TotalResponded == 1 ? "" : "s") from your website poll block or share link.</div>
     }
     else
     {
@@ -22,7 +22,7 @@
     }
     @if (Model.TotalSent > 0 && (ViewBag.WebsiteVotes as int? ?? 0) > 0)
     {
-      <div class="text-muted small">@ViewBag.WebsiteVotes of the responses came from your website poll block.</div>
+      <div class="text-muted small">@ViewBag.WebsiteVotes of the responses came from your website poll block or share link.</div>
     }
   </div>
   <a href="/portal/Polls/Preview/@Model.Id" class="btn btn-outline-secondary">Back to Preview</a>

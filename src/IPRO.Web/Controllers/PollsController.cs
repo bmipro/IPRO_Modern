@@ -191,6 +191,13 @@ public class PollsController : Controller
         ViewBag.Sends = sends;
         ViewBag.ResponseCount = await _db.PollRecipients.CountAsync(r => r.PollSurveyId == id && r.Status == PollRecipientStatus.Responded);   // 668
         ViewBag.AgentTimeZone = await GetAgentTimeZoneAsync();   // 639: the dates on the page
+        // 685 part B: the poll's share link, on the adviser's own domain when it serves, else on iPro's address
+        // (the same choice the client portal's links make).
+        if (!string.IsNullOrEmpty(survey.ShareCode))
+        {
+            var configuration = HttpContext.RequestServices.GetRequiredService<IConfiguration>();
+            ViewBag.ShareUrl = PollShareLinks.Url(await ClientPortalUrls.GetBaseUrlAsync(_db, AgentId, configuration), survey.ShareCode);
+        }
         return View(survey);
     }
 
@@ -532,6 +539,50 @@ public class PollsController : Controller
         }
 
         return ModelState.IsValid;
+    }
+
+    // 685 part B (the owner, 2026-11-28): a link to the poll that can be posted on social media or anywhere. Anyone
+    // who opens it votes once, anonymously (PollVoteController.Open). Made on request, so a poll has no public
+    // address until its adviser wants one; turned off again from the same card.
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> ShareLink(int id)
+    {
+        var gate = await RequirePollAccessAsync();
+        if (gate != null) return gate;
+
+        var survey = await _db.PollSurveys.FirstOrDefaultAsync(p => p.Id == id && p.AgentUserId == AgentId);
+        if (survey == null) return NotFound();
+        if (!await _db.PollQuestions.AnyAsync(q => q.PollSurveyId == id))
+        {
+            TempData["Error"] = "Add at least one question before sharing this poll.";
+            return RedirectToAction(nameof(Preview), new { id });
+        }
+        if (string.IsNullOrEmpty(survey.ShareCode))
+        {
+            survey.ShareCode = PollShareLinks.NewCode();
+            survey.UpdatedAt = DateTime.UtcNow;
+            await _db.SaveChangesAsync();
+        }
+        TempData["Success"] = "The share link is ready under Share Link. Anyone who opens it can vote once.";
+        return RedirectToAction(nameof(Preview), new { id });
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> StopSharing(int id)
+    {
+        var gate = await RequirePollAccessAsync();
+        if (gate != null) return gate;
+
+        var survey = await _db.PollSurveys.FirstOrDefaultAsync(p => p.Id == id && p.AgentUserId == AgentId);
+        if (survey == null) return NotFound();
+        if (!string.IsNullOrEmpty(survey.ShareCode))
+        {
+            survey.ShareCode = null;
+            survey.UpdatedAt = DateTime.UtcNow;
+            await _db.SaveChangesAsync();
+        }
+        TempData["Success"] = "The share link is turned off: anyone who opens it now is told the poll is not available. The votes already given are kept.";
+        return RedirectToAction(nameof(Preview), new { id });
     }
 
     // 685: what both doors of Send say while a send of the poll is waiting or going out.

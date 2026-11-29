@@ -81,6 +81,55 @@
   </div>
 </div>
 
+@* 685 part B (the owner, 2026-11-28): a link to post on social media or anywhere; anyone who opens it votes once. *@
+@if (questions.Any())
+{
+  var shareUrl = ViewBag.ShareUrl as string;
+  <div class="card border-0 shadow-sm mb-4" id="share-link">
+    <div class="card-body p-4">
+      <h5 class="fw-bold mb-2"><i class="fas fa-share-nodes me-2 text-primary" aria-hidden="true"></i>Share Link</h5>
+      @if (string.IsNullOrEmpty(shareUrl))
+      {
+        <p class="text-muted small mb-3">Get a link to this poll that you can post on social media, put in a text message or share anywhere else. Anyone who opens it can vote once, without signing in. Their answers are anonymous and are counted with the rest; no client is emailed. Once someone has voted, the questions are locked.</p>
+        <form asp-action="ShareLink" asp-route-id="@Model.Id" method="post">
+          @Html.AntiForgeryToken()
+          <button type="submit" class="btn btn-outline-primary"><i class="fas fa-link me-1" aria-hidden="true"></i>Create a Share Link</button>
+        </form>
+      }
+      else
+      {
+        <p class="text-muted small mb-2">Post this link on social media, put it in a text message or share it anywhere else. Anyone who opens it can vote once, without signing in. Their answers are anonymous and are counted with the rest.</p>
+        <div class="input-group mb-2">
+          <input type="text" class="form-control" id="pollShareUrl" value="@shareUrl" readonly aria-label="Share link for this poll" />
+          <button type="button" class="btn btn-primary" id="copyPollShareUrl"><i class="fas fa-copy me-1" aria-hidden="true"></i>Copy Link</button>
+        </div>
+        <div class="small text-success mb-2" id="pollShareCopied" role="status" aria-live="polite"></div>
+        <div class="d-flex gap-2 flex-wrap">
+          <a class="btn btn-sm btn-outline-secondary" href="@shareUrl" target="_blank" rel="noopener">Open the Voting Page</a>
+          <form asp-action="StopSharing" asp-route-id="@Model.Id" method="post" class="d-inline">
+            @Html.AntiForgeryToken()
+            <button type="submit" class="btn btn-sm btn-outline-danger js-confirm-submit" data-confirm-message="Turn off this share link? Anyone who opens it afterwards is told the poll is not available. The votes already given are kept.">Turn Off This Link</button>
+          </form>
+        </div>
+        <script nonce="@Context.GetCspNonce()">
+          (() => {
+            const box = document.getElementById('pollShareUrl');
+            const said = document.getElementById('pollShareCopied');
+            document.getElementById('copyPollShareUrl').addEventListener('click', async () => {
+              box.focus();
+              box.select();
+              let copied = false;
+              try { await navigator.clipboard.writeText(box.value); copied = true; } catch (e) { copied = false; }
+              if (!copied) { try { copied = document.execCommand('copy'); } catch (e) { copied = false; } }
+              said.textContent = copied ? 'Link copied.' : 'The link is selected: press Ctrl+C (or Cmd+C) to copy it.';
+            });
+          })();
+        </script>
+      }
+    </div>
+  </div>
+}
+
 <div class="card border-0 shadow-sm">
   <div class="card-header bg-white border-0 pt-4 px-4"><h5 class="fw-bold mb-0">Send History</h5></div>
   <div class="card-body p-4">

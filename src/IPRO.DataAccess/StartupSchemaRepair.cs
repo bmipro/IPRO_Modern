@@ -2257,6 +2257,10 @@ public static class StartupSchemaRepair
         try
         {
             await EnsureTableColumnAsync(db, "PollRecipients", "Source", "ALTER TABLE `PollRecipients` ADD COLUMN `Source` int NOT NULL DEFAULT 0");
+            // 685 part B (2026-11-28): a poll's share link (PollSurvey.ShareCode), found by its code.
+            await EnsureTableColumnAsync(db, "PollSurveys", "ShareCode", "ALTER TABLE `PollSurveys` ADD COLUMN `ShareCode` varchar(32) CHARACTER SET utf8mb4 NULL");
+            await EnsureUniqueIndexAsync(db, "PollSurveys", "IX_PollSurveys_ShareCode",
+                "ALTER TABLE `PollSurveys` ADD INDEX `IX_PollSurveys_ShareCode` (`ShareCode`)");
         }
         finally
         {

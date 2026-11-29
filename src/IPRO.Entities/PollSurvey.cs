@@ -18,4 +18,10 @@ public class PollSurvey
     public int TotalResponded { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
+    // 685 part B (the owner, 2026-11-28): the poll's share link, /Poll/Open/<code>. Anyone who opens it can vote
+    // once, anonymously. Null until the adviser asks for a link, and again once they turn it off. Random, so a
+    // poll cannot be found by guessing (PollShareLinks).
+    [System.ComponentModel.DataAnnotations.MaxLength(32)]
+    public string? ShareCode { get; set; }
 }

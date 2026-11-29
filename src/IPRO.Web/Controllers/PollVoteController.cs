@@ -189,21 +189,30 @@ public class PollVoteController : Controller
         var survey = await _db.PollSurveys.FirstOrDefaultAsync(s => s.Id == model.SurveyId && s.AgentUserId == block.AgentUserId);
         if (survey == null) return Back("invalid");
 
+        return Back(await TakeVisitorVoteAsync(survey, model.Answers, "Website visitor"));
+    }
+
+    // An anonymous vote, from a website page's block (450) or from the poll's share link (685): one vote a
+    // browser (cookie), an hourly cap for the poll against floods, every question answered with one of its own
+    // options. Recorded as a Website recipient: no client, no email, no token that could be used again. Returns
+    // what happened: "already", "busy", "incomplete" or "thanks".
+    private async Task<string> TakeVisitorVoteAsync(PollSurvey survey, List<IPRO.Web.Models.PollAnswerInput>? posted, string visitorName)
+    {
         if (IPRO.Web.Infrastructure.PollVoteCookies.Read(Request).Contains(survey.Id))
-            return Back("already");
+            return "already";
 
         var since = DateTime.UtcNow.AddHours(-1);
         var recent = await _db.PollRecipients.CountAsync(r => r.PollSurveyId == survey.Id && r.Source == PollRecipientSource.Website && r.CreatedAt >= since);
-        if (recent >= WebsiteVotesPerSurveyPerHour) return Back("busy");
+        if (recent >= WebsiteVotesPerSurveyPerHour) return "busy";
 
         var questions = await _db.PollQuestions.Where(q => q.PollSurveyId == survey.Id).Select(q => q.Id).ToListAsync();
         var options = await _db.PollOptions.Where(o => questions.Contains(o.PollQuestionId)).Select(o => new { o.Id, o.PollQuestionId }).ToListAsync();
         var validOptions = options.GroupBy(o => o.PollQuestionId).ToDictionary(g => g.Key, g => g.Select(o => o.Id).ToHashSet());
-        var answers = (model.Answers ?? new List<IPRO.Web.Models.PollAnswerInput>()).DistinctBy(a => a.QuestionId).ToList();
+        var answers = (posted ?? new List<IPRO.Web.Models.PollAnswerInput>()).DistinctBy(a => a.QuestionId).ToList();
         var complete = questions.Count > 0
             && questions.All(q => answers.Any(a => a.QuestionId == q))
             && answers.All(a => validOptions.TryGetValue(a.QuestionId, out var ok) && ok.Contains(a.OptionId));
-        if (!complete) return Back("incomplete");
+        if (!complete) return "incomplete";
 
         var recipient = new PollRecipient
         {
@@ -211,7 +220,7 @@ public class PollVoteController : Controller
             Source = PollRecipientSource.Website,
             Status = PollRecipientStatus.Responded,
             Email = string.Empty,
-            RecipientName = "Website visitor",
+            RecipientName = visitorName,
             VoteToken = Guid.NewGuid().ToString("N"),
             RespondedAt = DateTime.UtcNow
         };
@@ -223,7 +232,93 @@ public class PollVoteController : Controller
         await _db.SaveChangesAsync();
 
         IPRO.Web.Infrastructure.PollVoteCookies.Append(Request, Response, survey.Id);
-        return Back("thanks");
+        return "thanks";
+    }
+
+    // ---- 685 part B (the owner, 2026-11-28): the poll's share link ---------------------------------------------
+    //
+    // "A poll needs to be sent to as many clients or be able to have a link on social media to attract
+    // people/clients to poll." /Poll/Open/<code> is that link: the adviser makes it on the poll's page
+    // (PollsController.ShareLink) and posts it anywhere. It works on the adviser's own domain and on iPro's
+    // address ("poll" is one of the paths an adviser's host never gives to the public site). The code itself
+    // vouches for the poll, as a block on a page of the owner's site does for a website vote.
+
+    // The poll a code opens, with its adviser; null for anything else. A suspended adviser's poll is closed, as
+    // their website is.
+    private async Task<(PollSurvey Survey, AgentUser Adviser)?> SharedPollAsync(string? code)
+    {
+        var trimmed = code?.Trim().ToLowerInvariant();
+        if (!IPRO.Web.Infrastructure.PollShareLinks.LooksLikeCode(trimmed)) return null;
+        var survey = await _db.PollSurveys.FirstOrDefaultAsync(s => s.ShareCode == trimmed);
+        if (survey == null) return null;
+        var adviser = await _db.AgentUsers.AsNoTracking().FirstOrDefaultAsync(a => a.Id == survey.AgentUserId);
+        return adviser is { IsActive: true } ? (survey, adviser) : null;
+    }
+
+    [HttpGet("{code}")]
+    public async Task<IActionResult> Open(string code)
+    {
+        var shared = await SharedPollAsync(code);
+        var questions = shared == null
+            ? new List<PollQuestion>()
+            : await _db.PollQuestions.AsNoTracking().Where(q => q.PollSurveyId == shared.Value.Survey.Id).OrderBy(q => q.SortOrder).ToListAsync();
+        if (shared == null || questions.Count == 0)
+        {
+            Response.StatusCode = StatusCodes.Status404NotFound;
+            return View("Open", new SharedPollPage { State = "invalid" });
+        }
+
+        var (survey, adviser) = shared.Value;
+        var questionIds = questions.Select(q => q.Id).ToList();
+        var options = await _db.PollOptions.AsNoTracking().Where(o => questionIds.Contains(o.PollQuestionId)).OrderBy(o => o.SortOrder).ToListAsync();
+        var outcome = Request.Query["v"].ToString();
+        var voted = IPRO.Web.Infrastructure.PollVoteCookies.Read(Request).Contains(survey.Id);
+
+        var page = new SharedPollPage
+        {
+            State = voted ? "voted" : "form",
+            Code = survey.ShareCode!,
+            Title = survey.Title,
+            Intro = survey.IntroText,
+            Business = AdviserSender.BusinessName(adviser),
+            AgentSiteUrl = await ResolveAgentSiteUrlAsync(adviser.Id),
+            Message = outcome switch
+            {
+                "thanks" when voted => "Thanks for voting.",
+                "already" => "You have already voted in this poll.",
+                "incomplete" => "Please answer every question before submitting.",
+                "busy" => "This poll is very busy right now. Please try again in a little while.",
+                _ => string.Empty
+            },
+            MessageIsError = outcome is "incomplete" or "busy"
+        };
+        foreach (var q in questions)
+        {
+            var shown = new PollVoteQuestion { Id = q.Id, Text = q.Text };
+            foreach (var o in options.Where(o => o.PollQuestionId == q.Id))
+                shown.Options.Add(new PollVoteOption { Id = o.Id, Text = o.Text });
+            page.Questions.Add(shown);
+        }
+        if (voted)
+        {
+            // The website block's rule (PollVoteBuilder): at once when nobody was emailed, because every answer is
+            // anonymous; from ten answers when named clients were emailed.
+            var emailedAnyone = await _db.PollRecipients.AsNoTracking().AnyAsync(r => r.PollSurveyId == survey.Id && r.Source == PollRecipientSource.Email);
+            if (survey.TotalResponded > 0 && (!emailedAnyone || survey.TotalResponded >= IPRO.Web.Infrastructure.PollResultsBuilder.PollResultsMinResponses))
+                page.Results = await IPRO.Web.Infrastructure.PollResultsBuilder.AggregateAsync(_db, survey);
+        }
+        return View("Open", page);
+    }
+
+    [EnableRateLimiting(EndpointRateLimits.PollVote)]
+    [HttpPost("{code}"), ValidateAntiForgeryToken]
+    public async Task<IActionResult> Open(string code, SharedPollVote model)
+    {
+        var shared = await SharedPollAsync(code);
+        if (shared == null) return NotFound();
+        var survey = shared.Value.Survey;
+        var outcome = await TakeVisitorVoteAsync(survey, model?.Answers, "Share link visitor");
+        return LocalRedirect($"/Poll/Open/{survey.ShareCode}?v={outcome}");
     }
 
     private static string NormalizeReturnPath(string? path)

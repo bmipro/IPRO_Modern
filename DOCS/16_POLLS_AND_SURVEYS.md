@@ -68,6 +68,25 @@ If no other send of the poll is waiting or has gone out, the poll goes back to *
 
 Polls and surveys are included with every package. If a package removes access to it later, agents keep any polls already sent and their results, but can't create new polls or reach the review screens until they upgrade.
 
+## Share a Poll With a Link
+
+A poll can also be opened by anyone who has its link (added 2026-11-28): post the link on social media, put it in a text message or an email of your own, or print it as a QR code.
+
+1. Open the poll (**View** in the **Polls** list). It needs at least one question; it can be a draft or a poll you already sent.
+2. Under **Share Link**, click **Create a Share Link**.
+3. Click **Copy Link** and paste it where you want people to see it. **Open the Voting Page** shows what they will see.
+
+What happens when someone opens the link:
+
+- They see your business name, the poll's title and intro, and the questions, then **Vote**. Nobody signs in, and no name or email is asked for.
+- One vote per browser, and the same hourly cap as the website block (300 votes an hour for a poll).
+- After voting they see the results, by the same rule as the website block: at once for a poll that was never emailed, and from 10 responses for a poll that was also emailed to clients.
+- Their answers are counted with every other answer to the poll. On the **Results** page they are counted with the website votes.
+- The link uses your own domain when one is connected to your iPro website and serving; otherwise it is on iPro's address.
+- From the first vote the poll's questions are locked, as with any other answer.
+
+**Turn Off This Link** closes it: anyone who opens it afterwards is told the poll is not available, and the votes already given are kept. Creating a link again later makes a new address; the old one stays closed.
+
 ## Let Visitors Vote on Your Website
 
 A poll does not have to be emailed to be useful. The **Poll (Visitors Vote)** block puts the question and its options on a page, and anyone visiting can vote (added 2026-09-02).
