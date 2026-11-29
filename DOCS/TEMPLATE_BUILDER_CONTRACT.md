@@ -1320,6 +1320,10 @@ from iPro, and takes nothing but iPro's own answer, as described below, for an a
    "message" } ] }` when the package breaks a rule of §7 (`page` names where, in iPro's words), is not
    of the session's hand-over, or is of a hand-over whose changes already went onto the website (step 5
    is refused the same way): the adviser opens the builder again, which opens the site as it is now.
+   `429 { "message" }` when a site has sent more than 5 times in ten minutes (a look has its own
+   allowance, 6 a minute, answered the same way): the builder shows the message; nothing was read or
+   stored. iPro's staff are emailed when a package first waits for them, not again for each send that
+   replaces it.
 7. **Erase.** When an adviser's account is deleted, iPro calls `POST <builder>/internal/erase` with
    `{ "tenant": "t_…" }` and the header `X-Ipro-Service-Key` (a secret the two share, at least 32
    characters). The builder deletes that adviser's draft, versions, files and sessions and answers

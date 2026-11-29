@@ -550,9 +550,14 @@ public sealed class SiteImportPlan
                     var was = hosts.FirstOrDefault(h => RecordedRow(h, current))
                         ?? hosts.Where(h => h.Says(current)).OrderBy(h => timesBack.ContainsKey(h.Id)).FirstOrDefault()
                         ?? hosts.Where(h => KindAndHeading(h, current)).OrderBy(h => timesBack.ContainsKey(h.Id)).FirstOrDefault();
+                    // 683 (audit 2026-11-26, W09-01): and only a section that EXISTED at the hand-over can have been removed
+                    // in the builder. One added in the page editor since, with the kind and heading of a section whose
+                    // box was removed, was taken for that one: not kept on the adviser's Publish, and the page rewritten
+                    // without it. Where the hand-over's sections are known for this page, a row not among them is new.
+                    var existedThen = sectionsAtHandover == null || !sectionsAtHandover.TryGetValue(row.Id, out var rowsThen) || rowsThen.Contains(current.Id);
                     var kept = keepSectionIds?.Contains(current.Id) ?? false;
                     going.Add(new SectionGoing(current.Id, current.BlockType, current.Heading ?? string.Empty,
-                        RemovedInBuilder: was != null && !timesBack.ContainsKey(was.Id), Kept: kept, Says: SiteFingerprint.OfSection(current)));
+                        RemovedInBuilder: existedThen && was != null && !timesBack.ContainsKey(was.Id), Kept: kept, Says: SiteFingerprint.OfSection(current)));
                     if (!kept) continue;
                     var copy = HandoverHostSection.Copy(current, next++);
                     copy.Id = TempId();

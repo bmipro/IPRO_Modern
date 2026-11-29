@@ -194,6 +194,8 @@ public class BuilderBeta585Tests
         Assert.Equal(new[] { WebsiteBuilderImportStatus.Discarded, WebsiteBuilderImportStatus.Discarded, WebsiteBuilderImportStatus.Pending },
             rows.Select(r => r.Status).ToArray());
         Assert.Contains("Our story", rows[2].TemplateJson);
+        // 683 (W09-04): staff were told once, when a package first waited; the send that replaced it sent no second email.
+        Assert.Single(email.Sent, m => m.To == "staff@example.test");
 
         // 6. Switched off: the builder's next question is answered no.
         await BuilderBeta.SetAsync(db, seeded.Site.AgentUserId, enabled: false, adviserPublishes: false, "owner");
@@ -276,6 +278,41 @@ public class BuilderBeta585Tests
         Assert.NotNull(putBack.At);
         Assert.Equal(new[] { "About us", "Opening hours" },
             await db.WebsiteContentBlocks.Where(b => b.WebsitePage.AgentWebsiteId == seeded.Site.Id && b.WebsitePage.Slug == "about").OrderBy(b => b.SortOrder).Select(b => b.Heading).ToListAsync());
+    }
+
+    // 683 (audit 2026-11-26, W09-04): "Send to iPro" has an allowance on iPro's side: a few sends a site in ten minutes.
+    [Fact]
+    public async Task A_site_can_send_only_a_few_times_in_ten_minutes()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var blob = new BuilderImport571Tests.MemoryBlob();
+        var email = new RecordingEmail();
+        var seeded = await SeedAsync(db, blob);
+        await BuilderBeta.SetAsync(db, seeded.Site.AgentUserId, enabled: true, adviserPublishes: false, "owner");
+        var token = await SessionAsync(db, seeded.Site);
+        var file = Assert.IsType<FileContentResult>(await Api(db, blob, email, token).Handover());
+        var package = SiteHandoverReturn572Tests.Return(file.FileContents, _ => { });
+
+        for (var i = 0; i < IPRO.Web.Infrastructure.BuilderSessionSignIn.SendsPerTenMinutes; i++)
+            Assert.Equal(202, Assert.IsType<ObjectResult>(await Api(db, blob, email, token, package).Return()).StatusCode);
+        var stored = await db.WebsiteBuilderImports.CountAsync();
+        var refused = Assert.IsType<ObjectResult>(await Api(db, blob, email, token, package).Return());
+        Assert.Equal(429, refused.StatusCode);
+        Assert.Contains("Nothing on your website changed", JsonSerializer.Serialize(refused.Value));
+        Assert.Equal(stored, await db.WebsiteBuilderImports.CountAsync());          // nothing read, nothing stored
+        Assert.Single(email.Sent, m => m.To == "staff@example.test");                // and iPro's mailbox heard once
+        // A look is counted on its own allowance.
+        Assert.IsType<JsonResult>(await Api(db, blob, email, token, package).Preview(null));
+
+        // The allowance itself: per site, and a send leaves the count after ten minutes.
+        var key = "w0904:" + Guid.NewGuid().ToString("N");
+        var now = new DateTime(2026, 11, 29, 12, 0, 0, DateTimeKind.Utc);
+        for (var i = 0; i < IPRO.Web.Infrastructure.BuilderSessionSignIn.SendsPerTenMinutes; i++)
+            Assert.True(IPRO.Web.Infrastructure.BuilderSessionSignIn.TryTakeSend(key, now.AddSeconds(i)));
+        Assert.False(IPRO.Web.Infrastructure.BuilderSessionSignIn.TryTakeSend(key, now.AddMinutes(9)));
+        Assert.True(IPRO.Web.Infrastructure.BuilderSessionSignIn.TryTakeSend(key + "-other", now.AddMinutes(9)));
+        Assert.True(IPRO.Web.Infrastructure.BuilderSessionSignIn.TryTakeSend(key, now.AddMinutes(10).AddSeconds(1)));
     }
 
     [Fact]

@@ -48,7 +48,7 @@ public static class GalleryTileBackfill
                             original = copy.ToArray();
                         }
                     }
-                    var photo = original == null ? null : GalleryImages.Process(original);
+                    var photo = original == null ? null : await GalleryImages.ProcessOneAtATimeAsync(original, ct);
                     if (photo == null)
                     {
                         updates[image.Url] = (string.Empty, -1, -1, 0);

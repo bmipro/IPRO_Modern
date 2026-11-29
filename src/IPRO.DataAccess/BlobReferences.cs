@@ -105,39 +105,83 @@ public static class BlobReferences
     public static async Task<bool> IsReferencedAsync(IPRODbContext db, string? blobUrl, CancellationToken ct = default) =>
         await CountReferencesAsync(db, blobUrl, ct) > 0;
 
-    // How many rows still point at this URL — exact matches on the URL columns plus substring
+    // How many rows still point at this URL: exact matches on the URL columns plus substring
     // matches inside the content columns. Missing tables are tolerated (fresh databases; same rule
     // as StartupSchemaRepair). A null/empty URL is never "referenced".
     public static async Task<int> CountReferencesAsync(IPRODbContext db, string? blobUrl, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(blobUrl)) return 0;
         var url = blobUrl.Trim();
-        var total = 0;
+        return (await CountReferencesAsync(db, new[] { url }, ct))[url];
+    }
+
+    // 683 (audit 2026-11-26, W09-03 and A02-10): the same question about MANY addresses, asked once per
+    // column, not once per address. Asked one at a time, every file cost 36 round trips (18 look-ups of the
+    // schema, 10 exact counts, 8 scans of every tenant's stored text): a draft with 25 new pictures ran 900
+    // queries inside each "See it on my site", and the Blob Storage report ran that for every file in storage
+    // inside one page request. Here each column is read once for up to UrlsPerQuery addresses, and whether a
+    // table or column exists is asked once and remembered. The comparisons are the database's own, exactly as
+    // before ("=" on the URL columns, LIKE with the same three spellings on the stored text), so an address is
+    // counted as referenced here whenever it was before: this can still only ever keep more files.
+    // The answer has every address given (trimmed; blank ones are left out), with 0 for one nothing names.
+    public const int UrlsPerQuery = 50;
+
+    public static async Task<IReadOnlyDictionary<string, int>> CountReferencesAsync(IPRODbContext db, IEnumerable<string?> blobUrls, CancellationToken ct = default)
+    {
+        var urls = blobUrls.Where(u => !string.IsNullOrWhiteSpace(u)).Select(u => u!.Trim()).Distinct(StringComparer.Ordinal).ToList();
+        var totals = urls.ToDictionary(u => u, _ => 0, StringComparer.Ordinal);
+        if (urls.Count == 0) return totals;
+        var chunks = urls.Chunk(UrlsPerQuery).ToList();
 
         foreach (var (table, column) in UrlColumns)
         {
-            if (!await TableExistsAsync(db, table, ct)) continue;
-            total += await ScalarCountAsync(db,
-                $"SELECT COUNT(*) FROM `{table}` WHERE `{column}` = @p0",
-                new MySqlParameter("@p0", url), ct);
+            if (!await ExistsAsync(db, table, null, ct)) continue;
+            foreach (var chunk in chunks)
+            {
+                var names = chunk.Select((_, i) => $"@p{i}").ToList();
+                var sql = "SELECT " + string.Join(", ", names.Select(n => $"COALESCE(SUM(`{column}` = {n}), 0)"))
+                          + $" FROM `{table}` WHERE `{column}` IN (" + string.Join(", ", names) + ")";
+                var counts = await CountsAsync(db, table, null, sql, chunk.Length, ct, chunk.Select((u, i) => new MySqlParameter($"@p{i}", u)).ToArray());
+                if (counts == null) break;   // the table went away since it was last seen: as if it were not there
+                for (var i = 0; i < chunk.Length; i++) totals[chunk[i]] += counts[i];
+            }
         }
 
         // LIKE with explicit escaping: a URL containing % or _ (rare but legal in query strings)
         // must match itself, not act as a wildcard.
         // 576: and the address is looked for in every spelling stored JSON gives it (Spellings).
-        var spellings = Spellings(url);
         foreach (var (table, column) in ContentColumns)
         {
             // The column, not only its table: one of these is added to an existing table by a
             // start-up step (576), and a step that failed once must not make every "is this file
             // still used?" question fail with it.
-            if (!await ColumnExistsAsync(db, table, column, ct)) continue;
-            total += await ScalarCountAsync(db,
-                $"SELECT COUNT(*) FROM `{table}` WHERE " + string.Join(" OR ", spellings.Select((_, i) => $"`{column}` LIKE @p{i} ESCAPE '\\\\'")), ct,
-                spellings.Select((s, i) => new MySqlParameter($"@p{i}", "%" + s.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%")).ToArray());
+            if (!await ExistsAsync(db, table, column, ct)) continue;
+            foreach (var chunk in chunks)
+            {
+                var sums = new List<string>();
+                var parameters = new List<MySqlParameter>();
+                for (var i = 0; i < chunk.Length; i++)
+                {
+                    var spellings = Spellings(chunk[i]);
+                    sums.Add("COALESCE(SUM(" + string.Join(" OR ", spellings.Select((_, j) => $"`{column}` LIKE @p{i}_{j} ESCAPE '\\\\'")) + "), 0)");
+                    parameters.AddRange(spellings.Select((spelling, j) =>
+                        new MySqlParameter($"@p{i}_{j}", "%" + spelling.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%")));
+                }
+                var counts = await CountsAsync(db, table, column, "SELECT " + string.Join(", ", sums) + $" FROM `{table}`", chunk.Length, ct, parameters.ToArray());
+                if (counts == null) break;
+                for (var i = 0; i < chunk.Length; i++) totals[chunk[i]] += counts[i];
+            }
         }
 
-        return total;
+        return totals;
+    }
+
+    // Of these addresses, the ones nothing names any more (as given; a blank one is never among them).
+    public static async Task<IReadOnlyList<string>> UnreferencedAsync(IPRODbContext db, IEnumerable<string?> blobUrls, CancellationToken ct = default)
+    {
+        var given = blobUrls.Where(u => !string.IsNullOrWhiteSpace(u)).Select(u => u!).ToList();
+        var counts = await CountReferencesAsync(db, given, ct);
+        return given.Where(u => counts[u.Trim()] == 0).ToList();
     }
 
     // An address inside stored JSON is not always written as it is. The settings classes (a gallery's
@@ -153,10 +197,9 @@ public static class BlobReferences
         return new[] { url, written, written.Replace("\\", "\\\\") }.Distinct(StringComparer.Ordinal).ToList();
     }
 
-    private static Task<int> ScalarCountAsync(IPRODbContext db, string sql, MySqlParameter p, CancellationToken ct) =>
-        ScalarCountAsync(db, sql, ct, p);
-
-    private static async Task<int> ScalarCountAsync(IPRODbContext db, string sql, CancellationToken ct, params MySqlParameter[] parameters)
+    // One row of counts, one for each address asked about. Null when the table or column is not there after
+    // all (it was dropped since it was last seen): it is forgotten, and the caller goes on as if it never was.
+    private static async Task<int[]?> CountsAsync(IPRODbContext db, string table, string? column, string sql, int howMany, CancellationToken ct, MySqlParameter[] parameters)
     {
         var connection = db.Database.GetDbConnection();
         var wasClosed = connection.State != System.Data.ConnectionState.Open;
@@ -169,13 +212,40 @@ public static class BlobReferences
             command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
             command.CommandText = sql;
             foreach (var p in parameters) command.Parameters.Add(p);
-            var result = await command.ExecuteScalarAsync(ct);
-            return Convert.ToInt32(result);
+            var counts = new int[howMany];
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            if (await reader.ReadAsync(ct))
+            {
+                for (var i = 0; i < howMany; i++) counts[i] = reader.IsDBNull(i) ? 0 : Convert.ToInt32(reader.GetValue(i));
+            }
+            return counts;
+        }
+        catch (MySqlException ex) when (ex.ErrorCode is MySqlErrorCode.NoSuchTable or MySqlErrorCode.BadFieldError)
+        {
+            Seen.TryRemove(Key(connection.Database, table, column), out _);
+            return null;
         }
         finally
         {
             if (wasClosed) await connection.CloseAsync();
         }
+    }
+
+    // Whether the table (column null) or the column is in this database. A yes is remembered for the life of
+    // the process, by database: a table or column is added by a start-up step and never taken away, so asking
+    // INFORMATION_SCHEMA 18 times for every address was the largest share of the queries. A no is asked again
+    // each time (the start-up step may yet add it).
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> Seen = new(StringComparer.Ordinal);
+
+    private static string Key(string database, string table, string? column) => $"{database}|{table}|{column}";
+
+    private static async Task<bool> ExistsAsync(IPRODbContext db, string table, string? column, CancellationToken ct)
+    {
+        var key = Key(db.Database.GetDbConnection().Database, table, column);
+        if (Seen.ContainsKey(key)) return true;
+        var there = column == null ? await TableExistsAsync(db, table, ct) : await ColumnExistsAsync(db, table, column, ct);
+        if (there) Seen[key] = true;
+        return there;
     }
 
     private static async Task<bool> ColumnExistsAsync(IPRODbContext db, string table, string column, CancellationToken ct)

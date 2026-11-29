@@ -37,13 +37,23 @@ public static class BuilderSessionSignIn
     public const int LooksPerMinute = 6;
     private static readonly ConcurrentDictionary<string, Queue<DateTime>> Looks = new(StringComparer.Ordinal);
 
-    public static bool TryTakeLook(string siteKey, DateTime now)
+    public static bool TryTakeLook(string siteKey, DateTime now) => TryTake(Looks, siteKey, now, TimeSpan.FromMinutes(1), LooksPerMinute);
+
+    // 683 (audit 2026-11-26, W09-04): "Send to iPro" had no allowance on iPro's side at all: each send is up to
+    // 40 MB read and stored, and for an adviser whose changes iPro's staff review, an email to iPro's mailbox. The
+    // builder itself allows 30 writes a minute. Enough for someone who sends, is told what to fix, and sends again.
+    public const int SendsPerTenMinutes = 5;
+    private static readonly ConcurrentDictionary<string, Queue<DateTime>> Sends = new(StringComparer.Ordinal);
+
+    public static bool TryTakeSend(string siteKey, DateTime now) => TryTake(Sends, siteKey, now, TimeSpan.FromMinutes(10), SendsPerTenMinutes);
+
+    private static bool TryTake(ConcurrentDictionary<string, Queue<DateTime>> counted, string siteKey, DateTime now, TimeSpan window, int most)
     {
-        var times = Looks.GetOrAdd(siteKey, _ => new Queue<DateTime>());
+        var times = counted.GetOrAdd(siteKey, _ => new Queue<DateTime>());
         lock (times)
         {
-            while (times.Count > 0 && times.Peek() <= now.AddMinutes(-1)) times.Dequeue();
-            if (times.Count >= LooksPerMinute) return false;
+            while (times.Count > 0 && times.Peek() <= now - window) times.Dequeue();
+            if (times.Count >= most) return false;
             times.Enqueue(now);
             return true;
         }

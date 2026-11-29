@@ -537,6 +537,41 @@ public class HostSections576Tests
         Assert.Empty(page.BoxNotes);   // the map did not come "from another page": it is this page
     }
 
+    // 683 (audit 2026-11-26, W09-01): the gallery's box was removed in the builder, and the adviser has since added
+    // a gallery with the same heading in the page editor. The new one did not exist at the hand-over, so it was
+    // not "removed in the builder": it is kept by default, and only the old one goes.
+    [Fact]
+    public async Task A_section_added_in_the_page_editor_is_not_taken_for_one_removed_in_the_builder()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var blob = new BuilderImport571Tests.MemoryBlob();
+        var audit = new RecordingAudit();
+        var seeded = await SeedWithHostSectionsAsync(db, blob);
+        var handover = await SiteHandoverService.BuildAsync(db, blob, seeded.Site, SiteHandoverService.AllowedBlockTypes(true, true, true), 0);
+        await SiteHandoverService.RecordAsync(db, seeded.Site, handover, "owner");
+        db.ChangeTracker.Clear();
+
+        var added = new WebsiteContentBlock { WebsitePageId = seeded.AboutId, BlockType = WebsiteBlockTypes.Gallery, Heading = "Our shop", SortOrder = 9 };
+        db.Add(added);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var returned = Return(handover.Zip, template =>
+        {
+            var about = Page(template, "about")["blocks"]!.AsArray();
+            about.Remove(about.Single(b => BoxId(b) == 2));   // the gallery's box
+        });
+        var review = await ReviewAsync(db, blob, audit, await UploadAsync(db, blob, audit, seeded.Site.AgentUserId, returned));
+        var page = review.Plan!.Pages.Single(p => p.Page.Id == seeded.AboutId);
+        Assert.Equal(new[] { $"{seeded.GalleryId}|True", $"{added.Id}|False" },
+            page.SectionsGoing.OrderBy(g => g.BlockId).Select(g => $"{g.BlockId}|{g.RemovedInBuilder}"));
+        // What the adviser's own Publish keeps: the one they just added, and not the one they removed.
+        var keptByDefault = IPRO.Web.Controllers.WebsiteBuilderController.KeptSections(review.Plan!);
+        Assert.Contains(added.Id, keptByDefault);
+        Assert.DoesNotContain(seeded.GalleryId, keptByDefault);
+    }
+
     [Fact]
     public async Task A_package_built_from_scratch_can_keep_a_section_it_cannot_carry_and_the_look_says_what_each_page_is()
     {

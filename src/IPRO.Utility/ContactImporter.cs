@@ -29,7 +29,10 @@ public class ContactImporter : IContactImporter
         var messages = new List<string>();
         var clients  = new List<Client>();
 
-        using var reader = new StreamReader(stream, Encoding.UTF8);
+        // 683 (audit 2026-11-26, DAT-13): read in the encoding the file is in (ReadText), not as UTF-8 whatever it is.
+        using var buffered = new MemoryStream();
+        await stream.CopyToAsync(buffered);
+        using var reader = new StringReader(ReadText(buffered.ToArray()));
         var config = new CsvConfiguration(CultureInfo.InvariantCulture)
         {
             HasHeaderRecord = true,
@@ -87,6 +90,33 @@ public class ContactImporter : IContactImporter
 
         return new ImportResult(imported, skipped, errors, messages, clients);
     }
+
+    // 683 (audit 2026-11-26, DAT-13): the text of an uploaded file, in the encoding it was saved in. Excel's plain
+    // "CSV (Comma delimited)" on Windows writes the older Windows encoding (1252), where an accented letter is one
+    // byte; read as UTF-8, every such letter came out as the replacement mark and a name with accents was stored damaged,
+    // with nothing said. A byte-order mark decides (UTF-8, UTF-16 either way). Without one the bytes are UTF-8 when
+    // they are valid UTF-8 (plain English is), and Windows-1252 when they are not. A UTF-8 file with a damaged
+    // letter or two stays UTF-8: it has more whole accented letters than broken ones, which a 1252 file never has.
+    public static string ReadText(byte[] bytes)
+    {
+        if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) return Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
+        if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE) return Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2);
+        if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF) return Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2);
+        try
+        {
+            return new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetString(bytes);
+        }
+        catch (DecoderFallbackException)
+        {
+            var lenient = Encoding.UTF8.GetString(bytes);
+            var broken = lenient.Count(c => c == Replacement);
+            var whole = lenient.Count(c => c > 0x7F && c != Replacement);
+            return whole > broken ? lenient : Windows1252.GetString(bytes);
+        }
+    }
+
+    private const char Replacement = (char)0xFFFD;   // what a decoder writes for bytes it cannot read
+    private static readonly Encoding Windows1252 = CodePagesEncodingProvider.Instance.GetEncoding(1252)!;
 
     // ── vCard Import ──────────────────────────────────────
     public async Task<ImportResult> ImportVCardAsync(Stream stream, int agentId)

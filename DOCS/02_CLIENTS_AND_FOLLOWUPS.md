@@ -62,6 +62,8 @@ Deleting a client no longer destroys anything immediately. The client and everyt
 
 ## Import Clients from CSV
 
+**Accented names come through whichever way the file was saved.** Excel's plain **CSV (Comma delimited)** and its **CSV UTF-8** both work: iPro reads the file in the encoding it was saved in, so "Renée Côté" arrives as written (since 2026-11-29; before that, a plain Excel CSV lost its accented letters).
+
 1. Open **Clients**.
 2. Click **Import CSV**.
 3. Select a `.csv` file containing First Name, Last Name, and Email columns.

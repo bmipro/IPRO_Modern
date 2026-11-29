@@ -29,6 +29,8 @@ public class BlobReportController : Controller
     // Walks every container the app owns (BlobReferences.Containers is the registry) and checks
     // each blob against every URL-bearing column and stored HTML body. Synchronous full scan on
     // purpose: this account holds ~17 MB, and a report that might be stale would defeat the point.
+    // 683 (audit 2026-11-26, A02-10): a container's files are asked about together, each column read once for
+    // fifty files; one file at a time was 36 queries a file inside this request.
     public async Task<IActionResult> Index()
     {
         var reports = new List<ContainerReport>();
@@ -37,11 +39,7 @@ public class BlobReportController : Controller
             try
             {
                 var urls = await _blob.ListAsync(container);
-                var unreferenced = new List<string>();
-                foreach (var url in urls)
-                {
-                    if (!await BlobReferences.IsReferencedAsync(_db, url)) unreferenced.Add(url);
-                }
+                var unreferenced = (await BlobReferences.UnreferencedAsync(_db, urls)).ToList();
                 reports.Add(new ContainerReport(container, holds, urls.Count, urls.Count - unreferenced.Count, unreferenced, null));
             }
             catch (Exception ex)

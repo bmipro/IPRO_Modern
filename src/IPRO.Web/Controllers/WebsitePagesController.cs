@@ -813,7 +813,13 @@ public class WebsitePagesController : Controller
                     skipped.Add($"{name} ({IPRO.Web.Infrastructure.GalleryImages.TooLargeText(tooLarge)})");
                     continue;
                 }
-                photo = IPRO.Web.Infrastructure.GalleryImages.Process(original);
+                // 683 (audit DAT-10): nor one that would have to be held whole in memory past 64 MB; and one picture is read at a time.
+                if (IPRO.Web.Infrastructure.GalleryImages.TooLargeToRead(original) is { } tooLargeToRead)
+                {
+                    skipped.Add($"{name} ({tooLargeToRead})");
+                    continue;
+                }
+                photo = await IPRO.Web.Infrastructure.GalleryImages.ProcessOneAtATimeAsync(original, HttpContext.RequestAborted);
             }
             catch (Exception ex) when (ex is DllNotFoundException or TypeInitializationException or EntryPointNotFoundException)
             {

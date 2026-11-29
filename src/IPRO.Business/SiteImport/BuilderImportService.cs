@@ -678,10 +678,8 @@ public static class BuilderImportService
         var freed = blob == null ? new List<string>() : await ReleaseImagesAsync(db, import);
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
-        foreach (var url in freed)
-        {
-            if (!await BlobReferences.IsReferencedAsync(db, url)) await blob!.DeleteAsync(url);
-        }
+        // 683 (W09-03): every freed file asked about at once (BlobReferences.UnreferencedAsync), not one by one.
+        foreach (var url in freed.Count == 0 ? freed : await BlobReferences.UnreferencedAsync(db, freed)) await blob!.DeleteAsync(url);
         return ApplyResult.Done();
     }
 
@@ -732,10 +730,7 @@ public static class BuilderImportService
 
         // A file goes only when nothing references it any more: not a page, not an article, and not
         // the kept copy of a site that another package replaced (BlobReferences reads those too).
-        foreach (var url in freed)
-        {
-            if (!await BlobReferences.IsReferencedAsync(db, url)) await blob.DeleteAsync(url);
-        }
+        foreach (var url in freed.Count == 0 ? freed : await BlobReferences.UnreferencedAsync(db, freed)) await blob.DeleteAsync(url);
         return true;
     }
 
@@ -760,10 +755,7 @@ public static class BuilderImportService
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
         }
-        foreach (var url in freed)
-        {
-            if (!await BlobReferences.IsReferencedAsync(db, url)) await blob.DeleteAsync(url);
-        }
+        foreach (var url in freed.Count == 0 ? freed : await BlobReferences.UnreferencedAsync(db, freed)) await blob.DeleteAsync(url);
         return true;
     }
 

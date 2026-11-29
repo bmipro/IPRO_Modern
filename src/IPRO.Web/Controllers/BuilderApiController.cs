@@ -188,6 +188,9 @@ public class BuilderApiController : Controller
         // iPro TODO 680 (audit G-4): a few looks a site a minute; each is up to 40 MB to read and store.
         if (preview && !BuilderSessionSignIn.TryTakeLook($"{_db.Database.GetDbConnection().Database}:{site.Id}", DateTime.UtcNow))
             return StatusCode(StatusCodes.Status429TooManyRequests, new { message = "That is a lot of looks in a minute. Wait a moment before the next look at your site." });
+        // 683 (audit 2026-11-26, W09-04): and a few sends a site in ten minutes.
+        if (!preview && !BuilderSessionSignIn.TryTakeSend($"{_db.Database.GetDbConnection().Database}:{site.Id}", DateTime.UtcNow))
+            return StatusCode(StatusCodes.Status429TooManyRequests, new { message = "That is a lot of sends in a few minutes. Wait a few minutes, then send your site again. Nothing on your website changed." });
 
         var bytes = await ReadBodyAsync();
         if (bytes == null)
@@ -233,11 +236,14 @@ public class BuilderApiController : Controller
         // Only what came BEFORE this one goes (two arriving at once never drop each other), and only now,
         // so a send that fails keeps the one before; a picture the new one shares with them becomes the
         // new one's (BuilderImportService.ReleaseImagesAsync).
+        // 683 (audit 2026-11-26, W09-04): a package of theirs was already waiting for iPro's staff, who were told then.
+        var replacesAWaitingOne = false;
         foreach (var older in await _db.WebsiteBuilderImports
                      .Where(i => i.AgentWebsiteId == site.Id && i.Id < import.Id && i.Source == WebsiteBuilderImportSources.Customer
                                  && (i.Status == WebsiteBuilderImportStatus.Preview || (!preview && i.Status == WebsiteBuilderImportStatus.Pending)))
                      .ToListAsync())
         {
+            replacesAWaitingOne |= older.Status == WebsiteBuilderImportStatus.Pending;
             if (older.Status == WebsiteBuilderImportStatus.Preview) await BuilderImportService.DropPreviewAsync(_db, blob, older);
             else await BuilderImportService.DiscardAsync(_db, blob, older);
         }
@@ -266,7 +272,8 @@ public class BuilderApiController : Controller
             });
         }
 
-        await NotifyStaffAsync(site, import);
+        // One email for a waiting package, not one for every send that replaces it: the review always opens the newest.
+        if (!replacesAWaitingOne) await NotifyStaffAsync(site, import);
         return StatusCode(StatusCodes.Status202Accepted, new
         {
             publishing = "staff",

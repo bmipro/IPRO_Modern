@@ -44,6 +44,61 @@ public static class GalleryImages
         return IPRO.Business.SiteImport.ImageDimensions.WithinCap(width, height) ? null : (width, height);
     }
 
+    // 683 (audit 2026-11-26, DAT-10): and what reading it would take. A JPEG (and a WebP) is read already made
+    // smaller, so 40 megapixels of it never fill more than a few megapixels of memory. A PNG cannot be: it is read
+    // whole, at four bytes a pixel, so a 40-megapixel PNG inside the cap above still took 160 MB, and a few uploads
+    // at once pressed on the one shared server. The cap is on the pixels that would really be held (64 MB), whatever
+    // the format, and pictures are read one at a time (ProcessOneAtATimeAsync).
+    public const long MaxDecodedPixels = 16_000_000;
+
+    // A sentence for the adviser when the picture is inside the size cap but too large to read as it is; else null.
+    public static string? TooLargeToRead(byte[] original)
+    {
+        if (original.Length == 0) return null;
+        using var data = SKData.CreateCopy(original);
+        using var codec = SKCodec.Create(data);
+        if (codec == null || codec.FrameCount > 1) return null;   // an animation is kept as it came, never read
+        var (width, height) = (codec.Info.Width, codec.Info.Height);
+        if (width <= 0 || height <= 0 || !IPRO.Business.SiteImport.ImageDimensions.WithinCap(width, height)) return null;
+        return WithinDecodeCap(ReadSize(codec))
+            ? null
+            : $"{width:N0} x {height:N0} pixels: a picture of this kind cannot be made smaller as it is read, so it may have at most {MaxDecodedPixels / 1_000_000} megapixels; save it as a JPG, or make it smaller";
+    }
+
+    private static bool WithinDecodeCap(SKSizeI size) => (long)size.Width * size.Height <= MaxDecodedPixels;
+
+    // The size the picture is read at for the full view: the smallest the codec offers that still covers it.
+    private static SKSizeI ReadSize(SKCodec codec)
+    {
+        var swap = SwapsAxes(codec.EncodedOrigin);
+        var (fullWidth, fullHeight) = Fit(swap ? codec.Info.Height : codec.Info.Width, swap ? codec.Info.Width : codec.Info.Height, FullEdge);
+        return ReadSize(codec, swap ? fullHeight : fullWidth, swap ? fullWidth : fullHeight);
+    }
+
+    private static SKSizeI ReadSize(SKCodec codec, int neededWidth, int neededHeight)
+    {
+        var info = codec.Info;
+        var size = new SKSizeI(info.Width, info.Height);
+        var desired = Math.Min(1f, Math.Max((float)neededWidth / info.Width, (float)neededHeight / info.Height));
+        foreach (var candidate in new[] { desired, desired * 1.25f, desired * 1.5f, desired * 2f })
+        {
+            if (candidate >= 1f) break;
+            var scaled = codec.GetScaledDimensions(candidate);
+            if (scaled.Width >= neededWidth && scaled.Height >= neededHeight) { size = scaled; break; }
+        }
+        return size;
+    }
+
+    private static readonly System.Threading.SemaphoreSlim OneAtATime = new(1, 1);
+
+    // Process, with no other picture being read at the same moment anywhere in the app.
+    public static async System.Threading.Tasks.Task<Photo?> ProcessOneAtATimeAsync(byte[] original, System.Threading.CancellationToken ct = default)
+    {
+        await OneAtATime.WaitAsync(ct);
+        try { return Process(original); }
+        finally { OneAtATime.Release(); }
+    }
+
     public static string TooLargeText((int Width, int Height) size) =>
         $"{size.Width:N0} x {size.Height:N0} pixels: at most {IPRO.Business.SiteImport.ImageDimensions.MaxDimension:N0} a side and {IPRO.Business.SiteImport.ImageDimensions.MaxPixels / 1_000_000} megapixels";
 
@@ -128,14 +183,8 @@ public static class GalleryImages
     private static SKBitmap? Decode(SKCodec codec, int neededWidth, int neededHeight)
     {
         var info = codec.Info;
-        var size = new SKSizeI(info.Width, info.Height);
-        var desired = Math.Min(1f, Math.Max((float)neededWidth / info.Width, (float)neededHeight / info.Height));
-        foreach (var candidate in new[] { desired, desired * 1.25f, desired * 1.5f, desired * 2f })
-        {
-            if (candidate >= 1f) break;
-            var scaled = codec.GetScaledDimensions(candidate);
-            if (scaled.Width >= neededWidth && scaled.Height >= neededHeight) { size = scaled; break; }
-        }
+        var size = ReadSize(codec, neededWidth, neededHeight);
+        if (!WithinDecodeCap(size)) return null;   // 683 (DAT-10): never held in memory past the cap, whoever calls
 
         var alpha = info.AlphaType == SKAlphaType.Opaque ? SKAlphaType.Opaque : SKAlphaType.Premul;
         var target = new SKImageInfo(size.Width, size.Height, SKColorType.Rgba8888, alpha);
