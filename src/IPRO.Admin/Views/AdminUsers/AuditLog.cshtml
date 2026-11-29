@@ -88,11 +88,25 @@
       {
         <nav>
           <ul class="pagination">
-          @for (var p = 1; p <= (int)ViewBag.TotalPages; p++)
+          @* 683 (audit 2026-11-26, A01-07): a window of links (first, the pages around this one, last), not one
+             link for every page of a log that only grows. *@
+          @{
+            var currentPage = (int)ViewBag.Page;
+            var lastPage = (int)ViewBag.TotalPages;
+            var shownPages = new SortedSet<int> { 1, lastPage };
+            for (var near = Math.Max(1, currentPage - 3); near <= Math.Min(lastPage, currentPage + 3); near++) { shownPages.Add(near); }
+            var previousShown = 0;
+          }
+          @foreach (var p in shownPages)
           {
-            <li class="page-item @(p == (int)ViewBag.Page ? "active" : "")">
+            @if (previousShown != 0 && p > previousShown + 1)
+            {
+              <li class="page-item disabled"><span class="page-link">&hellip;</span></li>
+            }
+            <li class="page-item @(p == currentPage ? "active" : "")">
               <a class="page-link" href="/AdminUsers/AuditLog?adminUserId=@adminUserId&action=@action&from=@from&to=@to&page=@p">@p</a>
             </li>
+            previousShown = p;
           }
           </ul>
         </nav>

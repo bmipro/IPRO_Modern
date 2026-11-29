@@ -309,6 +309,8 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 });
 
 var app = builder.Build();
+// 683 (audit 2026-11-26, A02-07): a setup-fee waiver's last day ends on the platform's clock (BillingRule.IsSetupFeeWaivedOn).
+IPRO.Entities.BillingRule.WaiverZone = IPRO.DataAccess.AgentLocalTime.Zone(app.Configuration["Admin:TimeZone"]);
 
 app.UseForwardedHeaders();
 

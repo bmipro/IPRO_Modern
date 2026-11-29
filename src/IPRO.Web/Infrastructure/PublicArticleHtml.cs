@@ -14,7 +14,13 @@ namespace IPRO.Web.Infrastructure;
 // "&amp;". Each distinct text is cleaned once and kept for an hour, so a busy page costs one cleaning.
 public static class PublicArticleHtml
 {
-    private static readonly MemoryCache Cleaned = new(new MemoryCacheOptions { SizeLimit = 2000 });
+    // 683 (audit 2026-11-26, W12-02): the cache is measured in CHARACTERS. It held 2,000 entries, each counted
+    // as 1 whatever its length, and an article has no length limit (a posted form may be 4 MB): 2,000 long
+    // texts kept for an hour are several gigabytes on the one server every adviser's portal and site share.
+    // About 40 MB at the very most now, and a text too long to be worth keeping is cleaned each time it is drawn.
+    public const long CacheCharacters = 20_000_000;
+    public const int LongestCached = 200_000;
+    private static readonly MemoryCache Cleaned = new(new MemoryCacheOptions { SizeLimit = CacheCharacters });
 
     public static IHtmlContent Clean(string? html)
     {
@@ -22,7 +28,13 @@ public static class PublicArticleHtml
         var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(html)));
         if (Cleaned.TryGetValue(key, out string? clean) && clean != null) return new HtmlString(clean);
         clean = HtmlContentSanitizer.Sanitize(html);
-        Cleaned.Set(key, clean, new MemoryCacheEntryOptions { Size = 1, SlidingExpiration = TimeSpan.FromHours(1) });
+        if (clean.Length <= LongestCached)
+            Cleaned.Set(key, clean, new MemoryCacheEntryOptions { Size = Math.Max(1, clean.Length), SlidingExpiration = TimeSpan.FromHours(1) });
         return new HtmlString(clean);
     }
+
+    // For tests: whether this text's cleaned form is being kept.
+    public static bool IsCached(string? html) =>
+        !string.IsNullOrWhiteSpace(html)
+        && Cleaned.TryGetValue(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(html))), out string? _);
 }

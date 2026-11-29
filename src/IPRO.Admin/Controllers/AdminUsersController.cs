@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace IPRO.Admin.Controllers;
 
@@ -231,32 +232,38 @@ public class AdminUsersController : Controller
         page = Math.Max(1, page);
         action = action?.Trim();
 
-        var allEntries = (await _uow.AdminAuditLogEntries.GetAllAsync()).ToList();
-        var entries = allEntries.AsEnumerable();
+        // 683 (audit 2026-11-26, A01-07): filtered, counted and paged by the database. This page loaded EVERY
+        // row of the log, tracked, and filtered and sorted it in memory for each of its pages; the log is never
+        // pruned, and a failed sign-in by anyone at all adds a row or two. Newest first by Id: the log is only
+        // ever added to, so that is the order of CreatedAt, and it is the table's own key.
+        var all = _uow.Context.AdminAuditLogEntries.AsNoTracking();
+        var entries = all;
 
         if (adminUserId.HasValue)
         {
-            entries = entries.Where(e => e.AdminUserId == adminUserId.Value);
+            var who = adminUserId.Value;
+            entries = entries.Where(e => e.AdminUserId == who);
         }
         if (!string.IsNullOrWhiteSpace(action))
         {
-            entries = entries.Where(e =>
-                e.Action.Contains(action, StringComparison.OrdinalIgnoreCase) ||
-                e.Details.Contains(action, StringComparison.OrdinalIgnoreCase));
+            // The database's own comparison, which ignores case as the in-memory one did.
+            entries = entries.Where(e => e.Action.Contains(action) || e.Details.Contains(action));
         }
         if (from.HasValue)
         {
-            entries = entries.Where(e => e.CreatedAt >= from.Value.Date);
+            var start = from.Value.Date;
+            entries = entries.Where(e => e.CreatedAt >= start);
         }
         if (to.HasValue)
         {
-            entries = entries.Where(e => e.CreatedAt < to.Value.Date.AddDays(1));
+            var end = to.Value.Date.AddDays(1);
+            entries = entries.Where(e => e.CreatedAt < end);
         }
 
-        var ordered = entries.OrderByDescending(e => e.CreatedAt).ToList();
-        var totalCount = ordered.Count;
+        var totalCount = await entries.CountAsync();
         var totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)pageSize));
         page = Math.Min(page, totalPages);
+        var isFiltered = adminUserId.HasValue || !string.IsNullOrWhiteSpace(action) || from.HasValue || to.HasValue;
 
         ViewBag.AdminUsers = (await _uow.AdminUsers.GetAllAsync()).OrderBy(u => u.Username).ToList();
         ViewBag.AdminUserId = adminUserId;
@@ -269,10 +276,9 @@ public class AdminUsersController : Controller
         // The unfiltered size too: "0 total entries" next to an active filter reads as "the audit
         // log is empty", which is a different and much more alarming statement than "nothing
         // matched". Showing both makes it impossible to confuse the two.
-        ViewBag.UnfilteredCount = allEntries.Count;
-        ViewBag.IsFiltered = adminUserId.HasValue || !string.IsNullOrWhiteSpace(action)
-                             || from.HasValue || to.HasValue;
+        ViewBag.UnfilteredCount = isFiltered ? await all.CountAsync() : totalCount;
+        ViewBag.IsFiltered = isFiltered;
 
-        return View(ordered.Skip((page - 1) * pageSize).Take(pageSize).ToList());
+        return View(await entries.OrderByDescending(e => e.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync());
     }
 }

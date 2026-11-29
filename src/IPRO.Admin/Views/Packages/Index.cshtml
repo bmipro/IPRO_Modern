@@ -16,12 +16,17 @@
         <tr>
           <td>
             <div class="fw-semibold">@p.PackageName @if (p.IsTrialPackage) { <span class="badge bg-info-subtle text-info">Trial</span> }</div>
+            @* 683 (audit 2026-11-26, A02-05): a changed price whose PayPal plans were not replaced stops new sales. *@
+            @if (p.CheckoutPaused)
+            {
+              <div><a class="badge bg-danger-subtle text-danger text-decoration-none" href="/Packages/Edit/@p.Id"><i class="fas fa-triangle-exclamation me-1" aria-hidden="true"></i>Checkout paused: replace its PayPal plans</a></div>
+            }
             <small class="text-muted">@p.Description</small>
           </td>
           <td class="fw-bold text-primary">$@p.MonthlyPrice.ToString("N2")</td>
           <td>$@p.AnnualPrice.ToString("N2")</td>
           <td>
-            @{ var waived = p.SetupFeeWaived && (p.SetupFeeWaivedUntil == null || p.SetupFeeWaivedUntil > DateTime.UtcNow); }
+            @{ var waived = p.SetupFeeWaivedNow; }
             @if (waived)
             {
               <span class="text-muted text-decoration-line-through">$@p.SetupFee.ToString("N2")</span>

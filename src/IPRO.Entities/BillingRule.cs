@@ -42,8 +42,32 @@ public class BillingRule
     // The ONE definition of whether the setup fee is currently waived. The public pricing page, the
     // registration screen and PayPalBillingService all call this -- deliberately, so the advertised
     // fee and the charged fee cannot drift apart. Never re-implement this test at a call site.
+    //
+    // 683 (audit 2026-11-26, A02-07): the date SuperAdmin picks is stored as the last instant of that day with
+    // no zone of its own, and it was compared with the time in UTC: a waiver "until 30 September" lapsed at
+    // 8 p.m. Eastern on the 30th, hours before the day the page and the pricing table promise had ended, and
+    // someone signing up that evening paid a fee advertised as waived. It is compared with the PLATFORM's
+    // wall clock now (Admin:TimeZone, Eastern when unset; both apps set WaiverZone at start-up), as promotion
+    // and trial codes are since 518. Nothing stored changes, and the dates shown stay the dates picked.
     public bool IsSetupFeeWaivedOn(DateTime utcNow) =>
-        SetupFeeWaived && (SetupFeeWaivedUntil == null || SetupFeeWaivedUntil.Value > utcNow);
+        SetupFeeWaived && (SetupFeeWaivedUntil == null || SetupFeeWaivedUntil.Value > PlatformNow(utcNow));
+
+    public static TimeZoneInfo WaiverZone { get; set; } = EasternOrUtc();
+
+    // The platform's wall clock at `utcNow`.
+    public static DateTime PlatformNow(DateTime utcNow) =>
+        TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc), WaiverZone);
+
+    private static TimeZoneInfo EasternOrUtc()
+    {
+        foreach (var id in new[] { "America/Toronto", "Eastern Standard Time" })
+        {
+            try { return TimeZoneInfo.FindSystemTimeZoneById(id); }
+            catch (TimeZoneNotFoundException) { }
+            catch (InvalidTimeZoneException) { }
+        }
+        return TimeZoneInfo.Utc;
+    }
 
     // What the customer is actually charged up front, once the waiver is applied.
     public decimal EffectiveSetupFee(DateTime utcNow) =>

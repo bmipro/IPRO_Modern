@@ -47,6 +47,8 @@ public class PackagesController : Controller
                 SetupFee = p.SetupFee,
                 SetupFeeWaived = p.SetupFeeWaived,
                 SetupFeeWaivedUntil = p.SetupFeeWaivedUntil,
+                SetupFeeWaivedNow = p.IsSetupFeeWaivedOn(DateTime.UtcNow),   // 683 (A02-07): the one rule, not a second copy in the view
+                CheckoutPaused = p.IsActive && PlanPricesBehind(p).Count > 0,   // 683 (A02-05)
                 ContactsLimit = FormatFeatureLimit(features.FirstOrDefault(f =>
                     f.BillingRuleId == p.Id &&
                     string.Equals(f.FeatureCode, PackageFeatureCodes.Contacts, StringComparison.OrdinalIgnoreCase)), p.MaxClients),
@@ -145,8 +147,32 @@ public class PackagesController : Controller
         await SaveFeatureRowsAsync(rule.Id, model.Features);
         await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "PackageEdit", $"Package '{rule.PackageName}' pricing/features updated (monthly ${rule.MonthlyPrice}, annual ${rule.AnnualPrice}, setup ${rule.SetupFee}{DescribeWaiver(rule)})");
 
+        // 683 (audit 2026-11-26, A02-05): a price that no longer matches its PayPal plan PAUSES checkout on the
+        // package (PayPalBillingService refuses rather than charge one figure and invoice another), and this
+        // action answered "Package updated." and went back to the list. The warning showed only when the Edit
+        // page was opened again, so new sales stopped without a word for as long as the plans were forgotten.
+        var behind = PlanPricesBehind(rule);
+        if (behind.Count > 0)
+        {
+            TempData["Error"] = $"Saved, but CHECKOUT ON {rule.PackageName} IS PAUSED: its {string.Join(" and ", behind)} price no longer " +
+                                "matches its PayPal plan, and nobody can subscribe to it until the plans are replaced. " +
+                                "Press Create / Replace PayPal Plans on this page.";
+            return RedirectToAction(nameof(Edit), new { id = rule.Id });
+        }
+
         TempData["Success"] = "Package updated.";
         return RedirectToAction(nameof(Index));
+    }
+
+    // The periods whose price is no longer the one the package's PayPal plan was made with. Checkout is
+    // refused for such a period (PayPalBillingService.HasDivergentPlanPrice); a plan with no recorded price
+    // is from before prices were recorded, and is not counted.
+    public static List<string> PlanPricesBehind(BillingRule rule)
+    {
+        var behind = new List<string>();
+        if (rule.PayPalMonthlyPlanPrice.HasValue && rule.PayPalMonthlyPlanPrice.Value != rule.MonthlyPrice) behind.Add("monthly");
+        if (rule.AnnualPrice > 0 && rule.PayPalAnnualPlanPrice.HasValue && rule.PayPalAnnualPlanPrice.Value != rule.AnnualPrice) behind.Add("annual");
+        return behind;
     }
 
     [HttpPost, ValidateAntiForgeryToken]

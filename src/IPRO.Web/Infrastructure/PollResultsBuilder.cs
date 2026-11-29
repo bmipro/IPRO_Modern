@@ -19,12 +19,7 @@ public static class PollResultsBuilder
         var questions = await db.PollQuestions.Where(q => q.PollSurveyId == survey.Id).OrderBy(q => q.SortOrder).ToListAsync();
         var questionIds = questions.Select(q => q.Id).ToList();
         var options = await db.PollOptions.Where(o => questionIds.Contains(o.PollQuestionId)).OrderBy(o => o.SortOrder).ToListAsync();
-        var recipientIds = await db.PollRecipients.Where(r => r.PollSurveyId == survey.Id).Select(r => r.Id).ToListAsync();
-        var counts = await db.PollAnswers
-            .Where(a => recipientIds.Contains(a.PollRecipientId))
-            .GroupBy(a => a.PollOptionId)
-            .Select(g => new { OptionId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.OptionId, x => x.Count);
+        var counts = await CountsByOptionAsync(db, survey.Id);
 
         var data = new PollResultsBlockData { Title = survey.Title, TotalResponded = survey.TotalResponded };
         foreach (var question in questions)
@@ -46,6 +41,19 @@ public static class PollResultsBuilder
         }
         return data;
     }
+
+    // 683 (audit 2026-11-26, W03-06 and W12-03): how many answers each option of a poll has, counted by the
+    // database in one grouped query. Both readers (the adviser's Results page and every public page that
+    // shows a poll's results) first loaded the id of EVERY recipient of the poll, then sent the whole list
+    // back as a literal IN (...) to count the answers: one row per emailed client and per anonymous vote
+    // (a poll takes 300 website or share-link votes an hour), on each view of a public page.
+    public static Task<Dictionary<int, int>> CountsByOptionAsync(IPRODbContext db, int surveyId) =>
+        (from answer in db.PollAnswers
+         join recipient in db.PollRecipients on answer.PollRecipientId equals recipient.Id
+         where recipient.PollSurveyId == surveyId
+         group answer by answer.PollOptionId into byOption
+         select new { OptionId = byOption.Key, Count = byOption.Count() })
+        .ToDictionaryAsync(x => x.OptionId, x => x.Count);
 
     public static async Task<Dictionary<int, PollResultsBlockData>> BuildAsync(IPRODbContext db, int agentUserId, WebsitePage? currentPage, bool isOwnerPreview = false)
     {

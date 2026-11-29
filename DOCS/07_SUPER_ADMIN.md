@@ -24,7 +24,7 @@ After 5 wrong passwords in a row an admin name is locked for 15 minutes, even wi
 
 Select **Audit Log** (Super Admin only, under **System**) to see every logged action across the portal, newest first — login success/failure, admin-account changes, and every meaningful change made on Agents, Packages, Promotion Codes, Tax Rates, Company Details, Domains, Newsletter Templates, Website Templates, Starter Content, and Support Tickets. Each entry shows when it happened, which admin did it, a short action code, and a human-readable detail.
 
-Filter by acting admin, search action/detail text, or set a date range. Results are paginated 50 per page.
+Filter by acting admin, search action/detail text, or set a date range. Results are paginated 50 per page. The list is read a page at a time (50 rows), with links to the first and last pages and the pages around the one you are on.
 
 ## Dashboard
 
@@ -143,6 +143,10 @@ Only active packages appear during registration and billing.
 Package feature changes control Agent Portal access and upgrade messages.
 
 ## Create or Replace PayPal Plans
+
+**When a package's price changes, replace its PayPal plans straight away.** A PayPal plan keeps the price it was made with, so a changed monthly or annual price no longer matches it, and checkout on that package is **paused** until the plans are replaced: nobody can subscribe to it (existing subscribers are not affected). Saving such a price keeps you on the Edit page with a red notice that says so, and the **Packages** list shows **Checkout paused: replace its PayPal plans** beside the package until it is done (since 2026-11-28).
+
+**A setup-fee waiver with an end date** runs until that day ends on the platform's clock (the time zone in the SuperAdmin header, Eastern by default), not at 7 or 8 p.m. the evening before (since 2026-11-28).
 
 1. Save the package prices first.
 2. Confirm PayPal settings are configured for the current sandbox/live mode.

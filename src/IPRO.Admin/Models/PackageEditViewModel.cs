@@ -57,6 +57,8 @@ public class PackageListViewModel
     public decimal SetupFee { get; set; }
     public bool SetupFeeWaived { get; set; }
     public DateTime? SetupFeeWaivedUntil { get; set; }
+    public bool SetupFeeWaivedNow { get; set; }
+    public bool CheckoutPaused { get; set; }
     public string ContactsLimit { get; set; } = string.Empty;
     public string DomainsLimit { get; set; } = string.Empty;
     public string DefaultWebsiteTemplateName { get; set; } = string.Empty;

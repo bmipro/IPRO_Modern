@@ -437,12 +437,8 @@ public class PollsController : Controller
         var questions = await _db.PollQuestions.Where(q => q.PollSurveyId == id).OrderBy(q => q.SortOrder).ToListAsync();
         var questionIds = questions.Select(q => q.Id).ToList();
         var options = await _db.PollOptions.Where(o => questionIds.Contains(o.PollQuestionId)).OrderBy(o => o.SortOrder).ToListAsync();
-        var recipientIds = await _db.PollRecipients.Where(r => r.PollSurveyId == id).Select(r => r.Id).ToListAsync();
-        var answerCounts = await _db.PollAnswers
-            .Where(a => recipientIds.Contains(a.PollRecipientId))
-            .GroupBy(a => a.PollOptionId)
-            .Select(g => new { OptionId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.OptionId, x => x.Count);
+        // 683 (audit 2026-11-26, W03-06): counted by the database in one query (PollResultsBuilder).
+        var answerCounts = await PollResultsBuilder.CountsByOptionAsync(_db, id);
 
         ViewBag.Questions = questions;
         ViewBag.OptionsByQuestion = options.GroupBy(o => o.PollQuestionId).ToDictionary(g => g.Key, g => g.ToList());
