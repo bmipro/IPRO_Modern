@@ -243,6 +243,116 @@ public class EmailActivityList565Tests
         Assert.Equal("Card 30", second.Rows[^1].Subject);
     }
 
+    // 683 (W06-08): the detail page now asks for the one send by kind and id. The recipients it then lists are
+    // read by the send's id alone (for a newsletter, a card, a letter and a poll there is no adviser in that
+    // query), so this lookup is the whole of "is it yours": for every kind, the adviser's own opens and another
+    // adviser's answers Not Found.
+    [Fact]
+    public async Task The_detail_page_opens_the_advisers_own_send_of_every_kind_and_nobody_elses()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var agentId = await SeedAgentAsync(db);
+        var otherId = await SeedAgentAsync(db);
+        var sentAt = DateTime.UtcNow.AddDays(-100);   // older than the list's period: the page finds a send whatever its age
+        var mine = await SeedOneOfEveryKindAsync(db, agentId, sentAt);
+        var theirs = await SeedOneOfEveryKindAsync(db, otherId, sentAt);
+        db.ChangeTracker.Clear();
+        Assert.Equal(new[] { "didyouknow", "drip", "ecard", "eletter", "invoice", "newsletter", "poll" }, mine.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
+
+        foreach (var (type, id) in mine)
+        {
+            var controller = NewController(db, agentId);
+            var result = await controller.Details(type, id);
+            Assert.True(result is ViewResult, $"the adviser's own {type} {id} did not open");
+            var send = Assert.IsType<EmailActivityRow>((object)controller.ViewBag.Send);
+            Assert.Equal((type, id), (send.TypeKey, send.Id));
+            var recipients = Assert.IsAssignableFrom<IEnumerable<EmailRecipientRow>>(((ViewResult)result).Model).ToList();
+            Assert.True(recipients.Count == 1, $"{type}: {recipients.Count} recipients listed");
+            // However the kind is written in the address.
+            Assert.True(await NewController(db, agentId).Details(" " + type.ToUpperInvariant() + " ", id) is ViewResult, $"{type} in capitals did not open");
+        }
+
+        foreach (var (type, id) in theirs)
+        {
+            Assert.True(await NewController(db, agentId).Details(type, id) is NotFoundResult, $"another adviser's {type} {id} opened");
+            Assert.True(await NewController(db, otherId).Details(type, id) is ViewResult, $"{type} {id} did not open for its own adviser");
+        }
+
+        // A kind there is no such thing as, with an id that exists in every table.
+        Assert.IsType<NotFoundResult>(await NewController(db, agentId).Details("bogus", mine["ecard"]));
+        Assert.IsType<NotFoundResult>(await NewController(db, agentId).Details(string.Empty, mine["ecard"]));
+
+        // The list still shows one row of each kind (the list reads every kind; only the detail page narrows).
+        var (rows, _) = await IndexAsync(db, agentId, period: "all");
+        Assert.Equal(mine.OrderBy(m => m.Key, StringComparer.Ordinal).Select(m => (m.Key, m.Value)).ToArray(),
+            rows.Select(r => (r.TypeKey, r.Id)).OrderBy(r => r.TypeKey, StringComparer.Ordinal).ToArray());
+    }
+
+    // 683 (W06-08): Did You Know has no send row, one queue item per article per client. They are grouped by the
+    // database now, one row per article, and the period is applied to the article's latest send: the numbers shown
+    // stay each article's own all-time totals, as they were when every item was read into memory.
+    [Fact]
+    public async Task A_Did_You_Know_article_is_listed_by_its_latest_send_with_its_all_time_totals()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var agentId = await SeedAgentAsync(db);
+        var otherId = await SeedAgentAsync(db);
+        var now = DateTime.UtcNow;
+        var readers = Enumerable.Range(0, 3).Select(i => new Client { AgentUserId = agentId, FirstName = "Reader", LastName = $"No{i}", Email = $"{Guid.NewGuid():N}@example.test" }).ToList();
+        var theirReader = new Client { AgentUserId = otherId, FirstName = "Their", LastName = "Reader", Email = $"{Guid.NewGuid():N}@example.test" };
+        var stillGoing = new Article { AgentUserId = agentId, Title = "Still going", Content = "<p>x</p>" };
+        var longAgo = new Article { AgentUserId = agentId, Title = "Long ago", Content = "<p>x</p>" };
+        var notYet = new Article { AgentUserId = agentId, Title = "Not sent yet", Content = "<p>x</p>" };
+        var notMine = new Article { AgentUserId = otherId, Title = "Not mine", Content = "<p>x</p>" };
+        db.Clients.AddRange(readers);
+        db.AddRange(theirReader, stillGoing, longAgo, notYet, notMine);
+        await db.SaveChangesAsync();
+
+        DidYouKnowEmailQueueItem Item(Article article, Client reader, DateTime? sent, string status, bool arrived = false) => new()
+        {
+            ArticleId = article.Id, ClientId = reader.Id, ScheduledForUtc = sent ?? now.AddDays(1), SentAtUtc = sent, Status = status,
+            DeliveredAt = arrived ? sent : null, OpenedAt = arrived ? sent : null
+        };
+        var yesterday = now.AddDays(-1);
+        db.AddRange(
+            Item(stillGoing, readers[0], now.AddDays(-100), DidYouKnowQueueStatuses.Sent, arrived: true),
+            Item(stillGoing, readers[1], yesterday, DidYouKnowQueueStatuses.Sent),
+            Item(stillGoing, readers[2], now.AddDays(-50), DidYouKnowQueueStatuses.Failed),
+            Item(longAgo, readers[0], now.AddDays(-100), DidYouKnowQueueStatuses.Sent),
+            Item(longAgo, readers[1], now.AddDays(-95), DidYouKnowQueueStatuses.Sent),
+            Item(notYet, readers[0], null, DidYouKnowQueueStatuses.Queued),
+            Item(notMine, theirReader, now.AddDays(-2), DidYouKnowQueueStatuses.Sent));
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        // The last 30 days: the article sent to somebody yesterday, with everyone it ever went to; the one not sent
+        // yet (no date is not old); not the one last sent three months ago, and never another adviser's.
+        var recent = (await IndexAsync(db, agentId)).Rows.Where(r => r.TypeKey == "didyouknow").ToList();
+        Assert.Equal(new[] { stillGoing.Id, notYet.Id }, recent.Select(r => r.Id).ToArray());
+        var going = recent[0];
+        Assert.Equal(("Still going", "Sent", 3, 2, 1, 1, 1), (going.Subject, going.Status, going.Recipients, going.Sent, going.Delivered, going.Opened, going.Failed));
+        Assert.NotNull(going.When);
+        Assert.True(Math.Abs((going.When!.Value - yesterday).TotalSeconds) < 2, $"listed at {going.When:o}, last sent {yesterday:o}");
+        var waiting = recent[1];
+        Assert.Equal(("Not sent yet", "Sending", 1, 0), (waiting.Subject, waiting.Status, waiting.Recipients, waiting.Sent));
+        Assert.Null(waiting.When);
+
+        // Everything: the old one is back, with its own two.
+        var all = (await IndexAsync(db, agentId, period: "all")).Rows.Where(r => r.TypeKey == "didyouknow").ToList();
+        Assert.Equal(new[] { stillGoing.Id, longAgo.Id, notYet.Id }, all.Select(r => r.Id).ToArray());
+        Assert.Equal(("Long ago", 2, 2), (all[1].Subject, all[1].Recipients, all[1].Sent));
+
+        // The other adviser sees their own article and none of these.
+        var others = (await IndexAsync(db, otherId)).Rows.Where(r => r.TypeKey == "didyouknow").ToList();
+        Assert.Equal(new[] { notMine.Id }, others.Select(r => r.Id).ToArray());
+
+        // The detail page of the old article opens from any period, with its two readers.
+        var detail = Assert.IsType<ViewResult>(await NewController(db, agentId).Details("didyouknow", longAgo.Id));
+        Assert.Equal(2, Assert.IsAssignableFrom<IEnumerable<EmailRecipientRow>>(detail.Model).Count());
+    }
+
     // ---- what the screen says ------------------------------------------------------------------------
 
     [Fact]
@@ -260,8 +370,10 @@ public class EmailActivityList565Tests
 
         var controller = Read(@"src\IPRO.Web\Controllers\EmailActivityController.cs");
         Assert.Contains("public async Task<IActionResult> Index(string type = \"all\", string period = EmailActivityListing.DefaultPeriod, string? q = null, int page = 1)", controller);
-        // The detail page looks a send up whatever its age: no period there.
-        Assert.Contains("var send = (await LoadSendsAsync()).FirstOrDefault(r => r.TypeKey == normalizedType && r.Id == id);", controller);
+        // The detail page looks a send up whatever its age: no period there. 683 (W06-08): and it asks for that one
+        // send, where it used to load the adviser's whole history of every kind to pick one row out of it.
+        Assert.Contains("var send = (await LoadSendsAsync(only: (normalizedType, id))).FirstOrDefault(r => r.TypeKey == normalizedType && r.Id == id);", controller);
+        Assert.DoesNotContain("(await LoadSendsAsync()).FirstOrDefault(", controller);
 
         Assert.Contains("<a href=\"@(ViewBag.BackAddress as string ?? \"/portal/EmailActivity\")\"", Read(@"src\IPRO.Web\Views\EmailActivity\Details.cshtml"));
         Assert.Contains("## Finding an Email", Read(@"DOCS\23_EMAIL_ACTIVITY.md"));
@@ -328,6 +440,78 @@ public class EmailActivityList565Tests
         });
         await db.SaveChangesAsync();
         return card.Id;
+    }
+
+    // 683 (W06-08): one send of every kind for an adviser, each to one person, under the id Email Activity knows
+    // it by: the newsletter send's, the card's, the letter's, the poll send's, the campaign STEP's, the invoice
+    // email's and, for Did You Know, the article's.
+    private static async Task<Dictionary<string, int>> SeedOneOfEveryKindAsync(IPRODbContext db, int agentId, DateTime sentAt)
+    {
+        var client = new Client { AgentUserId = agentId, FirstName = "Every", LastName = "Kind", Email = $"{Guid.NewGuid():N}@example.test" };
+        var newsletter = new NewsLetter { AgentUserId = agentId, Subject = "A newsletter", HtmlBody = "<p>x</p>" };
+        var letter = new ELetter
+        {
+            AgentUserId = agentId, TemplateKey = "welcome", Subject = "A letter", Status = ELetterStatuses.Sent,
+            ScheduledAt = sentAt, SentAt = sentAt, TotalRecipients = 1, TotalSent = 1
+        };
+        var survey = new PollSurvey { AgentUserId = agentId, Title = "A poll", Subject = "A poll" };
+        var article = new Article { AgentUserId = agentId, Title = "An article", Content = "<p>x</p>" };
+        var campaign = new DripCampaign { AgentUserId = agentId, Name = "A campaign" };
+        db.AddRange(client, newsletter, letter, survey, article, campaign);
+        await db.SaveChangesAsync();
+
+        var send = new NewsLetterSend
+        {
+            NewsLetterId = newsletter.Id, AgentUserId = agentId, Status = NewsLetterSendStatus.Sent,
+            ScheduledAt = sentAt, SentAt = sentAt, TotalRecipients = 1, TotalSent = 1
+        };
+        var pollSend = new PollSend
+        {
+            PollSurveyId = survey.Id, AgentUserId = agentId, Status = PollSendStatus.Sent,
+            ScheduledAt = sentAt, SentAt = sentAt, TotalRecipients = 1, TotalSent = 1
+        };
+        var step = new DripCampaignStep { DripCampaignId = campaign.Id, Subject = "Step 1", HtmlBody = "<p>x</p>" };
+        var enrollment = new DripCampaignEnrollment
+        {
+            AgentUserId = agentId, DripCampaignId = campaign.Id, ClientId = client.Id, UnsubscribeToken = Guid.NewGuid().ToString("N")
+        };
+        db.AddRange(send, pollSend, step, enrollment);
+        await db.SaveChangesAsync();
+
+        db.AddRange(
+            new NewsLetterRecipient
+            {
+                NewsLetterId = newsletter.Id, NewsLetterSendId = send.Id, ClientId = client.Id, Email = client.Email, RecipientName = "Every Kind",
+                Status = NewsLetterRecipientStatus.Sent, SentAt = sentAt, UnsubscribeToken = Guid.NewGuid().ToString("N")
+            },
+            new ELetterRecipient
+            {
+                ELetterId = letter.Id, ClientId = client.Id, Email = client.Email, RecipientName = "Every Kind",
+                Status = ELetterRecipientStatuses.Sent, SentAt = sentAt
+            },
+            new PollRecipient
+            {
+                PollSurveyId = survey.Id, PollSendId = pollSend.Id, ClientId = client.Id, Email = client.Email, RecipientName = "Every Kind",
+                Status = PollRecipientStatus.Sent, SentAt = sentAt, VoteToken = Guid.NewGuid().ToString("N")
+            },
+            new DripCampaignStepSend
+            {
+                DripCampaignEnrollmentId = enrollment.Id, DripCampaignStepId = step.Id, Email = client.Email, RecipientName = "Every Kind",
+                Status = NewsLetterRecipientStatus.Sent, SentAt = sentAt
+            },
+            new DidYouKnowEmailQueueItem
+            {
+                ArticleId = article.Id, ClientId = client.Id, ScheduledForUtc = sentAt, SentAtUtc = sentAt, Status = DidYouKnowQueueStatuses.Sent
+            });
+        await db.SaveChangesAsync();
+
+        var card = await SeedCardAsync(db, agentId, "A card", sentAt, "Every Kind", client.Email);
+        var invoiceEmail = await SeedInvoiceEmailAsync(db, agentId, "Every", "Invoice", sentAt);
+        return new Dictionary<string, int>
+        {
+            ["newsletter"] = send.Id, ["ecard"] = card, ["eletter"] = letter.Id, ["poll"] = pollSend.Id,
+            ["drip"] = step.Id, ["invoice"] = invoiceEmail, ["didyouknow"] = article.Id
+        };
     }
 
     private static async Task<int> SeedInvoiceEmailAsync(IPRODbContext db, int agentId, string first, string last, DateTime sentAt)

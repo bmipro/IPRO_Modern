@@ -284,6 +284,114 @@ public class EmailConsentWriteTests
         Assert.Equal(optOutAfterFirst, client.EmailOptOutAt);
     }
 
+    // 683 (W06-02): "keep my greetings" is an exception for someone who is already opted out, and the branch for
+    // someone already opted out returned without looking at it. The mail app's own Unsubscribe button on a
+    // birthday card, a spam report on one, a hard bounce: the cards went on every year. Each of those ends it now.
+    // A footer link does not: it opens the preferences page, where the greetings box is the person's own choice.
+    [Theory]
+    [InlineData("one-click", true)]
+    [InlineData(" one-click ", true)]
+    [InlineData("ses:bounced:untracked", true)]
+    [InlineData("acs:bounced:ecard", true)]
+    [InlineData("ses:spamreport:ecard", true)]
+    [InlineData("sendgrid:spamreport:newsletter", true)]
+    [InlineData("newsletter-footer-link", false)]
+    [InlineData("drip-footer-link", false)]
+    [InlineData("link", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void Only_a_one_click_a_complaint_or_a_bounce_ends_kept_greetings(string? source, bool ends)
+    {
+        Assert.Equal(ends, EmailConsentService.EndsGreetings(source));
+    }
+
+    // 683 (W06-02), each road against the database.
+    [Fact]
+    public async Task Kept_greetings_end_with_a_one_click_a_complaint_or_a_hard_bounce_and_not_with_a_footer_link()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+
+        var seed = await SeedAsync(db);
+        var consent = NewConsent(db);
+        var token = "pref-" + Guid.NewGuid().ToString("N");
+        var agentId = await db.Clients.AsNoTracking().Where(c => c.Id == seed.ClientId).Select(c => c.AgentUserId).SingleAsync();
+
+        // Unsubscribed last week and kept the greetings the day after: the row as the preferences page leaves it.
+        async Task KeepGreetingsAsync()
+        {
+            await db.Clients.Where(c => c.Id == seed.ClientId).ExecuteUpdateAsync(u => u
+                .SetProperty(c => c.EmailOptOutAt, (DateTime?)DateTime.UtcNow.AddDays(-7))
+                .SetProperty(c => c.EmailOptOutSource, "link")
+                .SetProperty(c => c.IsNewsletterSubscribed, false)
+                .SetProperty(c => c.GreetingsOptInAt, (DateTime?)DateTime.UtcNow.AddDays(-6))
+                .SetProperty(c => c.EmailPreferencesToken, token));
+            db.ChangeTracker.Clear();
+        }
+        async Task<Client> RowAsync()
+        {
+            db.ChangeTracker.Clear();
+            return await db.Clients.AsNoTracking().SingleAsync(c => c.Id == seed.ClientId);
+        }
+        async Task EndedAsync(string by)
+        {
+            var row = await RowAsync();
+            Assert.True(row.GreetingsOptInAt == null, $"{by} left the greetings on");
+            Assert.NotNull(row.EmailOptOutAt);
+            Assert.True(consent.IsSuppressed(row, EmailChannel.ECard, designSurvivesOptOut: true), $"{by}: the next greeting card would still go");
+        }
+
+        // A footer link pressed again in an old email: nothing moves, the greetings are still wanted.
+        foreach (var footer in new[] { "newsletter-footer-link", "drip-footer-link", "link" })
+        {
+            await KeepGreetingsAsync();
+            var again = await consent.SuppressAllAsync(await db.Clients.SingleAsync(c => c.Id == seed.ClientId), footer);
+            Assert.True(again.WasAlreadySuppressed);
+            var kept = await RowAsync();
+            Assert.True(kept.GreetingsOptInAt != null, $"{footer} ended the greetings");
+            Assert.False(consent.IsSuppressed(kept, EmailChannel.ECard, designSurvivesOptOut: true));
+        }
+
+        // The mail app's own Unsubscribe button on a greeting card (the one-click request the card carries).
+        await KeepGreetingsAsync();
+        var preferences = new IPRO.Web.Controllers.EmailPreferencesController(db, new TestEmailRecorder(),
+            new ConfigurationBuilder().AddInMemoryCollection().Build(), NullLogger<IPRO.Web.Controllers.EmailPreferencesController>.Instance, consent)
+        {
+            ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext() }
+        };
+        Assert.IsType<Microsoft.AspNetCore.Mvc.OkResult>(await preferences.OneClick(token));
+        await EndedAsync("the mail app's Unsubscribe button");
+
+        // A card reported as spam.
+        await KeepGreetingsAsync();
+        await NewTracker(db).RecordAsync("ecard", seed.ECardRecipientId, "spamreport", "msg-1", null, DateTime.UtcNow, "ses");
+        await EndedAsync("a spam report on a card");
+
+        // A card that bounced: the address does not exist.
+        var correlation = new IPRO.Web.Infrastructure.EmailEventCorrelation(db, NewNewsletterService(db), NewTracker(db), consent, NullLogger.Instance);
+        await KeepGreetingsAsync();
+        var address = (await RowAsync()).Email;
+        await correlation.SuppressForHardBounceAsync(
+            new IPRO.Web.Infrastructure.EmailEventCorrelation.TrackedMatch(IPRO.Web.Infrastructure.EmailEventCorrelation.TrackedKind.ECard, seed.ECardRecipientId, seed.ClientId, address),
+            "msg-2", "ses");
+        await EndedAsync("a hard bounce on a card");
+
+        // The same two reports on a message iPro keeps no row of (a portal invitation, a review request). These used
+        // to stop at "already opted out" before the consent service was asked at all. Nobody is told a second time.
+        await KeepGreetingsAsync();
+        Assert.False(await correlation.SuppressUntrackedAsync(seed.ClientId, agentId, hardBounce: true, "ses"));
+        await EndedAsync("a hard bounce on a message with no row");
+
+        await KeepGreetingsAsync();
+        Assert.False(await correlation.SuppressUntrackedAsync(seed.ClientId, agentId, hardBounce: false, "ses"));
+        await EndedAsync("a spam report on a message with no row");
+
+        // Another adviser's id beside the client's: not their client, nothing happens.
+        await KeepGreetingsAsync();
+        Assert.False(await correlation.SuppressUntrackedAsync(seed.ClientId, agentId + 1000, hardBounce: true, "ses"));
+        Assert.NotNull((await RowAsync()).GreetingsOptInAt);
+    }
+
     [Fact]
     public async Task Suppression_retires_queued_mail_and_cancels_enrollments()
     {

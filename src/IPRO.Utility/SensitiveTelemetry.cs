@@ -28,7 +28,9 @@ public static class SensitiveTelemetry
 {
     // 678 (audit 2026-11-24 F-8): also the OAuth callbacks' code and state (Google Calendar, Stripe), a free-trial
     // invite's trialCode, the names typed into a search, and t, the website sign-up confirmation's token.
-    public static readonly string[] SensitiveQueryParams = { "token", "subscription_id", "secret", "s", "firstName", "lastName", "companyName", "key", "code", "state", "trialCode", "search", "t" };
+    // 683 (DAT-3): and q, the other name a search box posts under (the client picker, Email Activity, SuperAdmin's
+    // Referrals and Revenue): a typed client name or email went to the monitoring logs as part of the address.
+    public static readonly string[] SensitiveQueryParams = { "token", "subscription_id", "secret", "s", "firstName", "lastName", "companyName", "key", "code", "state", "trialCode", "search", "t", "q" };
 
     private static readonly Regex TokenPathSegment = new(
         @"(?i)(/(?:invoice|testimonial)/|/t/[oc]/[^/?#\s]+/)([^/?#\s""']+)",

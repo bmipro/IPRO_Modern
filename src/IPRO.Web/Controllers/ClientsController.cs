@@ -739,7 +739,14 @@ public class ClientsController : Controller
             return RedirectToAction(nameof(RecycleBin));
         }
         if (restoredId == null) return NotFound();
-        TempData["Success"] = "Client restored, with their notes, follow-ups, documents and invoices.";
+        // 683 (W05-05): someone who pressed Unsubscribe while they were in Recently Deleted comes back unsubscribed.
+        var restoredClientId = restoredId.Value;
+        var restored = await _db.Clients.FirstOrDefaultAsync(c => c.Id == restoredClientId && c.AgentUserId == AgentId);
+        var cameBackOptedOut = restored != null && restored.EmailOptOutAt == null
+            && IPRO.Business.Services.ContactOptOuts.Apply(restored, await IPRO.Business.Services.ContactOptOuts.ForAgentAsync(_db, AgentId));
+        if (cameBackOptedOut) await _db.SaveChangesAsync();
+        TempData["Success"] = "Client restored, with their notes, follow-ups, documents and invoices."
+            + (cameBackOptedOut ? " They unsubscribed from your email while they were deleted, so they are restored as unsubscribed." : string.Empty);
         return RedirectToAction(nameof(Details), new { id = restoredId.Value });
     }
 

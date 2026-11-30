@@ -80,16 +80,20 @@ public class ECardsController : Controller
         {
             TempData["Error"] = "Enter a subject and select at least one client.";
             await LoadCreateContextAsync();
+            ViewBag.Posted = PostedSend.Of(occasion, subject, message, selectedIds, sendNow, scheduledAt);   // 694
             return View();
         }
 
-        var clients = await _db.Clients
+        var clients = (await _db.Clients
             .Where(c => c.AgentUserId == AgentId && selectedIds.Contains(c.Id) && !string.IsNullOrWhiteSpace(c.Email))
-            .ToListAsync();
+            .ToListAsync())
+            .Where(c => ClientFieldLimits.FitsRecipientRow(c.Email))   // 683 (D03-01): an address too long for a recipient row
+            .ToList();
         if (clients.Count == 0)
         {
             TempData["Error"] = "None of the selected clients have an email address on file.";
             await LoadCreateContextAsync();
+            ViewBag.Posted = PostedSend.Of(occasion, subject, message, selectedIds, sendNow, scheduledAt);   // 694
             return View();
         }
 
@@ -116,7 +120,7 @@ public class ECardsController : Controller
                 ECardId = card.Id,
                 ClientId = c.Id,
                 Email = c.Email.Trim().ToLowerInvariant(),
-                RecipientName = $"{c.FirstName} {c.LastName}".Trim()
+                RecipientName = ClientFieldLimits.RecipientName(c.FirstName, c.LastName)
             }).ToList();
             card.TotalRecipients = recipients.Count;
             _db.ECardRecipients.AddRange(recipients);

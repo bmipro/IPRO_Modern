@@ -570,6 +570,53 @@ public class ShortAddress553Tests : IDisposable
         Assert.Equal((true, (string?)"www.www553.example.test"), DomainAutomationJob.CertificateWait(www, now));
     }
 
+    // ------------------------------------------------- a connected www name and a look that fails --
+
+    // 683 (U01-01): one failed look at a fully connected name (a time-out, the app's own restart) wrote "binding
+    // pending" over it: for five minutes its mail, client sign-in and poll links took it for not connected, and
+    // the next run asked Azure to bind it again, starting with a request that names no certificate. The short
+    // address has had "a bound name stays bound" since 553; the www name has it now.
+    [Fact]
+    public async Task A_connected_name_that_does_not_answer_a_look_stays_connected_and_is_not_bound_again()
+    {
+        var azure = new ScriptedAzure();
+        // The www name resolves here, and the look at it then fails: nothing answers at a .test name.
+        Dns553(("www.flap683.example.test", Platform));
+        var service = new DomainCheckService(new NoHttp(), azure, NullLogger<DomainCheckService>.Instance);
+        var domain = NewDomain("flap683.example.test");
+        domain.DnsStatus = domain.AzureBindingStatus = domain.SslStatus = AgentDomainStatus.Bound;
+
+        // Two runs of the job: before, the first left "binding pending" and the second called Azure.
+        for (var run = 1; run <= 2; run++)
+        {
+            Assert.True(await service.CheckAsync(domain), $"run {run}");
+            Assert.Equal((AgentDomainStatus.Bound, AgentDomainStatus.Bound, AgentDomainStatus.Bound), (domain.DnsStatus, domain.AzureBindingStatus, domain.SslStatus));
+            Assert.Equal(string.Empty, domain.LastError);
+            Assert.Equal(0, domain.RetryCount);   // still on the half-hourly look, never "retries used up"
+            Assert.Null(domain.LastFailedAt);
+            Assert.Empty(azure.DomainCalls);
+        }
+    }
+
+    // 683 (U01-01): only a FULLY connected name is spared. One whose certificate is still on its way is marked
+    // as waiting when the look fails, as it always was.
+    [Fact]
+    public async Task A_name_not_yet_fully_connected_is_still_marked_as_waiting_when_the_look_fails()
+    {
+        var azure = new ScriptedAzure { Configured = false };   // no automation: the look is all there is
+        Dns553(("www.half683.example.test", Platform));
+        var service = new DomainCheckService(new NoHttp(), azure, NullLogger<DomainCheckService>.Instance);
+        var domain = NewDomain("half683.example.test");
+        domain.DnsStatus = domain.AzureBindingStatus = AgentDomainStatus.Bound;
+        domain.SslStatus = AgentDomainStatus.BindingPending;
+
+        Assert.False(await service.CheckAsync(domain));
+        Assert.Equal(AgentDomainStatus.BindingPending, domain.AzureBindingStatus);
+        Assert.Equal("DNS is ready, but the site could not be checked yet.", domain.LastError);
+        Assert.Equal(1, domain.RetryCount);
+        Assert.Empty(azure.DomainCalls);
+    }
+
     // ------------------------------------------------------------------ taking it away --
 
     [Fact]
@@ -800,14 +847,21 @@ public class ShortAddress553Tests : IDisposable
 
     private sealed class ScriptedAzure : IAzureDomainAutomationService
     {
-        public bool IsConfigured => true;
+        public bool Configured { get; init; } = true;   // 683 (U01-01): false = no automation, the HTTP probe decides
+        public bool IsConfigured => Configured;
+        public List<string> DomainCalls { get; } = new();   // 683 (U01-01): every time the www name is sent to Azure
         public List<string> RootCalls { get; } = new();
         public List<string> Removed { get; } = new();
         public Queue<AzureDomainAutomationResult> RootAnswers { get; } = new();
 
         // The www name stays "bound, certificate on its way": the check then never needs its HTTP probe.
-        public Task<AzureDomainAutomationResult> EnsureDomainAsync(string hostName, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new AzureDomainAutomationResult { Success = true, BindingCreated = true, Message = "issuing" });
+        public Task<AzureDomainAutomationResult> EnsureDomainAsync(string hostName, CancellationToken cancellationToken = default)
+        {
+            DomainCalls.Add(hostName);
+            return Task.FromResult(Configured
+                ? new AzureDomainAutomationResult { Success = true, BindingCreated = true, Message = "issuing" }
+                : AzureDomainAutomationResult.Skipped("Azure automation is not configured."));
+        }
 
         public Task<AzureDomainAutomationResult> EnsureRootDomainAsync(string hostName, CancellationToken cancellationToken = default)
         {

@@ -72,10 +72,13 @@ public class EmailActivityController : Controller
     {
         var normalizedType = (type ?? string.Empty).Trim().ToLowerInvariant();
 
-        var send = (await LoadSendsAsync()).FirstOrDefault(r => r.TypeKey == normalizedType && r.Id == id);
+        // 683 (W06-08): the ONE send is asked for. This line used to load the adviser's whole history of all seven
+        // kinds, with two or three counts per row, to pick one row out of it.
+        var send = (await LoadSendsAsync(only: (normalizedType, id))).FirstOrDefault(r => r.TypeKey == normalizedType && r.Id == id);
         // Not found OR not this agent's -- LoadSendsAsync is already scoped to AgentId, so a send
         // belonging to someone else simply is not in the list. No separate ownership check needed,
-        // and no way to probe another agent's ids.
+        // and no way to probe another agent's ids. (The recipients queries below carry no adviser of their own:
+        // this lookup is what makes the page safe, and every query inside LoadSendsAsync keeps its AgentId.)
         if (send == null) return NotFound();
 
         ViewBag.Send = send;
@@ -97,15 +100,22 @@ public class EmailActivityController : Controller
     // page looks a send up whatever its age). The senders with one row per send are cut down in the
     // database; campaign steps and Did You Know are grouped from their recipients, so they arrive
     // whole and EmailActivityListing.InPeriod applies the same rule to every row afterwards.
-    private async Task<List<EmailActivityRow>> LoadSendsAsync(DateTime? since = null)
+    //
+    // only (683, W06-08): the detail page's one send, by kind and id. Each kind is read only when it is the kind
+    // asked for, and only that row of it; null reads every kind, as the list does.
+    private async Task<List<EmailActivityRow>> LoadSendsAsync(DateTime? since = null, (string Type, int Id)? only = null)
     {
         var rows = new List<EmailActivityRow>();
+        int? onlyId = only?.Id;
+        string? onlyType = only?.Type;
+        bool Wanted(string typeKey) => only == null || only.Value.Type == typeKey;
 
         // Newsletters. Counts come off NewsLetterSend, which the dispatcher maintains, but
         // Delivered is derived from the recipient rows because there is no TotalDelivered column.
         var newsletterSends = await _db.NewsLetterSends
             .AsNoTracking()
             .Where(s => s.AgentUserId == AgentId)
+            .Where(s => (onlyType == null || onlyType == "newsletter") && (onlyId == null || s.Id == onlyId))
             .Where(s => since == null || (s.SentAt ?? s.ScheduledAt) >= since)
             .Select(s => new
             {
@@ -136,6 +146,7 @@ public class EmailActivityController : Controller
         var cards = await _db.ECards
             .AsNoTracking()
             .Where(c => c.AgentUserId == AgentId)
+            .Where(c => (onlyType == null || onlyType == "ecard") && (onlyId == null || c.Id == onlyId))
             .Where(c => since == null || (c.SentAt ?? c.ScheduledAt) >= since)
             .Select(c => new
             {
@@ -161,6 +172,7 @@ public class EmailActivityController : Controller
         var letters = await _db.ELetters
             .AsNoTracking()
             .Where(l => l.AgentUserId == AgentId)
+            .Where(l => (onlyType == null || onlyType == "eletter") && (onlyId == null || l.Id == onlyId))
             .Where(l => since == null || (l.SentAt ?? l.ScheduledAt) >= since)
             .Select(l => new
             {
@@ -186,6 +198,7 @@ public class EmailActivityController : Controller
         var pollSends = await _db.PollSends
             .AsNoTracking()
             .Where(s => s.AgentUserId == AgentId)
+            .Where(s => (onlyType == null || onlyType == "poll") && (onlyId == null || s.Id == onlyId))
             .Where(s => since == null || (s.SentAt ?? s.ScheduledAt) >= since)
             .Select(s => new
             {
@@ -210,40 +223,60 @@ public class EmailActivityController : Controller
         // Did You Know. Unlike the others there is no parent "send" row -- the queue holds one item
         // per article per client, staggered over time. Group by article so the agent sees one line
         // per article rather than a hundred, which matches how the other senders read.
-        var dykItems = await _db.DidYouKnowEmailQueueItems
-            .AsNoTracking()
-            .Where(q => _db.Clients.Any(c => c.Id == q.ClientId && c.AgentUserId == AgentId))
-            .Select(q => new
-            {
-                q.ArticleId,
-                q.Status,
-                q.SentAtUtc,
-                q.DeliveredAt,
-                q.OpenedAt
-            })
-            .ToListAsync();
+        //
+        // 683 (W06-08): grouped BY THE DATABASE, one row per article. Every queue item of the adviser (all time)
+        // used to be read into memory on each view and grouped here. The period is applied to the article's latest
+        // send, the rule EmailActivityListing.InPeriod applies afterwards, so the totals shown stay each article's
+        // own all-time numbers. The titles are read as titles: the dictionary used to bring every article's whole
+        // text with it.
+        if (Wanted("didyouknow"))
+        {
+            var dykGroups = await _db.DidYouKnowEmailQueueItems
+                .AsNoTracking()
+                .Where(q => _db.Clients.Any(c => c.Id == q.ClientId && c.AgentUserId == AgentId))
+                .Where(q => onlyId == null || q.ArticleId == onlyId)
+                .GroupBy(q => q.ArticleId)
+                .Select(g => new
+                {
+                    ArticleId = g.Key,
+                    Total = g.Count(),
+                    Unsent = g.Count(q => q.SentAtUtc == null),
+                    Last = g.Max(q => q.SentAtUtc),
+                    Sent = g.Count(q => q.Status == DidYouKnowQueueStatuses.Sent),
+                    Delivered = g.Count(q => q.DeliveredAt != null),
+                    Opened = g.Count(q => q.OpenedAt != null),
+                    Failed = g.Count(q => q.Status == DidYouKnowQueueStatuses.Failed)
+                })
+                .Where(x => since == null || x.Last == null || x.Last >= since)
+                .ToListAsync();
 
-        var articleTitles = await _db.Articles
-            .AsNoTracking()
-            .Where(a => a.AgentUserId == AgentId)
-            .ToDictionaryAsync(a => a.Id, a => a.Title);
+            var shownArticles = dykGroups.Select(g => g.ArticleId).ToList();
+            var articleTitles = shownArticles.Count == 0
+                ? new Dictionary<int, string>()
+                : await _db.Articles
+                    .AsNoTracking()
+                    .Where(a => a.AgentUserId == AgentId && shownArticles.Contains(a.Id))
+                    .Select(a => new { a.Id, a.Title })
+                    .ToDictionaryAsync(a => a.Id, a => a.Title);
 
-        rows.AddRange(dykItems
-            .GroupBy(q => q.ArticleId)
-            .Select(g => new EmailActivityRow(
-                "Did You Know", "didyouknow", g.Key,
-                articleTitles.TryGetValue(g.Key, out var title) ? title : $"Article #{g.Key}",
+            rows.AddRange(dykGroups.Select(g => new EmailActivityRow(
+                "Did You Know", "didyouknow", g.ArticleId,
+                articleTitles.TryGetValue(g.ArticleId, out var title) ? title : $"Article #{g.ArticleId}",
                 "Website follow-up",
-                g.All(q => q.SentAtUtc != null) ? "Sent" : "Sending",
-                g.Max(q => q.SentAtUtc),
-                g.Count(),
-                g.Count(q => q.Status == DidYouKnowQueueStatuses.Sent),
-                g.Count(q => q.DeliveredAt != null),
-                g.Count(q => q.OpenedAt != null),
-                g.Count(q => q.Status == DidYouKnowQueueStatuses.Failed))));
+                g.Unsent == 0 ? "Sent" : "Sending",
+                g.Last,
+                g.Total,
+                g.Sent,
+                g.Delivered,
+                g.Opened,
+                g.Failed)));
+        }
 
-        rows.AddRange(await EmailActivityQueries.DripStepRowsAsync(_db, AgentId, since)); // 652: the period too
-        rows.AddRange(await EmailActivityQueries.InvoiceRowsAsync(_db, AgentId, since)); // 452
+        // One small row per step or per invoice email: read as before, and only for the kind asked for.
+        if (Wanted("drip"))
+            rows.AddRange(await EmailActivityQueries.DripStepRowsAsync(_db, AgentId, since)); // 652: the period too
+        if (Wanted("invoice"))
+            rows.AddRange(await EmailActivityQueries.InvoiceRowsAsync(_db, AgentId, since)); // 452
 
         return rows.OrderByDescending(r => r.When ?? DateTime.MinValue).ToList();
     }

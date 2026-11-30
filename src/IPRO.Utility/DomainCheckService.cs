@@ -720,6 +720,19 @@ public class DomainCheckService : IDomainCheckService
         }
         catch (Exception ex)
         {
+            // 683 (U01-01): a failed look is no news about a name that is already connected. One time-out of this
+            // probe (ten seconds, the app's own restart, a reset) used to write "binding pending" over a fully
+            // bound domain: for the next five minutes its mail, its client portal sign-in and its poll links
+            // treated the domain as not connected, and the next run then asked Azure to bind it again, starting
+            // with a request that names no certificate. The short address has had this rule since 553; only
+            // Azure's own "not configured" page (above) takes a connected name back.
+            if (domain.AzureBindingStatus == AgentDomainStatus.Bound && domain.SslStatus == AgentDomainStatus.Bound)
+            {
+                domain.DnsStatus = AgentDomainStatus.Bound;   // the name resolved in this very check
+                _logger.LogWarning(ex, "Connected custom domain {Domain} did not answer the check; it stays recorded as connected", domain.DomainName);
+                return;
+            }
+
             domain.AzureBindingStatus = AgentDomainStatus.BindingPending;
             domain.LastError = "DNS is ready, but the site could not be checked yet.";
             _logger.LogInformation(ex, "Azure binding check failed for custom domain {Domain}", domain.DomainName);

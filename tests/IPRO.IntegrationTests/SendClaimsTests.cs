@@ -108,9 +108,16 @@ public class SendClaimsTests
         Assert.Empty(await SendClaims.DueNewsletterSends(db, t4).ToListAsync());
     }
 
-    // A Scheduled row that has burned its budget must not be selected either. The due predicate and
-    // the claim used to disagree about this -- Due checked ClaimAttempts only on the Sending arm --
-    // which made the job pick the row up every minute and the claim refuse it every minute.
+    // The due predicate and the claim must give one answer for a row whose attempts are used up, whichever state
+    // it is in. They once disagreed (Due looked at ClaimAttempts only on the Sending arm, the claim on both), and
+    // the job picked the row up every minute while the claim refused it every minute.
+    //
+    // 683 (audit 2026-11-26, D02-01): the answer for a WAITING row is now yes from both. This test used to pin no
+    // from both, and that was the defect: a pause (the provider's throttle) puts a send back to Scheduled and
+    // keeps its attempts, so a send recovered three times in its life and then paused was Scheduled with its
+    // attempts used, which nothing selected, nothing claimed and nothing retired. It waited for ever with its
+    // recipients queued. The limit is on RECOVERY: once the run that takes it has died, both say no and
+    // RetireExhaustedAsync fails the send.
     [Fact]
     public async Task Due_and_TryClaim_never_disagree_about_an_exhausted_row()
     {
@@ -122,8 +129,61 @@ public class SendClaimsTests
         await db.NewsLetterSends.Where(s => s.Id == send.Id)
             .ExecuteUpdateAsync(u => u.SetProperty(s => s.ClaimAttempts, SendClaims.MaxAttempts));
 
-        Assert.Empty(await SendClaims.DueNewsletterSends(db, now).ToListAsync());
-        Assert.Null(await SendClaims.TryClaimNewsletterSendAsync(db, send.Id, now));
+        // Waiting, attempts used: due, and claimable. The claim is a fresh one: it costs nothing and holds the count.
+        Assert.Equal(new[] { send.Id }, await SendClaims.DueNewsletterSends(db, now).Select(s => s.Id).ToArrayAsync());
+        Assert.Equal(SendClaims.MaxAttempts, await SendClaims.TryClaimNewsletterSendAsync(db, send.Id, now));
+        var row = await ReloadAsync(db, send.Id);
+        Assert.Equal((NewsLetterSendStatus.Sending, SendClaims.MaxAttempts), (row.Status, row.ClaimAttempts));
+        Assert.Equal(now, row.ClaimedAt);
+        // The run that holds it is its owner: its heartbeat is accepted.
+        Assert.True(await SendClaims.HeartbeatNewsletterSendAsync(db, send.Id, SendClaims.MaxAttempts, now.AddMinutes(1)));
+
+        // That run dies. The row is Sending with a stale claim and no attempt left: neither due nor claimable...
+        var later = now.AddMinutes(1) + SendClaims.ClaimTimeout + TimeSpan.FromMinutes(1);
+        Assert.Empty(await SendClaims.DueNewsletterSends(db, later).ToListAsync());
+        Assert.Null(await SendClaims.TryClaimNewsletterSendAsync(db, send.Id, later));
+        // ...and it is not left there: the retirement pass fails it, where an adviser and the owner can see it.
+        Assert.Equal(1, await SendClaims.RetireExhaustedAsync(db, later, NullLogger.Instance));
+        row = await ReloadAsync(db, send.Id);
+        Assert.Equal(NewsLetterSendStatus.Failed, row.Status);
+        Assert.Null(row.ClaimedAt);
+    }
+
+    // 683 (D02-01): the same for the three other senders, which share the rule but not the code.
+    [Fact]
+    public async Task A_waiting_card_letter_or_poll_with_its_attempts_used_is_still_due_and_claimable()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+
+        var now = new DateTime(2026, 8, 17, 12, 0, 0, DateTimeKind.Utc);
+        var agent = await SeedAgentAsync(db);
+        var card = new ECard { AgentUserId = agent.Id, Occasion = "Birthday", Subject = "S", Status = ECardStatuses.Scheduled, ScheduledAt = now.AddMinutes(-1), ClaimAttempts = SendClaims.MaxAttempts };
+        var letter = new ELetter { AgentUserId = agent.Id, TemplateKey = "welcome", Subject = "S", Status = ELetterStatuses.Scheduled, ScheduledAt = now.AddMinutes(-1), ClaimAttempts = SendClaims.MaxAttempts };
+        var survey = new PollSurvey { AgentUserId = agent.Id, Title = "Q", Subject = "S" };
+        db.AddRange(card, letter, survey);
+        await db.SaveChangesAsync();
+        var poll = new PollSend { PollSurveyId = survey.Id, AgentUserId = agent.Id, Status = PollSendStatus.Scheduled, ScheduledAt = now.AddMinutes(-1), ClaimAttempts = SendClaims.MaxAttempts };
+        db.Add(poll);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        Assert.Equal(new[] { card.Id }, await SendClaims.DueECards(db, now).Select(c => c.Id).ToArrayAsync());
+        Assert.Equal(new[] { letter.Id }, await SendClaims.DueELetters(db, now).Select(l => l.Id).ToArrayAsync());
+        Assert.Equal(new[] { poll.Id }, await SendClaims.DuePollSends(db, now).Select(s => s.Id).ToArrayAsync());
+
+        Assert.Equal(SendClaims.MaxAttempts, await SendClaims.TryClaimECardAsync(db, card.Id, now));
+        Assert.Equal(SendClaims.MaxAttempts, await SendClaims.TryClaimELetterAsync(db, letter.Id, now));
+        Assert.Equal(SendClaims.MaxAttempts, await SendClaims.TryClaimPollSendAsync(db, poll.Id, now));
+
+        // Each of those runs dies: recovery is refused for all three, and none is due.
+        var later = now + SendClaims.ClaimTimeout + TimeSpan.FromMinutes(1);
+        Assert.Null(await SendClaims.TryClaimECardAsync(db, card.Id, later));
+        Assert.Null(await SendClaims.TryClaimELetterAsync(db, letter.Id, later));
+        Assert.Null(await SendClaims.TryClaimPollSendAsync(db, poll.Id, later));
+        Assert.Empty(await SendClaims.DueECards(db, later).ToListAsync());
+        Assert.Empty(await SendClaims.DueELetters(db, later).ToListAsync());
+        Assert.Empty(await SendClaims.DuePollSends(db, later).ToListAsync());
     }
 
     // The theft detector. Without the ownership guard the robbed runner keeps heartbeating happily,

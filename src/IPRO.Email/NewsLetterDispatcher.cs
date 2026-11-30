@@ -131,14 +131,14 @@ public class NewsLetterDispatcher
             }
 
             recipients = subscribers
-                .Where(c => !string.IsNullOrWhiteSpace(c.Email))
+                .Where(c => ClientFieldLimits.FitsRecipientRow(c.Email))   // 683 (D03-01)
                 .Select(c => new NewsLetterRecipient
                 {
                     NewsLetterId = newsletter.Id,
                     NewsLetterSendId = send.Id,
                     ClientId = c.Id,
                     Email = c.Email.Trim().ToLowerInvariant(),
-                    RecipientName = $"{c.FirstName} {c.LastName}".Trim(),
+                    RecipientName = ClientFieldLimits.RecipientName(c.FirstName, c.LastName),
                     Status = NewsLetterRecipientStatus.Queued,
                     UnsubscribeToken = Guid.NewGuid().ToString("N")
                 })
@@ -451,7 +451,7 @@ public class NewsLetterDispatcher
                 DripCampaignStepId = step.Id,
                 StepIndex = stepIndex,
                 Email = toEmail.Trim().ToLowerInvariant(),
-                RecipientName = toName,
+                RecipientName = ClientFieldLimits.RecipientNameCut(toName),
                 Status = NewsLetterRecipientStatus.Queued,
                 TrackingToken = EmailTrackingLinks.NewToken()   // 488: saved with the row, before the send
             };
@@ -460,7 +460,7 @@ public class NewsLetterDispatcher
         else
         {
             stepSend.Email = toEmail.Trim().ToLowerInvariant();
-            stepSend.RecipientName = toName;
+            stepSend.RecipientName = ClientFieldLimits.RecipientNameCut(toName);
             stepSend.Status = NewsLetterRecipientStatus.Queued;
             stepSend.UpdatedAt = DateTime.UtcNow;
         }

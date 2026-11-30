@@ -225,6 +225,51 @@ public class MoreFixes683Tests
         Assert.Contains("left out because a value is too long for its field", controller);
     }
 
+    // 683 (D03-01): the limits above let a first and a last name be 80 characters each; "First Last" is then 161,
+    // one more than the name on a recipient row takes, and the database refused the save of every recipient of
+    // that send. The name is cut to the row (the email greets by first name; nobody sees the cut), an address too
+    // long for the row leaves that one contact out (it cannot be cut: it would be another address), and the name
+    // the Recently Deleted list shows is cut to its own column.
+    [Fact]
+    public void A_recipient_rows_name_is_cut_to_the_row_and_an_address_that_cannot_fit_is_left_out()
+    {
+        Assert.Equal("Ava Chen", ClientFieldLimits.RecipientName("Ava", "Chen"));
+        Assert.Equal("Ava", ClientFieldLimits.RecipientName(" Ava ", null));
+        Assert.Equal("Chen", ClientFieldLimits.RecipientName(null, "Chen"));
+        Assert.Equal(string.Empty, ClientFieldLimits.RecipientName(null, null));
+
+        var longest = ClientFieldLimits.RecipientName(new string('a', 80), new string('b', 80));
+        Assert.Equal(160, longest.Length);
+        Assert.Equal(new string('a', 80) + " " + new string('b', 79), longest);
+        // A cut that lands just after the space leaves no space at the end.
+        Assert.Equal(new string('a', 159), ClientFieldLimits.RecipientName(new string('a', 159), "Chen"));
+        Assert.Equal(160, ClientFieldLimits.RecipientNameCut(new string('x', 400)).Length);
+        Assert.Equal("Ava Chen", ClientFieldLimits.RecipientNameCut("  Ava Chen "));
+        Assert.Equal(string.Empty, ClientFieldLimits.RecipientNameCut(null));
+
+        Assert.True(ClientFieldLimits.FitsRecipientRow("ava@example.test"));
+        Assert.True(ClientFieldLimits.FitsRecipientRow(new string('a', 187) + "@example.test"));          // 200
+        Assert.True(ClientFieldLimits.FitsRecipientRow("  " + new string('a', 187) + "@example.test  "));  // the spaces are not sent
+        Assert.False(ClientFieldLimits.FitsRecipientRow(new string('a', 188) + "@example.test"));         // 201
+        Assert.False(ClientFieldLimits.FitsRecipientRow("   "));
+        Assert.False(ClientFieldLimits.FitsRecipientRow(null));
+
+        Assert.Equal("Ava Chen", ClientRecycleBin.DisplayNameOf("Ava", "Chen"));
+        Assert.Equal("Chen", ClientRecycleBin.DisplayNameOf(null, "Chen"));
+        Assert.Equal(200, ClientRecycleBin.DisplayNameOf(new string('a', 150), new string('b', 150)).Length);
+
+        // The numbers are the columns' own.
+        using var db = new IPRODbContext(new DbContextOptionsBuilder<IPRODbContext>().UseMySql("Server=none;Database=none", new MySqlServerVersion(new Version(8, 0, 44))).Options);
+        var recipient = db.Model.FindEntityType(typeof(NewsLetterRecipient))!;
+        Assert.Equal(ClientFieldLimits.RecipientNameMax, recipient.FindProperty(nameof(NewsLetterRecipient.RecipientName))!.GetMaxLength());
+        Assert.Equal(ClientFieldLimits.RecipientEmailMax, recipient.FindProperty(nameof(NewsLetterRecipient.Email))!.GetMaxLength());
+        Assert.Equal(ClientRecycleBin.DisplayNameMax, db.Model.FindEntityType(typeof(ClientRecycleBinItem))!.FindProperty(nameof(ClientRecycleBinItem.DisplayName))!.GetMaxLength());
+        // The other four recipient tables are made at start-up, with the same width for the name.
+        var startup = Read(@"src\IPRO.DataAccess\StartupSchemaRepair.cs");
+        Assert.Equal(4, startup.Split("`RecipientName` varchar(160)").Length - 1);
+        Assert.Contains("DisplayName = DisplayNameOf(client.FirstName, client.LastName),", Read(@"src\IPRO.DataAccess\ClientRecycleBin.cs"));
+    }
+
     [Fact]
     public async Task An_over_long_value_is_said_on_the_form_instead_of_an_error_page()
     {

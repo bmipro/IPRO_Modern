@@ -34,8 +34,11 @@ var connStr = builder.Configuration.GetConnectionString("DefaultConnection")
              ?? throw new InvalidOperationException("ConnectionString 'DefaultConnection' not found.");
 connStr = EnsureMySqlMigrationOptions(connStr);
 
+// 683 (W10-03): the server's version is a constant. ServerVersion.AutoDetect stood inside this lambda, which runs
+// for every request scope, and it opens a connection of its own to ask the server: one extra connection and round
+// trip for every request and every job, before the request's own.
 builder.Services.AddDbContext<IPRODbContext>(o =>
-    o.UseMySql(connStr, ServerVersion.AutoDetect(connStr)));
+    o.UseMySql(connStr, IPRO.DataAccess.MySqlVersions.Assumed));
 
 builder.Services.AddHangfire(config => config
    .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
@@ -543,7 +546,16 @@ app.Use(async (context, next) =>
             var entitlements = context.RequestServices.GetRequiredService<IPackageEntitlementService>();
             if (await entitlements.IsAccessGatedAsync(gateAgentId))
             {
-                context.Response.Redirect("/Billing");
+                // 683 (W10-02): a team member cannot open Billing (the owner-only rule above sends them to the
+                // Dashboard), and the Dashboard is gated: the two rules sent a lapsed account's staff round and
+                // round until the browser gave up. They land on a page they may open, with the reason.
+                if (isTeamMemberSession)
+                {
+                    var notices = context.RequestServices.GetRequiredService<Microsoft.AspNetCore.Mvc.ViewFeatures.ITempDataDictionaryFactory>().GetTempData(context);
+                    notices["Error"] = IPRO.Web.Infrastructure.BillingGatePaths.TeamMemberNotice;
+                    notices.Save();
+                }
+                context.Response.Redirect(IPRO.Web.Infrastructure.BillingGatePaths.GatedLanding(isTeamMemberSession));
                 return;
             }
         }

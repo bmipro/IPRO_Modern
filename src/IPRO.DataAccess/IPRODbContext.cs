@@ -367,6 +367,10 @@ public class IPRODbContext : DbContext
 
         modelBuilder.Entity<Client>(e =>
         {
+            // 683 (D03-05): the invitation token has the length its column has, and the index the activation page
+            // finds it by (StartupSchemaRepair adds both to a database that is already there).
+            e.Property(c => c.PortalInviteToken).HasMaxLength(80);
+            e.HasIndex(c => c.PortalInviteToken);
             e.Property(c => c.FirstName).HasMaxLength(80).IsRequired();
             e.Property(c => c.LastName).HasMaxLength(80).IsRequired();
             e.Property(c => c.CompanyName).HasMaxLength(150);
@@ -638,7 +642,13 @@ public class IPRODbContext : DbContext
         modelBuilder.Entity<ECard>(e => e.Property(c => c.Occasion).HasMaxLength(StartupSchemaRepair.KeyLength));
         modelBuilder.Entity<ELetter>(e => e.Property(l => l.TemplateKey).HasMaxLength(StartupSchemaRepair.KeyLength));
         modelBuilder.Entity<PollRecipient>(e => { e.Property(r => r.SendGridMessageId).HasMaxLength(200); e.HasIndex(r => r.SendGridMessageId); });
-        modelBuilder.Entity<DidYouKnowEmailQueueItem>(e => { e.Property(r => r.SendGridMessageId).HasMaxLength(200); e.HasIndex(r => r.SendGridMessageId); });
+        modelBuilder.Entity<DidYouKnowEmailQueueItem>(e =>
+        {
+            e.Property(r => r.SendGridMessageId).HasMaxLength(200); e.HasIndex(r => r.SendGridMessageId);
+            // 683 (W06-08): the two columns Email Activity reads this queue by.
+            e.HasIndex(r => r.ClientId);
+            e.HasIndex(r => r.ArticleId);
+        });
 
         // 678 (audit D-4): a website sign-up waits for the person's own click (double opt-in).
         modelBuilder.Entity<EmailSignupConfirmation>(e =>

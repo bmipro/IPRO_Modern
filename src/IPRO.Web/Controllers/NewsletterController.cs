@@ -244,6 +244,14 @@ public class NewsletterController : Controller
             return RedirectToAction(nameof(Preview), new { id });
         }
 
+        // 683 (W05-13): ten an hour for the account, whichever newsletter they are of.
+        if (!await AdviserSendAllowances.TryTakeAsync(_db, AgentId, AdviserSendAllowances.NewsletterTest,
+                TimeSpan.Zero, AdviserSendAllowances.NewsletterTestsAnHour, TimeSpan.FromHours(1), DateTime.UtcNow))
+        {
+            TempData["Error"] = $"You have sent {AdviserSendAllowances.NewsletterTestsAnHour} test emails in the last hour. Please try again later.";
+            return RedirectToAction(nameof(Preview), new { id });
+        }
+
         var testSendArticles = await _newsletters.GetArticlesAsync(id);
         var testSendCtas = NewsLetterSidebarCtas.FromJson(nl.SidebarCtasJson);
         var testSendSiteHost = await AgentSiteAddress.HostAsync(_db, agent.Id, agent.DomainName);   // 552
@@ -344,7 +352,47 @@ public class NewsletterController : Controller
                 }
             }
 
-            await _uow.SaveChangesAsync();
+            // 683 (W05-05): the contact has been deleted (the row has no client any more). The page below still
+            // says "you have been unsubscribed", and nothing recorded it: restore the contact, or add the address
+            // again, and they were mailed. The address is remembered for the adviser exactly as a deleted
+            // contact's opt-out is, and a contact of theirs who has that address again is opted out now. After
+            // the bin's 30 days the row keeps no address, and there is nothing left to remember.
+            int? keptForAdviser = null;
+            if (unsubscribed == null && !string.IsNullOrWhiteSpace(recipient.Email)
+                && !recipient.Email.EndsWith("@deleted.invalid", StringComparison.OrdinalIgnoreCase))
+            {
+                var newsletterId = recipient.NewsLetterId;
+                var ownerId = await _db.NewsLetters.AsNoTracking().Where(n => n.Id == newsletterId).Select(n => (int?)n.AgentUserId).FirstOrDefaultAsync();
+                if (ownerId is int adviserId)
+                {
+                    business = AdviserSender.BusinessName(await _uow.AgentUsers.GetByIdAsync(adviserId));
+                    await ContactOptOuts.RememberAddressAsync(_db, adviserId, recipient.Email, DateTime.UtcNow, "newsletter-footer-link");
+                    keptForAdviser = adviserId;
+                }
+            }
+
+            try
+            {
+                await _uow.SaveChangesAsync();
+            }
+            catch (DbUpdateException) when (keptForAdviser != null)
+            {
+                // Two presses at once (the person, and their mail app's own request) both remembered the address;
+                // the second insert is refused by the unique key. The first one holds: drop ours and save the rest.
+                foreach (var entry in _db.ChangeTracker.Entries<ContactEmailSuppression>().Where(e => e.State == EntityState.Added).ToList())
+                    entry.State = EntityState.Detached;
+                await _uow.SaveChangesAsync();
+            }
+
+            // After the save above (the service saves on its own): a contact of that adviser who has the address
+            // again is opted out now. Found by the address as written; another spelling of the same mailbox is
+            // caught by the remembered address when it is next added or imported.
+            if (keptForAdviser is int keptFor)
+            {
+                var sentTo = recipient.Email;
+                var again = await _db.Clients.Where(c => c.AgentUserId == keptFor && c.Email == sentTo && c.EmailOptOutAt == null).ToListAsync();
+                foreach (var contact in again) await _consent.SuppressAllAsync(contact, "newsletter-footer-link");
+            }
             var preferences = await PreferencesPageAsync(unsubscribed);
             if (preferences != null) return preferences;
             ViewBag.Success = true;
@@ -439,13 +487,20 @@ public class NewsletterController : Controller
             ? AgentTimeZoneHelper.FromUtc(DateTime.UtcNow.AddMinutes(1), agentTimeZone)
             : model.ScheduledAt!.Value;
 
-        var send = await _newsletters.ScheduleSendAsync(
+        var scheduled = await _newsletters.TryScheduleSendAsync(
             model.NewsLetterId,
             AgentId,
             AgentTimeZoneHelper.ToUtc(localSendAt, agentTimeZone),
             model.AudienceType,
             model.ClientCategoryId,
             model.ClientId);
+        // 683 (L01-02): a second press of Confirm Send (or the same send asked for again within ten minutes).
+        if (scheduled.Repeat)
+        {
+            TempData["Error"] = IPRO.Business.Services.NewsLetterService.RepeatMessage;
+            return RedirectToAction(nameof(Preview), new { id = model.NewsLetterId });
+        }
+        var send = scheduled.Send;
 
         if (send != null && model.SendNow)
         {
@@ -474,7 +529,13 @@ public class NewsletterController : Controller
         if (nl == null || nl.AgentUserId != AgentId) return NotFound();
 
         var agentTimeZone = await GetAgentTimeZoneAsync();
-        var send = await _newsletters.ScheduleSendAsync(id, AgentId, AgentTimeZoneHelper.ToUtc(scheduledAt, agentTimeZone));
+        var scheduled = await _newsletters.TryScheduleSendAsync(id, AgentId, AgentTimeZoneHelper.ToUtc(scheduledAt, agentTimeZone));
+        if (scheduled.Repeat)   // 683 (L01-02)
+        {
+            TempData["Error"] = IPRO.Business.Services.NewsLetterService.RepeatMessage;
+            return RedirectToAction(nameof(Preview), new { id });
+        }
+        var send = scheduled.Send;
         TempData["Success"] = send == null
             ? "Newsletter could not be scheduled."
             : $"Newsletter send scheduled for {scheduledAt:MMM d, yyyy h:mm tt} {GetShortTimeZoneLabel(agentTimeZone)}.";

@@ -12,7 +12,7 @@ public class IPRODbContextFactory : IDesignTimeDbContextFactory<IPRODbContext>
             ?? "Server=localhost;Database=ipro_design_time;User=root;Password=password;";
 
         var optionsBuilder = new DbContextOptionsBuilder<IPRODbContext>();
-        optionsBuilder.UseMySql(connectionString, new MySqlServerVersion(new Version(8, 0, 36)));
+        optionsBuilder.UseMySql(connectionString, MySqlVersions.Assumed);
 
         return new IPRODbContext(optionsBuilder.Options);
     }

@@ -98,36 +98,77 @@ public class NewsLetterService : INewsLetterService
         }
     }
 
+    // The send, or null: the newsletter is not this adviser's, or it is a repeat (see TryScheduleSendAsync).
     public async Task<NewsLetterSend?> ScheduleSendAsync(int newsletterId, int agentId, DateTime scheduledAt, NewsLetterAudienceType audienceType = NewsLetterAudienceType.AllSubscribers, int? clientCategoryId = null, int? clientId = null)
+        => (await TryScheduleSendAsync(newsletterId, agentId, scheduledAt, audienceType, clientCategoryId, clientId)).Send;
+
+    // 683 (audit 2026-11-26, L01-02): one send of a newsletter to the same people. Every call used to add a new send,
+    // and each send builds its own recipient rows, so a second press of Confirm Send (the button stays live while the
+    // first request sends in the page) mailed every subscriber twice; "Schedule for later" pressed twice made two
+    // sends for the same minute. A repeat is the same newsletter to the same audience for a time within RepeatMinutes
+    // of the new one, whether that send is waiting, going out or already gone ("send now" twice is two sends for the
+    // same minute). A send for another time is not a repeat (scheduled for the 1st, then for the 15th), and a
+    // cancelled or failed send is not in the way. The newsletter's own row is locked first, so two presses arriving
+    // together see each other; polls have had this since W03-04.
+    public const int RepeatMinutes = 10;
+    public const string RepeatMessage = "A send of this newsletter to the same people is already scheduled or going out. Nothing new was sent.";
+
+    public async Task<ScheduleSendResult> TryScheduleSendAsync(int newsletterId, int agentId, DateTime scheduledAt, NewsLetterAudienceType audienceType = NewsLetterAudienceType.AllSubscribers, int? clientCategoryId = null, int? clientId = null)
     {
-        var nl = await _uow.NewsLetters.GetByIdAsync(newsletterId);
-        if (nl == null || nl.AgentUserId != agentId)
+        var ownTransaction = _db.Database.CurrentTransaction == null ? await _db.Database.BeginTransactionAsync() : null;
+        try
         {
-            return null;
+            await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT `Id` FROM `NewsLetters` WHERE `Id` = {newsletterId} FOR UPDATE");
+
+            var nl = await _uow.NewsLetters.GetByIdAsync(newsletterId);
+            if (nl == null || nl.AgentUserId != agentId)
+            {
+                return new ScheduleSendResult(null, false);
+            }
+
+            var categoryId = audienceType == NewsLetterAudienceType.AccountType ? clientCategoryId : null;
+            var oneClientId = audienceType == NewsLetterAudienceType.IndividualClient ? clientId : null;
+            var now = DateTime.UtcNow;
+            var from = scheduledAt.AddMinutes(-RepeatMinutes);
+            var to = scheduledAt.AddMinutes(RepeatMinutes);
+            var repeat = await _db.NewsLetterSends.AsNoTracking().AnyAsync(s =>
+                s.NewsLetterId == newsletterId && s.AgentUserId == agentId &&
+                s.AudienceType == audienceType && s.ClientCategoryId == categoryId && s.ClientId == oneClientId &&
+                s.Status != NewsLetterSendStatus.Cancelled && s.Status != NewsLetterSendStatus.Failed &&
+                s.ScheduledAt > from && s.ScheduledAt < to);
+            if (repeat)
+            {
+                return new ScheduleSendResult(null, true);
+            }
+
+            var send = new NewsLetterSend
+            {
+                NewsLetterId = newsletterId,
+                AgentUserId = agentId,
+                AudienceType = audienceType,
+                AudienceLabel = await GetAudienceLabelAsync(audienceType, agentId, clientCategoryId, clientId),
+                ClientCategoryId = categoryId,
+                ClientId = oneClientId,
+                Status = NewsLetterSendStatus.Scheduled,
+                ScheduledAt = scheduledAt,
+                CreatedAt = now
+            };
+
+            await _uow.NewsLetterSends.AddAsync(send);
+
+            nl.Status = NewsLetterStatus.Draft;
+            nl.ScheduledAt = null;
+            nl.SentAt = null;
+            _uow.NewsLetters.Update(nl);
+
+            await _uow.SaveChangesAsync();
+            if (ownTransaction != null) await ownTransaction.CommitAsync();
+            return new ScheduleSendResult(send, false);
         }
-
-        var send = new NewsLetterSend
+        finally
         {
-            NewsLetterId = newsletterId,
-            AgentUserId = agentId,
-            AudienceType = audienceType,
-            AudienceLabel = await GetAudienceLabelAsync(audienceType, agentId, clientCategoryId, clientId),
-            ClientCategoryId = audienceType == NewsLetterAudienceType.AccountType ? clientCategoryId : null,
-            ClientId = audienceType == NewsLetterAudienceType.IndividualClient ? clientId : null,
-            Status = NewsLetterSendStatus.Scheduled,
-            ScheduledAt = scheduledAt,
-            CreatedAt = DateTime.UtcNow
-        };
-
-        await _uow.NewsLetterSends.AddAsync(send);
-
-        nl.Status = NewsLetterStatus.Draft;
-        nl.ScheduledAt = null;
-        nl.SentAt = null;
-        _uow.NewsLetters.Update(nl);
-
-        await _uow.SaveChangesAsync();
-        return send;
+            if (ownTransaction != null) await ownTransaction.DisposeAsync();
+        }
     }
 
     // ONE conditional UPDATE, not read-then-write, and the change is not cosmetic.
@@ -275,30 +316,30 @@ public class NewsLetterService : INewsLetterService
         // made this path live on every pixel hit. The entities are tracked; assignment is enough, and
         // only the columns that changed are written.
 
-        if (recipient.NewsLetterSendId.HasValue)
+        //
+        // 683 (W06-07): the totals are counted BY THE DATABASE, in the statement that writes them. Every open, click
+        // and delivery report used to load every recipient row of the send (all columns, tracked) to count three
+        // numbers in memory: a send to n people cost about n squared rows read, and two reports in flight each
+        // wrote totals counted before the other's change. The recipient's own change is saved first, so the count
+        // sees it; the statement writes the three totals and nothing else of the row (the 493 rule above).
+        await _uow.SaveChangesAsync();
+
+        var all = _db.NewsLetterRecipients;
+        if (recipient.NewsLetterSendId is int sendId)
         {
-            var send = await _uow.NewsLetterSends.GetByIdAsync(recipient.NewsLetterSendId.Value);
-            if (send != null)
-            {
-                var recipients = (await _uow.NewsLetterRecipients.FindAsync(r => r.NewsLetterSendId == send.Id)).ToList();
-                send.TotalSent = recipients.Count(r => r.SentAt.HasValue || r.DeliveredAt.HasValue || r.OpenedAt.HasValue || r.ClickedAt.HasValue);
-                send.TotalOpened = recipients.Count(r => r.OpenedAt.HasValue || r.ClickedAt.HasValue);
-                send.TotalClicked = recipients.Count(r => r.ClickedAt.HasValue);
-            }
+            await _db.NewsLetterSends.Where(s => s.Id == sendId).ExecuteUpdateAsync(set => set
+                .SetProperty(s => s.TotalSent, s => all.Count(r => r.NewsLetterSendId == s.Id && (r.SentAt != null || r.DeliveredAt != null || r.OpenedAt != null || r.ClickedAt != null)))
+                .SetProperty(s => s.TotalOpened, s => all.Count(r => r.NewsLetterSendId == s.Id && (r.OpenedAt != null || r.ClickedAt != null)))
+                .SetProperty(s => s.TotalClicked, s => all.Count(r => r.NewsLetterSendId == s.Id && r.ClickedAt != null)));
         }
         else
         {
-            var newsletter = await _uow.NewsLetters.GetByIdAsync(recipient.NewsLetterId);
-            if (newsletter != null)
-            {
-                var recipients = (await _uow.NewsLetterRecipients.FindAsync(r => r.NewsLetterId == recipient.NewsLetterId)).ToList();
-                newsletter.TotalSent = recipients.Count(r => r.SentAt.HasValue || r.DeliveredAt.HasValue || r.OpenedAt.HasValue || r.ClickedAt.HasValue);
-                newsletter.TotalOpened = recipients.Count(r => r.OpenedAt.HasValue || r.ClickedAt.HasValue);
-                newsletter.TotalClicked = recipients.Count(r => r.ClickedAt.HasValue);
-            }
+            var newsletterId = recipient.NewsLetterId;
+            await _db.NewsLetters.Where(n => n.Id == newsletterId).ExecuteUpdateAsync(set => set
+                .SetProperty(n => n.TotalSent, n => all.Count(r => r.NewsLetterId == n.Id && (r.SentAt != null || r.DeliveredAt != null || r.OpenedAt != null || r.ClickedAt != null)))
+                .SetProperty(n => n.TotalOpened, n => all.Count(r => r.NewsLetterId == n.Id && (r.OpenedAt != null || r.ClickedAt != null)))
+                .SetProperty(n => n.TotalClicked, n => all.Count(r => r.NewsLetterId == n.Id && r.ClickedAt != null)));
         }
-
-        await _uow.SaveChangesAsync();
     }
 
     public async Task RecordDripStepEventAsync(int stepSendId, string eventName, string? providerMessageId, string? reason, DateTime occurredAt, string provider = "sendgrid")

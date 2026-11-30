@@ -70,6 +70,7 @@ Nothing the person did is lost by deactivating or removing them: clients, notes,
 ## What a Team Member Cannot Do
 
 - Open **Billing** or **My Team**. Those pages send them back to the Dashboard.
+- Renew the account. If your subscription or trial has ended, a team member who signs in lands on **My Profile** with the notice "This account's subscription has ended. Only the account owner can renew it. Until then you can change your password or sign out." Everything opens again for them once you renew.
 - Sign in with your email address. Every login has its own email.
 
 Everything else, including changing their own password under Account, is open to them.

@@ -73,6 +73,8 @@ Deleting a client no longer destroys anything immediately. The client and everyt
 
 The import respects package access and the remaining contact allowance.
 
+Column headings are matched whatever their capitals, spaces, dashes or underscores: `First Name`, `FirstName`, `first_name` and `FIRST-NAME` are the same column. A file made with **Export CSV** imports again with every column (since 2026-11-30; before that ten of its columns, such as the date of birth, the company and the cell number, came back empty).
+
 ## Export Clients
 
 1. Open **Clients**.

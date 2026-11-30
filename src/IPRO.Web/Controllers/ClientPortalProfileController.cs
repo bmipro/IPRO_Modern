@@ -82,6 +82,28 @@ public class ClientPortalProfileController : Controller
                 return View(model);
             }
         }
+        // 683 (D03-01): the limits the adviser's own form has (W02-04). This form had none, so a signed-in client
+        // could give themselves a name longer than a recipient row takes and stop their adviser's newsletters,
+        // polls, e-cards and e-letters for everyone; a 41-character cell number was an error page.
+        var tooLong = IPRO.Entities.ClientFieldLimits.Problems(new IPRO.Entities.Client
+        {
+            FirstName = model.FirstName.Trim(),
+            LastName = model.LastName.Trim(),
+            Email = model.Email.Trim(),
+            Phone = model.Phone?.Trim() ?? string.Empty,
+            CellPhone = model.CellPhone?.Trim() ?? string.Empty,
+            Address = model.Address?.Trim() ?? string.Empty,
+            City = model.City?.Trim() ?? string.Empty,
+            Province = model.Province?.Trim() ?? string.Empty,
+            PostalCode = model.PostalCode?.Trim() ?? string.Empty,
+            Country = model.Country?.Trim() ?? string.Empty
+        }).ToList();
+        if (tooLong.Count > 0)
+        {
+            foreach (var sentence in tooLong) ModelState.AddModelError(string.Empty, sentence);
+            model.CurrentPassword = null;
+            return View(model);
+        }
         // The password is checked through the sign-in lock (583), as every password check is: five wrong ones lock it.
         if (emailChanging && !await CurrentPasswordProvenAsync(client, model.CurrentPassword))
         {
@@ -150,7 +172,10 @@ public class ClientPortalProfileController : Controller
             await _email.SendDetailedAsync(oldEmail, $"{client.FirstName} {client.LastName}".Trim(),
                 IPRO.Entities.AdviserSender.Subject(agent, "your client portal email was changed"), html,
                 customArgs: IPRO.Entities.AdviserSender.Tags(agent, IPRO.Entities.EmailStreams.Notify,
-                    new Dictionary<string, string> { ["ipro_entity"] = "portal_email_changed", ["client_id"] = client.Id.ToString() }),
+                    // 683 (EML-2): no client_id tag. The tag means "the client this message went to", and this one goes
+                    // to an address that is no longer the client's: when the old mailbox was closed, its bounce opted
+                    // the client out of everything at their NEW, working address.
+                    new Dictionary<string, string> { ["ipro_entity"] = "portal_email_changed" }),
                 replyToEmail: IPRO.Entities.AdviserSender.ReplyToEmail(agent), replyToName: IPRO.Entities.AdviserSender.ReplyToName(agent));
         }
         catch (Exception)

@@ -268,10 +268,13 @@ public static class AgentDataEraser
     public static Task<AgentErasureReport> PreviewAsync(IPRODbContext db, int agentId, bool eraseFinancialRecords = false, CancellationToken ct = default) =>
         RunAsync(db, agentId, execute: false, eraseFinancialRecords, ct);
 
-    public static Task<AgentErasureReport> EraseAsync(IPRODbContext db, int agentId, bool eraseFinancialRecords = false, CancellationToken ct = default) =>
-        RunAsync(db, agentId, execute: true, eraseFinancialRecords, ct);
+    // referenceCheck: "is this file still named by a row?", BlobReferences.IsReferencedAsync unless a test gives its own.
+    public static Task<AgentErasureReport> EraseAsync(IPRODbContext db, int agentId, bool eraseFinancialRecords = false, CancellationToken ct = default,
+        Func<IPRODbContext, string, CancellationToken, Task<bool>>? referenceCheck = null) =>
+        RunAsync(db, agentId, execute: true, eraseFinancialRecords, ct, referenceCheck);
 
-    private static async Task<AgentErasureReport> RunAsync(IPRODbContext db, int agentId, bool execute, bool eraseFinancialRecords, CancellationToken ct)
+    private static async Task<AgentErasureReport> RunAsync(IPRODbContext db, int agentId, bool execute, bool eraseFinancialRecords, CancellationToken ct,
+        Func<IPRODbContext, string, CancellationToken, Task<bool>>? referenceCheck = null)
     {
         var lines = new List<AgentErasureLine>();
         var retained = new List<AgentErasureLine>();
@@ -435,21 +438,40 @@ public static class AgentDataEraser
         // The list returned here is the ONLY list a caller may delete from. Until 2026-08-24 the
         // Admin controller deleted the unfiltered PREVIEW list before calling this method at all,
         // so this filter -- shipped and tested on 2026-08-18 -- never once protected production.
+        //
+        // 683 (D01-03): nothing here may throw. The rows are already gone for good, and an exception from one of
+        // these checks (each is many queries; a time-out is plausible) used to leave this method as a failure: the
+        // caller then wrote "nothing was deleted, rows intact, use Activate to restore" over an adviser who no
+        // longer existed, deleted no file, and lost the list of files. A check that fails KEEPS its file and the
+        // file is named in the report.
+        var notChecked = new List<string>();
         if (execute && blobs.Count > 0)
         {
+            var isReferenced = referenceCheck ?? BlobReferences.IsReferencedAsync;
             var stillReferenced = new List<string>();
             foreach (var url in blobs)
             {
-                if (await BlobReferences.IsReferencedAsync(db, url, ct)) stillReferenced.Add(url);
+                try
+                {
+                    if (await isReferenced(db, url, ct)) stillReferenced.Add(url);
+                }
+                catch (Exception)
+                {
+                    notChecked.Add(url);
+                }
             }
             if (stillReferenced.Count > 0)
             {
                 blobs = blobs.Where(u => !stillReferenced.Contains(u, StringComparer.OrdinalIgnoreCase)).ToList();
                 skipped = skipped.Concat(stillReferenced).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             }
+            if (notChecked.Count > 0)
+            {
+                blobs = blobs.Where(u => !notChecked.Contains(u, StringComparer.OrdinalIgnoreCase)).ToList();
+            }
         }
 
-        return new AgentErasureReport(agentId, lines, blobs, skipped, retained, shortfall);
+        return new AgentErasureReport(agentId, lines, blobs, skipped, retained, shortfall) { BlobsNotChecked = notChecked };
 
         }
         finally
@@ -694,6 +716,10 @@ public sealed record AgentErasureReport(
     List<AgentErasureLine> RetainedFinancial,
     int RetentionShortfallRows = 0)
 {
+    // 683 (D01-03): files whose "is this still used?" check failed after the rows were gone. They are NOT in Blobs
+    // (nothing deletes them) and not known to be shared either: left in storage, to be looked at by hand.
+    public List<string> BlobsNotChecked { get; init; } = new();
+
     public int TotalRows => Tables.Sum(line => line.Rows);
     public int TableCount => Tables.Count;
     public int RetainedRows => RetainedFinancial.Sum(line => line.Rows);

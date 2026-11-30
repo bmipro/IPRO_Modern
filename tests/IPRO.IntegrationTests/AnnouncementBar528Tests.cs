@@ -148,6 +148,55 @@ public class AnnouncementBar528Tests
         Assert.Equal(0, counting.FeatureQuestions);
     }
 
+    // 683 (W07-07): every page view loaded every block of every page of the site in one join, and a 404 (which
+    // draws no block at all) loaded them too and asked for a canonical origin it never prints. The page shown
+    // now reads its own blocks, in their order; the other pages come without theirs.
+    [Fact]
+    public async Task A_page_view_reads_the_blocks_of_the_page_shown_only_and_a_missing_page_reads_none()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var seed = await SeedSiteAsync(db, new WebsiteAnnouncementBar { Enabled = false, Message = "Saved for later" }.Normalized());
+        var home = new WebsitePage { AgentWebsiteId = seed.WebsiteId, Title = "Home", Slug = "home", NavigationLabel = "Home", IsHomePage = true, SortOrder = 0 };
+        var about = new WebsitePage { AgentWebsiteId = seed.WebsiteId, Title = "About", Slug = "about", NavigationLabel = "About", SortOrder = 1 };
+        db.AddRange(home, about);
+        await db.SaveChangesAsync();
+        db.AddRange(
+            new WebsiteContentBlock { WebsitePageId = home.Id, BlockType = WebsiteBlockTypes.Text, Heading = "Welcome", SortOrder = 0, IsVisible = true },
+            new WebsiteContentBlock { WebsitePageId = home.Id, BlockType = WebsiteBlockTypes.Text, Heading = "What we do", SortOrder = 1, IsVisible = true },
+            new WebsiteContentBlock { WebsitePageId = about.Id, BlockType = WebsiteBlockTypes.Text, Heading = "Third", SortOrder = 2, IsVisible = true },
+            new WebsiteContentBlock { WebsitePageId = about.Id, BlockType = WebsiteBlockTypes.Text, Heading = "First", SortOrder = 0, IsVisible = true },
+            new WebsiteContentBlock { WebsitePageId = about.Id, BlockType = WebsiteBlockTypes.Text, Heading = "Second", SortOrder = 1, IsVisible = true });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        // About: its three blocks in their order, and Home in the list of pages without its two.
+        var (shown, status) = await PageAsync(db, seed.Host, "about");
+        Assert.Equal(StatusCodes.Status200OK, status);
+        var aboutShown = shown.CurrentPage!;
+        Assert.Equal("about", aboutShown.Slug);
+        Assert.Equal(new[] { "First", "Second", "Third" }, aboutShown.Blocks.Select(b => b.Heading).ToArray());
+        Assert.Equal(2, shown.Pages.Count);
+        Assert.All(shown.Pages.Where(p => p.Id != aboutShown.Id), p => Assert.Empty(p.Blocks));
+
+        // The root shows the home page with its own two.
+        var (root, _) = await PageAsync(db, seed.Host, null);
+        var homeShown = root.CurrentPage!;
+        Assert.True(homeShown.IsHomePage);
+        Assert.Equal(new[] { "Welcome", "What we do" }, homeShown.Blocks.Select(b => b.Heading).ToArray());
+        Assert.All(root.Pages.Where(p => p.Id != homeShown.Id), p => Assert.Empty(p.Blocks));
+
+        // An address with no page: an ordinary 404 with the site's pages for its menu, no block read and no
+        // canonical origin worked out.
+        var (missing, missingStatus) = await PageAsync(db, seed.Host, "no-such-page");
+        Assert.Equal(StatusCodes.Status404NotFound, missingStatus);
+        Assert.True(missing.PageNotFound);
+        Assert.Null(missing.CurrentPage);
+        Assert.Equal(2, missing.Pages.Count);
+        Assert.All(missing.Pages, p => Assert.Empty(p.Blocks));
+        Assert.Equal(string.Empty, missing.CanonicalOrigin);
+    }
+
     // ---- the screens --------------------------------------------------------------------------------
 
     [Fact]
@@ -232,6 +281,22 @@ public class AnnouncementBar528Tests
         controller.TempData = new Microsoft.AspNetCore.Mvc.ViewFeatures.TempDataDictionary(context, new NullTempData());
         var view = Assert.IsType<ViewResult>(await controller.Index());
         return Assert.IsType<PublicWebsiteViewModel>(view.Model);
+    }
+
+    // 683 (W07-07): one page of the site by its address (null: the root), with the status the answer carries.
+    private static async Task<(PublicWebsiteViewModel Model, int Status)> PageAsync(IPRODbContext db, string host, string? slug)
+    {
+        var controller = new PublicWebsiteController(
+            db, new GrantAll(true), new NullEmail(), NullLogger<PublicWebsiteController>.Instance,
+            new ConfigurationBuilder().Build(), DataProtectionProvider.Create($"t528-{Guid.NewGuid():N}"),
+            new NullBlob(), new MemoryCache(new MemoryCacheOptions()), new NullConsent());
+        var context = new DefaultHttpContext();
+        context.Request.Scheme = "https";
+        context.Request.Host = new HostString(host);
+        controller.ControllerContext = new ControllerContext { HttpContext = context };
+        controller.TempData = new Microsoft.AspNetCore.Mvc.ViewFeatures.TempDataDictionary(context, new NullTempData());
+        var view = Assert.IsType<ViewResult>(slug == null ? await controller.Index() : await controller.Page(slug));
+        return (Assert.IsType<PublicWebsiteViewModel>(view.Model), context.Response.StatusCode);
     }
 
     private sealed class GrantAll : IPackageEntitlementService

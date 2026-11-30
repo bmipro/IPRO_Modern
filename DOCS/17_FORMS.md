@@ -52,6 +52,8 @@ IPRO manages the per-vertical master templates in SuperAdmin → Starter Forms; 
 
 The same form can be attached to more than one page or block.
 
+A visitor who presses the button twice sends one submission: the same form with the same answers from the same email address within five minutes is taken once. A different form, or the same form with other answers, is a new submission and reaches you (until 2026-11-30 anything further from that address within five minutes was dropped, while the page said it was sent). The contact form, the form on a kept own website and testimonials follow the same rule: the same message twice is one, a different message is another.
+
 ## Send a Form Through a Campaign
 
 A form doesn't need to be on a page to be sent out — from a Campaign's **Details** screen, add a step from the **Forms** tab and pick one of your forms. This adds an email step with a link to that form, hosted on your own site, that clients can click straight from their inbox. Your site needs to be published for the link to work, since the form page lives on your site's own domain.

@@ -91,6 +91,13 @@ public static class SendClaims
     }
 
     // ---------------------------------------------------------------------------------------
+    // 683 (audit 2026-11-26, D02-01): the attempt limit is on RECOVERY only. It used to stand on both arms
+    // (here and in the claims below), and a pause keeps the count (it is the ownership token, never reset): a
+    // send that had been recovered three times in its life and was then PAUSED by the provider's throttle was
+    // Scheduled with three attempts, which nothing selected, nothing claimed and nothing retired. It waited for
+    // ever with its recipients queued. A waiting send is always due and always claimable; if the run that takes
+    // it dies, the row is Sending with its attempts used, recovery refuses it and RetireExhaustedAsync fails it.
+    //
     // Due predicates. The jobs MUST select through these rather than writing their own Where, so
     // "what the job picked up" and "what the claim will accept" cannot drift apart. A job whose
     // selection is wider than the claim just wastes a round trip; a job whose selection is narrower
@@ -101,36 +108,32 @@ public static class SendClaims
     {
         var stale = now - ClaimTimeout;
         return db.NewsLetterSends.Where(s =>
-            s.ClaimAttempts < MaxAttempts &&
-            ((s.Status == NewsLetterSendStatus.Scheduled && s.ScheduledAt <= now) ||
-             (s.Status == NewsLetterSendStatus.Sending && s.ClaimedAt != null && s.ClaimedAt < stale)));
+            (s.Status == NewsLetterSendStatus.Scheduled && s.ScheduledAt <= now) ||
+            (s.Status == NewsLetterSendStatus.Sending && s.ClaimedAt != null && s.ClaimedAt < stale && s.ClaimAttempts < MaxAttempts));
     }
 
     public static IQueryable<ECard> DueECards(IPRODbContext db, DateTime now)
     {
         var stale = now - ClaimTimeout;
         return db.ECards.Where(c =>
-            c.ClaimAttempts < MaxAttempts &&
-            ((c.Status == ECardStatuses.Scheduled && c.ScheduledAt <= now) ||
-             (c.Status == ECardStatuses.Sending && c.ClaimedAt != null && c.ClaimedAt < stale)));
+            (c.Status == ECardStatuses.Scheduled && c.ScheduledAt <= now) ||
+            (c.Status == ECardStatuses.Sending && c.ClaimedAt != null && c.ClaimedAt < stale && c.ClaimAttempts < MaxAttempts));
     }
 
     public static IQueryable<ELetter> DueELetters(IPRODbContext db, DateTime now)
     {
         var stale = now - ClaimTimeout;
         return db.ELetters.Where(l =>
-            l.ClaimAttempts < MaxAttempts &&
-            ((l.Status == ELetterStatuses.Scheduled && l.ScheduledAt <= now) ||
-             (l.Status == ELetterStatuses.Sending && l.ClaimedAt != null && l.ClaimedAt < stale)));
+            (l.Status == ELetterStatuses.Scheduled && l.ScheduledAt <= now) ||
+            (l.Status == ELetterStatuses.Sending && l.ClaimedAt != null && l.ClaimedAt < stale && l.ClaimAttempts < MaxAttempts));
     }
 
     public static IQueryable<PollSend> DuePollSends(IPRODbContext db, DateTime now)
     {
         var stale = now - ClaimTimeout;
         return db.PollSends.Where(s =>
-            s.ClaimAttempts < MaxAttempts &&
-            ((s.Status == PollSendStatus.Scheduled && s.ScheduledAt <= now) ||
-             (s.Status == PollSendStatus.Sending && s.ClaimedAt != null && s.ClaimedAt < stale)));
+            (s.Status == PollSendStatus.Scheduled && s.ScheduledAt <= now) ||
+            (s.Status == PollSendStatus.Sending && s.ClaimedAt != null && s.ClaimedAt < stale && s.ClaimAttempts < MaxAttempts));
     }
 
     // ---------------------------------------------------------------------------------------
@@ -167,8 +170,7 @@ public static class SendClaims
         // Arm 1: nobody has run this yet.
         var fresh = await db.NewsLetterSends
             .Where(s => s.Id == id
-                     && s.Status == NewsLetterSendStatus.Scheduled
-                     && s.ClaimAttempts < MaxAttempts)
+                     && s.Status == NewsLetterSendStatus.Scheduled)
             .ExecuteUpdateAsync(u => u
                 .SetProperty(s => s.Status, NewsLetterSendStatus.Sending)
                 .SetProperty(s => s.ClaimedAt, now), ct);
@@ -194,8 +196,7 @@ public static class SendClaims
         // Arm 1: nobody has run this yet.
         var fresh = await db.ECards
             .Where(c => c.Id == id
-                     && c.Status == ECardStatuses.Scheduled
-                     && c.ClaimAttempts < MaxAttempts)
+                     && c.Status == ECardStatuses.Scheduled)
             .ExecuteUpdateAsync(u => u
                 .SetProperty(c => c.Status, ECardStatuses.Sending)
                 .SetProperty(c => c.ClaimedAt, now), ct);
@@ -221,8 +222,7 @@ public static class SendClaims
         // Arm 1: nobody has run this yet.
         var fresh = await db.ELetters
             .Where(l => l.Id == id
-                     && l.Status == ELetterStatuses.Scheduled
-                     && l.ClaimAttempts < MaxAttempts)
+                     && l.Status == ELetterStatuses.Scheduled)
             .ExecuteUpdateAsync(u => u
                 .SetProperty(l => l.Status, ELetterStatuses.Sending)
                 .SetProperty(l => l.ClaimedAt, now), ct);
@@ -248,8 +248,7 @@ public static class SendClaims
         // Arm 1: nobody has run this yet.
         var fresh = await db.PollSends
             .Where(s => s.Id == id
-                     && s.Status == PollSendStatus.Scheduled
-                     && s.ClaimAttempts < MaxAttempts)
+                     && s.Status == PollSendStatus.Scheduled)
             .ExecuteUpdateAsync(u => u
                 .SetProperty(s => s.Status, PollSendStatus.Sending)
                 .SetProperty(s => s.ClaimedAt, now), ct);

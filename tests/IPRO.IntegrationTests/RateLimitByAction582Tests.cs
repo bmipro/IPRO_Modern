@@ -352,8 +352,46 @@ public class RateLimitByAction582Tests : IClassFixture<RateLimitByAction582Tests
         Assert.Equal(HttpStatusCode.TooManyRequests, (await SendAsync(_servers.Web, HttpMethod.Get, "/", visitor)).Status);
 
         using var settings = JsonDocument.Parse(Read(@"src\IPRO.Web\appsettings.json"));
-        Assert.Equal(new[] { "*:/builder-api/*" },
+        // 683 (W06-05): and the two mail providers' report doors (their own test is the next one).
+        Assert.Equal(new[] { "*:/builder-api/*", "post:/sesemailevents", "post:/azureemailevents" },
             settings.RootElement.GetProperty("IpRateLimiting").GetProperty("EndpointWhitelist").EnumerateArray().Select(e => e.GetString()).ToArray());
+    }
+
+    // 683 (W06-05): Amazon and Azure report each delivery, bounce and complaint with a POST of its own, from a
+    // handful of addresses. A newsletter to 500 people is 500 reports inside a minute; the 121st from one address
+    // was answered 429, Amazon tries three more times in a minute and then discards the report, and a bounce or a
+    // complaint lost that way leaves the address mailable. The two doors are not counted (a shared secret, and for
+    // Amazon a signature, decide there); the same address is still counted everywhere else, and so is any other
+    // way of spelling or calling those doors.
+    [Fact]
+    public async Task The_mail_providers_report_doors_are_not_counted_against_one_address_and_everything_else_is()
+    {
+        var amazon = NewVisitor();
+        for (var i = 0; i < 125; i++)
+            Assert.Contains("SesEmailEventsController.Index (", await ReachedAsync(_servers.Web, HttpMethod.Post, "/SesEmailEvents", amazon));
+        var azure = NewVisitor();
+        for (var i = 0; i < 125; i++)
+            Assert.Contains("AzureEmailEventsController.Index (", await ReachedAsync(_servers.Web, HttpMethod.Post, "/AzureEmailEvents", azure));
+
+        // The same address on any other page: 120 a minute, as before.
+        for (var i = 0; i < 120; i++)
+            Assert.Contains("HomeController.Index (", await ReachedAsync(_servers.Web, HttpMethod.Get, "/", amazon));
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await SendAsync(_servers.Web, HttpMethod.Get, "/", amazon)).Status);
+
+        // Only the door as the providers are given it: the same action under /portal is counted like any page.
+        var other = NewVisitor();
+        for (var i = 0; i < 120; i++)
+            Assert.NotEqual(HttpStatusCode.TooManyRequests, (await SendAsync(_servers.Web, HttpMethod.Post, "/portal/SesEmailEvents", other)).Status);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await SendAsync(_servers.Web, HttpMethod.Post, "/portal/SesEmailEvents", other)).Status);
+
+        // The development settings repeat the list (that file is not in the repository; checked where it exists).
+        var development = Path.Combine(RepoRoot(), @"src\IPRO.Web\appsettings.Development.json");
+        if (File.Exists(development))
+        {
+            using var settings = JsonDocument.Parse(File.ReadAllText(development));
+            Assert.Equal(new[] { "*:/builder-api/*", "post:/sesemailevents", "post:/azureemailevents" },
+                settings.RootElement.GetProperty("IpRateLimiting").GetProperty("EndpointWhitelist").EnumerateArray().Select(e => e.GetString()).ToArray());
+        }
     }
 
     [Fact]

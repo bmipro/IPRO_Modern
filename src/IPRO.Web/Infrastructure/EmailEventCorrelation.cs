@@ -32,7 +32,8 @@ public sealed class EmailEventCorrelation
     }
 
     public enum TrackedKind { Newsletter, DripStep, ECard, ELetter, Poll, DidYouKnow, Invoice }
-    public readonly record struct TrackedMatch(TrackedKind Kind, int Id, int? ClientId);
+    // SentTo (683, EML-2): the address the tracked row was sent to, where the row keeps one.
+    public readonly record struct TrackedMatch(TrackedKind Kind, int Id, int? ClientId, string? SentTo = null);
 
     // Ordered cheapest-first by expected volume; the first hit wins because a message id belongs to
     // exactly one send.
@@ -40,8 +41,8 @@ public sealed class EmailEventCorrelation
     {
         var newsletter = await _db.NewsLetterRecipients.AsNoTracking()
             .Where(r => r.SendGridMessageId == messageId)
-            .Select(r => new { r.Id, r.ClientId }).FirstOrDefaultAsync();
-        if (newsletter != null) return new TrackedMatch(TrackedKind.Newsletter, newsletter.Id, newsletter.ClientId);
+            .Select(r => new { r.Id, r.ClientId, r.Email }).FirstOrDefaultAsync();
+        if (newsletter != null) return new TrackedMatch(TrackedKind.Newsletter, newsletter.Id, newsletter.ClientId, newsletter.Email);
 
         // A drip send has no ClientId of its own -- it reaches the person through the enrollment,
         // so the client is joined in. Without this join a hard bounce on a drip step would record
@@ -51,24 +52,24 @@ public sealed class EmailEventCorrelation
             .Join(_db.DripCampaignEnrollments.AsNoTracking(),
                   send => send.DripCampaignEnrollmentId,
                   enrollment => enrollment.Id,
-                  (send, enrollment) => new { send.Id, enrollment.ClientId })
+                  (send, enrollment) => new { send.Id, enrollment.ClientId, send.Email })
             .FirstOrDefaultAsync();
-        if (drip != null) return new TrackedMatch(TrackedKind.DripStep, drip.Id, drip.ClientId);
+        if (drip != null) return new TrackedMatch(TrackedKind.DripStep, drip.Id, drip.ClientId, drip.Email);
 
         var ecard = await _db.ECardRecipients.AsNoTracking()
             .Where(r => r.SendGridMessageId == messageId)
-            .Select(r => new { r.Id, r.ClientId }).FirstOrDefaultAsync();
-        if (ecard != null) return new TrackedMatch(TrackedKind.ECard, ecard.Id, ecard.ClientId);
+            .Select(r => new { r.Id, r.ClientId, r.Email }).FirstOrDefaultAsync();
+        if (ecard != null) return new TrackedMatch(TrackedKind.ECard, ecard.Id, ecard.ClientId, ecard.Email);
 
         var eletter = await _db.ELetterRecipients.AsNoTracking()
             .Where(r => r.SendGridMessageId == messageId)
-            .Select(r => new { r.Id, r.ClientId }).FirstOrDefaultAsync();
-        if (eletter != null) return new TrackedMatch(TrackedKind.ELetter, eletter.Id, eletter.ClientId);
+            .Select(r => new { r.Id, r.ClientId, r.Email }).FirstOrDefaultAsync();
+        if (eletter != null) return new TrackedMatch(TrackedKind.ELetter, eletter.Id, eletter.ClientId, eletter.Email);
 
         var poll = await _db.PollRecipients.AsNoTracking()
             .Where(r => r.SendGridMessageId == messageId)
-            .Select(r => new { r.Id, r.ClientId }).FirstOrDefaultAsync();
-        if (poll != null) return new TrackedMatch(TrackedKind.Poll, poll.Id, poll.ClientId);
+            .Select(r => new { r.Id, r.ClientId, r.Email }).FirstOrDefaultAsync();
+        if (poll != null) return new TrackedMatch(TrackedKind.Poll, poll.Id, poll.ClientId, poll.Email);
 
         var dyk = await _db.DidYouKnowEmailQueueItems.AsNoTracking()
             .Where(r => r.SendGridMessageId == messageId)
@@ -78,8 +79,8 @@ public sealed class EmailEventCorrelation
         // 452: invoice emails -- the send, a resend, or an overdue reminder.
         var invoiceEmail = await _db.ClientInvoiceEmails.AsNoTracking()
             .Where(e => e.ProviderMessageId == messageId)
-            .Select(e => new { e.Id, e.ClientId }).FirstOrDefaultAsync();
-        if (invoiceEmail != null) return new TrackedMatch(TrackedKind.Invoice, invoiceEmail.Id, invoiceEmail.ClientId);
+            .Select(e => new { e.Id, e.ClientId, e.ToEmail }).FirstOrDefaultAsync();
+        if (invoiceEmail != null) return new TrackedMatch(TrackedKind.Invoice, invoiceEmail.Id, invoiceEmail.ClientId, invoiceEmail.ToEmail);
 
         return null;
     }
@@ -106,9 +107,10 @@ public sealed class EmailEventCorrelation
     public async Task<bool> SuppressUntrackedAsync(int clientId, int agentUserId, bool hardBounce, string provider)
     {
         var client = await _db.Clients.FirstOrDefaultAsync(c => c.Id == clientId && c.AgentUserId == agentUserId);
-        if (client == null || client.EmailOptOutAt.HasValue) return false;
-        await _consent.SuppressAllAsync(client, $"{provider}:{(hardBounce ? "bounced" : "spamreport")}:untracked");
-        return true;
+        if (client == null) return false;
+        // 683 (W06-02): an opted-out client is passed on too; the service ends "keep my greetings" for them.
+        var result = await _consent.SuppressAllAsync(client, $"{provider}:{(hardBounce ? "bounced" : "spamreport")}:untracked");
+        return !result.WasAlreadySuppressed;
     }
 
     // A hard bounce: the address does not exist. Continuing to mail it is what ends a sending account
@@ -120,6 +122,21 @@ public sealed class EmailEventCorrelation
 
         var client = await _db.Clients.FirstOrDefaultAsync(c => c.Id == clientId);
         if (client is null) return;
+
+        // 683 (EML-2): the address that does not exist is the one the MESSAGE went to. When the client's address
+        // has changed since (they changed it in the portal, the adviser corrected it, or an invoice went to a
+        // typed address), a late bounce from the old one used to opt the client out of everything at an address
+        // that works. The row itself is still recorded as bounced; only the client-wide opt-out is skipped. The
+        // comparison is with the ROW's address, never with what the provider reports. A row that keeps no address
+        // (Did You Know) is treated as before.
+        if (!string.IsNullOrWhiteSpace(match.SentTo)
+            && IPRO.Utility.CanonicalEmail.Canonical(match.SentTo) != IPRO.Utility.CanonicalEmail.Canonical(client.Email))
+        {
+            _logger.LogWarning(
+                "{Provider} reported a hard bounce for a message sent to an address client {ClientId} no longer has (message {MessageId}); the client is not opted out.",
+                provider.ToUpperInvariant(), clientId, messageId);
+            return;
+        }
 
         var result = await _consent.SuppressAllAsync(client, $"{provider}:bounced:{match.Kind.ToString().ToLowerInvariant()}");
         if (!result.WasAlreadySuppressed)

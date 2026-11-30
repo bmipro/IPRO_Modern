@@ -258,11 +258,16 @@ public class PublicWebsiteController : Controller
         var pageId = model.PageId.HasValue && await _db.WebsitePages.AnyAsync(p => p.Id == model.PageId && p.AgentWebsiteId == website.Id)
             ? model.PageId
             : null;
+        // 683 (W07-04): a repeat is the SAME thing sent again. The check asked only "this address, this kind of
+        // form, in the last five minutes", so a visitor's second, different message was thrown away and the page
+        // said it was sent. A sign-up or a download request carries no message, so a double press is still a repeat.
         var duplicateCutoff = DateTime.UtcNow.AddMinutes(-5);
+        var sentMessage = model.Message;
         if (await _db.WebsiteLeads.AnyAsync(l =>
                 l.AgentUserId == website.AgentUserId &&
                 l.Email == model.Email &&
                 l.SubmissionType == submissionType &&
+                l.Message == sentMessage &&
                 l.CreatedAt >= duplicateCutoff))
         {
             // Suppressed as a repeat within 5 minutes: NOTHING is created here -- no lead, no client,
@@ -742,11 +747,51 @@ public class PublicWebsiteController : Controller
         var pageId = model.PageId.HasValue && await _db.WebsitePages.AnyAsync(p => p.Id == model.PageId && p.AgentWebsiteId == website.Id)
             ? model.PageId
             : null;
+        // 683 (W07-04): what was answered is worked out BEFORE the repeat check, because the check needs it. Every
+        // custom form is the one lead type, so "this address sent a custom form in the last five minutes" threw
+        // away a second, different form (and the same form with other answers) while the page said it was sent.
+        // A repeat is this form with these answers; a lead has no form id of its own, its answer rows do.
+        var summaryLines = new List<string>();
+        var answerRows = new List<WebsiteFormSubmissionAnswer>();
+        var sortOrder = 0;
+        foreach (var field in fields.Where(f => f.FieldType != WebsiteFormFieldTypes.Section))
+        {
+            if (!postedAnswers.TryGetValue(field.Id, out var values) || values.Count == 0) continue;
+
+            var validValues = values;
+            if (WebsiteFormFieldTypes.SupportsOptions(field.FieldType))
+            {
+                var validOptionTexts = options.Where(o => o.WebsiteFormFieldId == field.Id).Select(o => o.Text).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                validValues = values.Where(v => validOptionTexts.Contains(v)).ToList();
+                if (validValues.Count == 0) continue;
+            }
+
+            var joined = Truncate(string.Join(", ", validValues), 4000);
+            summaryLines.Add($"{field.Label}: {joined}");
+            answerRows.Add(new WebsiteFormSubmissionAnswer
+            {
+                WebsiteFormId = form.Id,
+                WebsiteFormFieldId = field.Id,
+                FieldLabel = field.Label,
+                FieldType = field.FieldType,
+                Value = joined,
+                SortOrder = sortOrder++
+            });
+        }
+
+        var sourcePage = returnPath.Length > 500 ? returnPath[..500] : returnPath;
+        var answersText = Truncate(string.Join(Environment.NewLine, summaryLines), 4000);
+        var thisFormId = form.Id;
+        var noAnswers = answerRows.Count == 0;
         var duplicateCutoff = DateTime.UtcNow.AddMinutes(-5);
         if (await _db.WebsiteLeads.AnyAsync(l =>
                 l.AgentUserId == website.AgentUserId &&
                 l.Email == model.Email &&
                 l.SubmissionType == WebsiteLeadTypes.CustomForm &&
+                l.Message == answersText &&
+                (noAnswers
+                    ? l.SourcePage == sourcePage
+                    : _db.WebsiteFormSubmissionAnswers.Any(a => a.WebsiteLeadId == l.Id && a.WebsiteFormId == thisFormId)) &&
                 l.CreatedAt >= duplicateCutoff))
         {
             return LocalRedirect(AddResult(returnPath, "submitted", "form", "formId", form.Id.ToString()));
@@ -789,35 +834,6 @@ public class PublicWebsiteController : Controller
             client.UpdatedAt = DateTime.UtcNow;
         }
 
-        var summaryLines = new List<string>();
-        var answerRows = new List<WebsiteFormSubmissionAnswer>();
-        var sortOrder = 0;
-        foreach (var field in fields.Where(f => f.FieldType != WebsiteFormFieldTypes.Section))
-        {
-            if (!postedAnswers.TryGetValue(field.Id, out var values) || values.Count == 0) continue;
-
-            var validValues = values;
-            if (WebsiteFormFieldTypes.SupportsOptions(field.FieldType))
-            {
-                var validOptionTexts = options.Where(o => o.WebsiteFormFieldId == field.Id).Select(o => o.Text).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                validValues = values.Where(v => validOptionTexts.Contains(v)).ToList();
-                if (validValues.Count == 0) continue;
-            }
-
-            var joined = Truncate(string.Join(", ", validValues), 4000);
-            summaryLines.Add($"{field.Label}: {joined}");
-            answerRows.Add(new WebsiteFormSubmissionAnswer
-            {
-                WebsiteFormId = form.Id,
-                WebsiteFormFieldId = field.Id,
-                FieldLabel = field.Label,
-                FieldType = field.FieldType,
-                Value = joined,
-                SortOrder = sortOrder++
-            });
-        }
-
-        var sourcePage = returnPath.Length > 500 ? returnPath[..500] : returnPath;
         var lead = new WebsiteLead
         {
             AgentUserId = website.AgentUserId,
@@ -829,7 +845,7 @@ public class PublicWebsiteController : Controller
             LastName = model.LastName,
             Email = model.Email,
             Phone = model.Phone,
-            Message = Truncate(string.Join(Environment.NewLine, summaryLines), 4000),
+            Message = answersText,
             SourceDomain = NormalizeHost(Request.Host.Host),
             SourcePage = sourcePage,
             Referrer = Truncate(Request.Headers.Referer.ToString(), 1000),
@@ -900,9 +916,12 @@ public class PublicWebsiteController : Controller
         }
 
         var duplicateCutoff = DateTime.UtcNow.AddMinutes(-5);
+        // 683 (W07-04): the same words again are a repeat; a second, different testimonial is kept.
+        var sentBody = model.Body;
         if (await _db.TestimonialSubmissions.AnyAsync(t =>
                 t.AgentUserId == website.AgentUserId &&
                 t.Email == model.Email &&
+                t.Body == sentBody &&
                 t.SubmittedAt >= duplicateCutoff))
         {
             return LocalRedirect(AddResult(returnPath, "submitted", "testimonial"));
@@ -1097,8 +1116,9 @@ public class PublicWebsiteController : Controller
         }
 
         var duplicateCutoff = DateTime.UtcNow.AddMinutes(-5);
+        // 683 (W07-04): the same message again is a repeat; a different one is a new message.
         if (await _db.WebsiteLeads.AnyAsync(l => l.AgentUserId == website.AgentUserId && l.Email == email &&
-                l.SubmissionType == WebsiteLeadTypes.Contact && l.CreatedAt >= duplicateCutoff))
+                l.SubmissionType == WebsiteLeadTypes.Contact && l.Message == message && l.CreatedAt >= duplicateCutoff))
         {
             _logger.LogInformation("Lead form submission from {Email} for adviser {AgentId} suppressed as a duplicate within 5 minutes; nothing was created.", email, website.AgentUserId);
             return View("LeadFormEmbed", thanks);
@@ -1284,10 +1304,13 @@ public class PublicWebsiteController : Controller
     private async Task<IActionResult> BuildWebsiteViewAsync(IPRO.Entities.AgentWebsite website, string? slug)
     {
         var announcementBar = await AnnouncementBarForAsync(website);   // 528
+        // 683 (W07-07): the pages WITHOUT their blocks. Every page view used to load every block of every page of
+        // the site in one join (a fifty-page site's whole content for one page, and for a 404 that draws none);
+        // the navigation, the child lists and the old-address lookup read page columns only. The blocks of the
+        // one page being shown are read below, once that page is known.
         var pages = await _db.WebsitePages
             .AsNoTracking()
             .Where(p => p.AgentWebsiteId == website.Id && p.IsPublished)
-            .Include(p => p.Blocks)
             .OrderBy(p => p.SortOrder)
             .ThenBy(p => p.Title)
             .ToListAsync();
@@ -1352,10 +1375,22 @@ public class PublicWebsiteController : Controller
                     Pages = pages,
                     CurrentPage = null,
                     PageNotFound = true,
-                    CanonicalOrigin = await ResolveCanonicalOriginAsync(website),
+                    // 683 (W07-07): no canonical origin here. A 404 prints no canonical link, no og tags and no
+                    // structured data, so the query that worked it out was spent on every mistyped address.
                     AnnouncementBar = announcementBar
                 });
             }
+        }
+
+        if (currentPage != null)
+        {
+            var shownPageId = currentPage.Id;
+            currentPage.Blocks = await _db.WebsiteContentBlocks
+                .AsNoTracking()
+                .Where(b => b.WebsitePageId == shownPageId)
+                .OrderBy(b => b.SortOrder)
+                .ThenBy(b => b.Id)
+                .ToListAsync();
         }
 
         await TrackPageViewAsync(website, currentPage);

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -119,7 +120,111 @@ public class SweepFixes641Tests
             Assert.Contains("recipient.Email = client.Email.Trim();", Read($@"src\IPRO.Email\{dispatcher}.cs"));
     }
 
+    // ---- 683 (S01-09): the last trial notice is owed once ------------------------------------------------------
+
+    // 683 (S01-09): the stage count rises with the NUMBER of reminder days on the package, so a reminder day added
+    // in SuperAdmin (7,3,1 becomes 14,7,3,1) made one more stage "due" for every adviser whose trial lapsed, however
+    // long ago, and each was told again "Your IPRO portal access is now limited".
+    [Fact]
+    public async Task A_reminder_day_added_to_the_package_sends_nothing_to_a_trial_that_lapsed_long_ago()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var today = DateTime.UtcNow.Date;
+        // Three reminders, "trial ended" and "access is now limited" all went: five notices, the last two months ago.
+        var lapsed = await TrialAdviserAsync(db, trialEnded: today.AddDays(-60), offsets: "7,3,1", noticesSent: 5);
+        var email = new RecordingEmail();
+
+        await TrialJob(db, email).RunAsync();
+        Assert.Empty(email.Sent);   // nothing is owed
+
+        await SetOffsetsAsync(db, lapsed, "14,7,3,1");
+        await TrialJob(db, email).RunAsync();
+        Assert.Empty(email.Sent);
+        await using var fresh = testDb.CreateContext();
+        // The count is brought up to date without an email, so the next run has nothing to decide either.
+        Assert.Equal(6, await fresh.AgentUsers.Where(a => a.Id == lapsed).Select(a => a.TrialRemindersSentCount).SingleAsync());
+    }
+
+    // 683 (S01-09): the other half. The notice still goes once when the grace has just ended (or a daily run or
+    // two was missed), and after it no later stage exists, whatever the package's reminder days become.
+    [Fact]
+    public async Task The_last_trial_notice_goes_once_soon_after_the_grace_ends_and_never_again()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var today = DateTime.UtcNow.Date;
+        // No TrialSettings row: one day of grace. Each of these was last told "your trial has ended" (four notices).
+        var graceEndedToday = await TrialAdviserAsync(db, trialEnded: today.AddDays(-1), offsets: "7,3,1", noticesSent: 4);
+        var missedThreeRuns = await TrialAdviserAsync(db, trialEnded: today.AddDays(-4), offsets: "7,3,1", noticesSent: 4);
+        var missedAMonth = await TrialAdviserAsync(db, trialEnded: today.AddDays(-31), offsets: "7,3,1", noticesSent: 4);
+        Assert.Equal(7, IPRO.Scheduler.TrialReminderJob.NoticeCatchUpDays);
+        var email = new RecordingEmail();
+
+        await TrialJob(db, email).RunAsync();
+        Assert.All(email.Sent, m => Assert.Equal("Your IPRO portal access is now limited", m.Subject));
+        var told = new[] { await AddressAsync(db, graceEndedToday), await AddressAsync(db, missedThreeRuns) };
+        Assert.Equal(told.OrderBy(a => a).ToArray(), email.Sent.Select(m => m.To).OrderBy(a => a).ToArray());
+        await using (var fresh = testDb.CreateContext())
+        {
+            var counts = await fresh.AgentUsers.ToDictionaryAsync(a => a.Id, a => a.TrialRemindersSentCount);
+            Assert.Equal(IPRO.Scheduler.TrialReminderJob.AllNoticesSent, counts[graceEndedToday]);
+            Assert.Equal(IPRO.Scheduler.TrialReminderJob.AllNoticesSent, counts[missedThreeRuns]);
+            Assert.Equal(5, counts[missedAMonth]);   // too late to say it: counted, not sent
+        }
+
+        // A reminder day is added while the first two are still inside the catch-up days: nobody hears it twice.
+        foreach (var id in new[] { graceEndedToday, missedThreeRuns, missedAMonth }) await SetOffsetsAsync(db, id, "14,7,3,1");
+        await TrialJob(db, email).RunAsync();
+        await TrialJob(db, email).RunAsync();
+        Assert.Equal(2, email.Sent.Count);
+    }
+
     // ---- harness -----------------------------------------------------------------------------------------------
+
+    // 683 (S01-09): an adviser on a trial that ended on the given day, never subscribed, whose package has these
+    // reminder days and who has had this many notices.
+    private static async Task<int> TrialAdviserAsync(IPRODbContext db, DateTime trialEnded, string offsets, int noticesSent)
+    {
+        var id = await AdviserAsync(db, active: true, billing: null, paidThrough: null, trialEnds: trialEnded);
+        var agent = await db.AgentUsers.SingleAsync(a => a.Id == id);
+        agent.TrialRemindersSentCount = noticesSent;
+        await db.SaveChangesAsync();
+        await SetOffsetsAsync(db, id, offsets);
+        return id;
+    }
+
+    private static async Task SetOffsetsAsync(IPRODbContext db, int agentId, string offsets)
+    {
+        var packageId = await db.AgentUsers.Where(a => a.Id == agentId).Select(a => a.PackageId).SingleAsync();
+        var package = await db.BillingRules.SingleAsync(r => r.Id == packageId);
+        package.TrialReminderDayOffsets = offsets;
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+    }
+
+    private static Task<string> AddressAsync(IPRODbContext db, int agentId) =>
+        db.AgentUsers.Where(a => a.Id == agentId).Select(a => a.Email).SingleAsync();
+
+    private static IPRO.Scheduler.TrialReminderJob TrialJob(IPRODbContext db, RecordingEmail email) =>
+        new(db, email, new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), NullLogger<IPRO.Scheduler.TrialReminderJob>.Instance);
+
+    private sealed class RecordingEmail : IPRO.Email.IEmailService
+    {
+        public List<(string To, string Subject)> Sent { get; } = new();
+        public Task<bool> SendAsync(string toEmail, string toName, string subject, string htmlBody, string? textBody = null, IDictionary<string, string>? customArgs = null, string? replyToEmail = null, string? replyToName = null, string? listUnsubscribeUrl = null)
+        {
+            Sent.Add((toEmail, subject));
+            return Task.FromResult(true);
+        }
+        public Task<IPRO.Email.EmailSendResult> SendDetailedAsync(string toEmail, string toName, string subject, string htmlBody, string? textBody = null, IDictionary<string, string>? customArgs = null, string? replyToEmail = null, string? replyToName = null, string? listUnsubscribeUrl = null)
+        {
+            Sent.Add((toEmail, subject));
+            return Task.FromResult(IPRO.Email.EmailSendResult.Sent());
+        }
+        public Task<bool> SendBulkAsync(IEnumerable<IPRO.Email.EmailRecipient> recipients, string subject, string htmlBody, string? textBody = null) => Task.FromResult(true);
+        public Task<bool> SendTemplateAsync(string toEmail, string toName, string templateId, object templateData) => Task.FromResult(true);
+    }
 
     private static async Task<int> AdviserAsync(IPRODbContext db, bool active, BillingStatus? billing, DateTime? paidThrough, DateTime? trialEnds, string? timeZone = null)
     {

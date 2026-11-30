@@ -263,6 +263,173 @@ public class PublicForms578Tests : IClassFixture<EdgeFixture>
         public void SaveTempData(HttpContext context, IDictionary<string, object> values) => Values = new Dictionary<string, object>(values);
     }
 
+    // ------------------------------------------------------------------ a repeat is the same thing again --
+
+    // 683 (W07-04): the five-minute repeat check asked only "this address, this kind of form", so a visitor's
+    // second, different message was thrown away while the page said it was sent. A repeat is the same message.
+    [Fact]
+    public async Task A_second_different_message_is_kept_and_only_the_same_one_again_is_a_repeat()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var host = await SeedSiteAsync(db);
+        var cache = new MemoryCache(new MemoryCacheOptions());
+        PublicWebsiteController? earlier = null;
+        async Task SendAsync(string type, string message)
+        {
+            var controller = earlier = NewController(db, host, cache, earlier);
+            var result = await controller.SubmitLead(new WebsiteLeadFormViewModel
+            {
+                SubmissionType = type, ReturnPath = "/contact",
+                FirstName = "Dana", LastName = "Rivers", Email = "dana@example.test", Message = message, ConsentGiven = true,
+                FormStartedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 30,
+                CaptchaToken = ValidCaptcha(controller, 7), CaptchaAnswer = "7"
+            });
+            // Kept or a repeat, the visitor is told the same thing: sent.
+            Assert.StartsWith("/contact?submitted=", Assert.IsType<LocalRedirectResult>(result).Url);
+        }
+
+        await SendAsync(WebsiteLeadTypes.Contact, "Please call me about my RRSP.");
+        await SendAsync(WebsiteLeadTypes.Contact, "Sorry, email is better than a call.");
+        Assert.Equal(new[] { "Please call me about my RRSP.", "Sorry, email is better than a call." },
+            await db.WebsiteLeads.AsNoTracking().OrderBy(l => l.Id).Select(l => l.Message).ToListAsync());
+
+        // Either message again inside five minutes makes nothing more.
+        await SendAsync(WebsiteLeadTypes.Contact, "Sorry, email is better than a call.");
+        await SendAsync(WebsiteLeadTypes.Contact, "  Please call me about my RRSP.  ");
+        Assert.Equal(2, await db.WebsiteLeads.CountAsync());
+
+        // A sign-up carries no message: it is its own kind of form, and a double press on it is still a repeat.
+        await SendAsync(WebsiteLeadTypes.Newsletter, "");
+        await SendAsync(WebsiteLeadTypes.Newsletter, "");
+        Assert.Equal(3, await db.WebsiteLeads.CountAsync());
+        Assert.Equal(1, await db.WebsiteLeads.CountAsync(l => l.SubmissionType == WebsiteLeadTypes.Newsletter));
+    }
+
+    // 683 (W07-04): every custom form is the one lead type, so a second, different form from the same address
+    // (and the same form with other answers) was dropped. A repeat is this form with these answers; the form is
+    // told by the answer rows, so two forms that ask the same question with the same answer are still two.
+    [Fact]
+    public async Task Two_custom_forms_from_one_address_are_two_leads_and_only_the_same_answers_again_are_a_repeat()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var host = await SeedSiteAsync(db);
+        var agentId = await db.AgentWebsites.Where(w => w.CustomDomain == host).Select(w => w.AgentUserId).SingleAsync();
+        var meeting = new WebsiteForm { AgentUserId = agentId, Title = "Request a meeting" };
+        var question = new WebsiteForm { AgentUserId = agentId, Title = "Ask a question" };
+        db.AddRange(meeting, question);
+        await db.SaveChangesAsync();
+        // The same question on both forms: the summary text of the two is then identical.
+        var meetingCompany = new WebsiteFormField { WebsiteFormId = meeting.Id, FieldType = WebsiteFormFieldTypes.Text, Label = "Company", SortOrder = 1 };
+        var questionCompany = new WebsiteFormField { WebsiteFormId = question.Id, FieldType = WebsiteFormFieldTypes.Text, Label = "Company", SortOrder = 1 };
+        db.AddRange(meetingCompany, questionCompany);
+        await db.SaveChangesAsync();
+        var cache = new MemoryCache(new MemoryCacheOptions());
+        PublicWebsiteController? earlier = null;
+        async Task SendAsync(WebsiteForm form, WebsiteFormField field, string answer)
+        {
+            var controller = earlier = NewController(db, host, cache, earlier);
+            var result = await controller.SubmitCustomForm(new WebsiteCustomFormViewModel
+            {
+                WebsiteFormId = form.Id, ReturnPath = "/forms", FirstName = "Dana", Email = "dana@example.test", ConsentGiven = true,
+                FormStartedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 30,
+                CaptchaToken = ValidCaptcha(controller, 9), CaptchaAnswer = "9",
+                Answers = new List<CustomAnswerInput> { new() { FieldId = field.Id, Values = new List<string> { answer } } }
+            });
+            Assert.Equal($"/forms?submitted=form&formId={form.Id}", Assert.IsType<LocalRedirectResult>(result).Url);
+        }
+        Task<int> LeadsAsync() => db.WebsiteLeads.CountAsync(l => l.SubmissionType == WebsiteLeadTypes.CustomForm);
+        Task<int> AnswersOfAsync(WebsiteForm form) => db.WebsiteFormSubmissionAnswers.CountAsync(a => a.WebsiteFormId == form.Id);
+
+        await SendAsync(meeting, meetingCompany, "Rivers Ltd");
+        await SendAsync(question, questionCompany, "Rivers Ltd");   // another form, the same words
+        Assert.Equal(2, await LeadsAsync());
+        Assert.Equal(1, await AnswersOfAsync(meeting));
+        Assert.Equal(1, await AnswersOfAsync(question));
+
+        await SendAsync(meeting, meetingCompany, "Rivers Holdings Inc");   // the same form, other answers
+        Assert.Equal(3, await LeadsAsync());
+        Assert.Equal(2, await AnswersOfAsync(meeting));
+
+        // Each of the three again: nothing more, and no answer row without a lead.
+        await SendAsync(meeting, meetingCompany, "Rivers Ltd");
+        await SendAsync(question, questionCompany, "Rivers Ltd");
+        await SendAsync(meeting, meetingCompany, "Rivers Holdings Inc");
+        Assert.Equal(3, await LeadsAsync());
+        Assert.Equal(2, await AnswersOfAsync(meeting));
+        Assert.Equal(1, await AnswersOfAsync(question));
+    }
+
+    // 683 (W07-04): a form sent with nothing answered has no answer rows to tell it by, so it is told by the page
+    // it was sent from: the same page again is a repeat, another page is not.
+    [Fact]
+    public async Task A_custom_form_sent_with_no_answers_is_a_repeat_only_from_the_same_page()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var host = await SeedSiteAsync(db);
+        var agentId = await db.AgentWebsites.Where(w => w.CustomDomain == host).Select(w => w.AgentUserId).SingleAsync();
+        var form = new WebsiteForm { AgentUserId = agentId, Title = "Call me back" };
+        db.Add(form);
+        await db.SaveChangesAsync();
+        db.Add(new WebsiteFormField { WebsiteFormId = form.Id, FieldType = WebsiteFormFieldTypes.Text, Label = "Best time", SortOrder = 1 });   // not required
+        await db.SaveChangesAsync();
+        var cache = new MemoryCache(new MemoryCacheOptions());
+        PublicWebsiteController? earlier = null;
+        async Task SendFromAsync(string page)
+        {
+            var controller = earlier = NewController(db, host, cache, earlier);
+            var result = await controller.SubmitCustomForm(new WebsiteCustomFormViewModel
+            {
+                WebsiteFormId = form.Id, ReturnPath = page, FirstName = "Dana", Email = "dana@example.test", ConsentGiven = true,
+                FormStartedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 30,
+                CaptchaToken = ValidCaptcha(controller, 9), CaptchaAnswer = "9"
+            });
+            Assert.IsType<LocalRedirectResult>(result);
+        }
+
+        await SendFromAsync("/forms");
+        await SendFromAsync("/contact");
+        Assert.Equal(new[] { "/forms", "/contact" }, await db.WebsiteLeads.AsNoTracking().OrderBy(l => l.Id).Select(l => l.SourcePage).ToListAsync());
+        await SendFromAsync("/forms");
+        await SendFromAsync("/contact");
+        Assert.Equal(2, await db.WebsiteLeads.CountAsync());
+        Assert.Equal(0, await db.WebsiteFormSubmissionAnswers.CountAsync());
+    }
+
+    // 683 (W07-04): the same for a testimonial. The second, different one from the same address is kept for the
+    // adviser to review; the same words again are a repeat.
+    [Fact]
+    public async Task A_second_different_testimonial_is_kept_and_the_same_one_again_is_a_repeat()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var host = await SeedSiteAsync(db);
+        var cache = new MemoryCache(new MemoryCacheOptions());
+        PublicWebsiteController? earlier = null;
+        async Task SendAsync(string body)
+        {
+            var controller = earlier = NewController(db, host, cache, earlier);
+            var result = await controller.SubmitTestimonial(new TestimonialFormViewModel
+            {
+                ReturnPath = "/reviews", FirstName = "Dana", LastName = "Rivers", Email = "dana@example.test", Body = body, ConsentGiven = true,
+                FormStartedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 30,
+                CaptchaToken = ValidCaptcha(controller, 7), CaptchaAnswer = "7"
+            });
+            Assert.Equal("/reviews?submitted=testimonial", Assert.IsType<LocalRedirectResult>(result).Url);
+        }
+
+        await SendAsync("Dana made my first tax return simple.");
+        await SendAsync("A year on, I would still recommend her.");
+        Assert.Equal(new[] { "Dana made my first tax return simple.", "A year on, I would still recommend her." },
+            await db.TestimonialSubmissions.AsNoTracking().OrderBy(t => t.Id).Select(t => t.Body).ToListAsync());
+
+        await SendAsync("A year on, I would still recommend her.");
+        await SendAsync("Dana made my first tax return simple.");
+        Assert.Equal(2, await db.TestimonialSubmissions.CountAsync());
+    }
+
     // ------------------------------------------------------------------ the page shows it --
 
     [Fact]

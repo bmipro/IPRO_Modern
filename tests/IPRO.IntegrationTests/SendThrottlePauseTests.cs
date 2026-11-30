@@ -101,6 +101,81 @@ public class SendThrottlePauseTests
         Assert.Equal(5, send.TotalSent);
     }
 
+    // 683 (audit 2026-11-26, D02-01): a pause keeps the send's attempt count (it is the ownership token, never
+    // reset). A send that had been recovered three times in its life (a restart in the middle of it, three times,
+    // not necessarily in a row) and was then paused by the provider's throttle was Scheduled with its attempts
+    // used: the job's due query did not select it, the claim refused it, and the retirement pass only looks at
+    // Sending rows. It waited for ever with its recipients queued. A waiting send is due and claimable whatever
+    // its count; the limit is on recovering a run that died.
+    [Fact]
+    public async Task A_paused_card_that_has_used_its_recovery_attempts_is_still_picked_up_and_finished()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var cardId = await SeedCardAsync(db, recipientCount: 6);
+        // As after three recoveries: the run now starting holds the third.
+        await db.ECards.Where(c => c.Id == cardId).ExecuteUpdateAsync(u => u.SetProperty(c => c.ClaimAttempts, SendClaims.MaxAttempts));
+
+        // Two go, then the provider starts answering 429: the pass ends and the send is handed back.
+        var throttled = new ThrottlingEmailService { SucceedFirst = 2 };
+        await NewCardDispatcher(db, throttled).DispatchAsync(cardId);
+
+        db.ChangeTracker.Clear();
+        var card = await db.ECards.AsNoTracking().SingleAsync(c => c.Id == cardId);
+        Assert.Equal(ECardStatuses.Scheduled, card.Status);
+        Assert.Null(card.ClaimedAt);
+        Assert.Equal(SendClaims.MaxAttempts, card.ClaimAttempts);   // the pause did not reset it
+        Assert.Equal(2, card.TotalSent);
+        // The job's own due query still picks it up...
+        Assert.Contains(cardId, await SendClaims.DueECards(db, DateTime.UtcNow).Select(c => c.Id).ToListAsync());
+
+        // ...and the next run, with the provider behaving, sends the four that were waiting: nobody twice.
+        var working = new ThrottlingEmailService { SucceedFirst = int.MaxValue };
+        await NewCardDispatcher(db, working).DispatchAsync(cardId);
+
+        db.ChangeTracker.Clear();
+        var rows = await db.ECardRecipients.AsNoTracking().Where(r => r.ECardId == cardId).ToListAsync();
+        Assert.Equal(6, rows.Count(r => r.Status == ECardRecipientStatuses.Sent));
+        Assert.Equal(4, working.Sent.Count);
+        Assert.Empty(throttled.Sent.Intersect(working.Sent));
+        card = await db.ECards.AsNoTracking().SingleAsync(c => c.Id == cardId);
+        Assert.Equal(ECardStatuses.Sent, card.Status);
+        Assert.Equal(6, card.TotalSent);
+        Assert.Null(card.ClaimedAt);
+    }
+
+    // 683 (D02-01): the same for a newsletter.
+    [Fact]
+    public async Task A_paused_newsletter_that_has_used_its_recovery_attempts_is_still_picked_up_and_finished()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var sendId = await SeedNewsletterSendAsync(db, subscriberCount: 5);
+        await db.NewsLetterSends.Where(s => s.Id == sendId).ExecuteUpdateAsync(u => u.SetProperty(s => s.ClaimAttempts, SendClaims.MaxAttempts));
+
+        var throttled = new ThrottlingEmailService { SucceedFirst = 3 };
+        await NewNewsletterDispatcher(db, throttled).DispatchSendAsync(sendId);
+
+        db.ChangeTracker.Clear();
+        var send = await db.NewsLetterSends.AsNoTracking().SingleAsync(s => s.Id == sendId);
+        Assert.Equal(NewsLetterSendStatus.Scheduled, send.Status);
+        Assert.Null(send.ClaimedAt);
+        Assert.Equal(SendClaims.MaxAttempts, send.ClaimAttempts);
+        Assert.Equal(3, send.TotalSent);
+        Assert.Contains(sendId, await SendClaims.DueNewsletterSends(db, DateTime.UtcNow).Select(s => s.Id).ToListAsync());
+
+        var working = new ThrottlingEmailService { SucceedFirst = int.MaxValue };
+        await NewNewsletterDispatcher(db, working).DispatchSendAsync(sendId);
+
+        db.ChangeTracker.Clear();
+        var rows = await db.NewsLetterRecipients.AsNoTracking().Where(r => r.NewsLetterSendId == sendId).ToListAsync();
+        Assert.Equal(5, rows.Count(r => r.Status == NewsLetterRecipientStatus.Sent));
+        Assert.Equal(2, working.Sent.Count);
+        send = await db.NewsLetterSends.AsNoTracking().SingleAsync(s => s.Id == sendId);
+        Assert.Equal(NewsLetterSendStatus.Sent, send.Status);
+        Assert.Equal(5, send.TotalSent);
+    }
+
     [Fact]
     public async Task A_permanent_rejection_still_fails_that_recipient_and_the_run_carries_on()
     {

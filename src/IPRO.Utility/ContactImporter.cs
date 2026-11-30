@@ -38,7 +38,11 @@ public class ContactImporter : IContactImporter
             HasHeaderRecord = true,
             MissingFieldFound = null,
             HeaderValidated = null,
-            TrimOptions = TrimOptions.Trim
+            TrimOptions = TrimOptions.Trim,
+            // 683 (U01-04): a column is found whatever its capitals, spaces, dashes or underscores. Headers were
+            // compared exactly, and iPro's own Clients export writes them without spaces (DateOfBirth, CellPhone,
+            // UnitNumber...): ten columns of an export came back empty at the import, which said "Import complete".
+            PrepareHeaderForMatch = args => HeaderKey(args.Header)
         };
 
         using var csv = new CsvReader(reader, config);
@@ -195,6 +199,18 @@ public class ContactImporter : IContactImporter
         }
         writer.Flush();
         return ms.ToArray();
+    }
+
+    // 683 (U01-04): "Date of Birth", "DateOfBirth", "date_of_birth" and "DATE-OF-BIRTH" are one column.
+    public static string HeaderKey(string? header)
+    {
+        var key = new StringBuilder();
+        foreach (var ch in header ?? string.Empty)
+        {
+            if (char.IsWhiteSpace(ch) || ch == '_' || ch == '-') continue;
+            key.Append(char.ToLowerInvariant(ch));
+        }
+        return key.ToString();
     }
 
     private static string? GetField(CsvReader csv, params string[] fieldNames)

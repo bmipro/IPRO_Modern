@@ -22,6 +22,11 @@ public class TrialReminderJob
         _logger = logger;
     }
 
+    // 683 (S01-09): how many days after the grace ended the last notice may still go (a missed daily run or two),
+    // and the count stored once it has gone.
+    public const int NoticeCatchUpDays = 7;
+    public const int AllNoticesSent = 1000;
+
     public async Task RunAsync()
     {
         var today = DateTime.UtcNow.Date;
@@ -68,6 +73,22 @@ public class TrialReminderJob
                 var graceEndedDue = -daysRemaining >= graceDays ? 1 : 0;
                 var dueCount = reminderDue + trialEndedDue + graceEndedDue;
 
+                // 683 (S01-09): the last notice ("access is now limited") is owed once, soon after the grace ends.
+                // The stage count rises with the NUMBER of reminder days on the package, so adding a reminder day
+                // in SuperAdmin (7,3,1 becomes 14,7,3,1) made one more stage "due" for every adviser whose trial
+                // had lapsed, however long ago, and each was told again that their access is now limited. Later
+                // than NoticeCatchUpDays after the grace ended nothing more is said: the count is brought up to
+                // date without an email.
+                if (graceEndedDue == 1 && (today - trialEndsAt.AddDays(graceDays)).Days > NoticeCatchUpDays)
+                {
+                    if (dueCount > agent.TrialRemindersSentCount)
+                    {
+                        agent.TrialRemindersSentCount = dueCount;
+                        await _db.SaveChangesAsync();
+                    }
+                    continue;
+                }
+
                 if (dueCount > agent.TrialRemindersSentCount)
                 {
                     var sent = graceEndedDue == 1 ? await SendGraceEndedEmailAsync(agent)
@@ -80,7 +101,9 @@ public class TrialReminderJob
                         _logger.LogWarning("Trial notice for agent {AgentId} was not sent; it will be tried again on the next run.", agent.Id);
                         continue;
                     }
-                    agent.TrialRemindersSentCount = dueCount;
+                    // 683 (S01-09): after the last notice there is no later stage, whatever the package's reminder
+                    // days become inside the catch-up days.
+                    agent.TrialRemindersSentCount = graceEndedDue == 1 ? AllNoticesSent : dueCount;
 
                     // Persist THIS agent's counter immediately. Saving once after the loop meant a
                     // transient failure at the end discarded every increment in the batch, and

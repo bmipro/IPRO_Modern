@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using IPRO.DataAccess;
 using IPRO.Entities;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace IPRO.IntegrationTests;
@@ -110,6 +111,69 @@ public class BlobReferenceGuardTests
         var report = await AgentDataEraser.EraseAsync(db, erased.Id);
 
         Assert.Contains(soloUrl, report.Blobs, StringComparer.OrdinalIgnoreCase);
+    }
+
+    // 683 (D01-03): the "is this file still used?" checks run AFTER the rows are gone for good. One of them
+    // failing (a time-out) used to leave the eraser as a failure: the caller wrote "nothing was deleted, use
+    // Activate to restore" over an adviser who no longer existed, and the list of files was lost. A check that
+    // fails keeps its file and names it; the erasure itself is reported as what it is, done.
+    [Fact]
+    public async Task A_check_that_fails_after_the_rows_are_gone_keeps_that_file_and_names_it()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var erased = await SeedAgentAsync(db, "unchecked");
+        var survivor = await SeedAgentAsync(db, "other");
+        const string timesOut = "https://iprostorageprod.blob.core.windows.net/article-media/check-times-out.jpg";
+        const string onlyMine = "https://iprostorageprod.blob.core.windows.net/article-media/checked-only-mine.jpg";
+        db.Add(new Article { AgentUserId = erased.Id, Title = "A", Content = "c", ImageUrl = timesOut });
+        db.Add(new Article { AgentUserId = erased.Id, Title = "B", Content = "c", ImageUrl = onlyMine });
+        db.Add(new Article { AgentUserId = erased.Id, Title = "C", Content = "c", ImageUrl = Url });
+        db.Add(new Article { AgentUserId = survivor.Id, Title = "D", Content = "c", ImageUrl = Url });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var asked = new System.Collections.Generic.List<string>();
+        var report = await AgentDataEraser.EraseAsync(db, erased.Id, referenceCheck: async (context, url, ct) =>
+        {
+            asked.Add(url);
+            if (url == timesOut) throw new TimeoutException("The Command Timeout expired before the operation completed.");
+            return await BlobReferences.IsReferencedAsync(context, url, ct);
+        });
+
+        // The erasure happened, and says so: no exception, the adviser's rows are gone, the other adviser's are not.
+        Assert.True(report.TotalRows > 0);
+        await using var after = testDb.CreateContext();
+        Assert.False(await after.AgentUsers.AnyAsync(a => a.Id == erased.Id));
+        Assert.False(await after.Articles.AnyAsync(a => a.AgentUserId == erased.Id));
+        Assert.Equal(1, await after.Articles.CountAsync(a => a.AgentUserId == survivor.Id));
+
+        // The file whose check failed is kept, and named: not to be deleted, and not claimed to be shared.
+        Assert.Equal(new[] { timesOut }, report.BlobsNotChecked);
+        Assert.DoesNotContain(timesOut, report.Blobs, StringComparer.OrdinalIgnoreCase);
+        Assert.DoesNotContain(timesOut, report.SharedBlobsKept, StringComparer.OrdinalIgnoreCase);
+        // The checks after the failed one still ran, with their ordinary answers.
+        Assert.Contains(timesOut, asked);
+        Assert.Contains(onlyMine, report.Blobs, StringComparer.OrdinalIgnoreCase);
+        Assert.Contains(Url, report.SharedBlobsKept, StringComparer.OrdinalIgnoreCase);
+        Assert.DoesNotContain(Url, report.Blobs, StringComparer.OrdinalIgnoreCase);
+    }
+
+    // 683 (D01-03): with no check given the eraser asks BlobReferences, and nothing is "not checked".
+    [Fact]
+    public async Task An_ordinary_erasure_reports_no_file_as_not_checked()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var erased = await SeedAgentAsync(db, "plain");
+        db.Add(new Article { AgentUserId = erased.Id, Title = "A", Content = "c", ImageUrl = Url });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var report = await AgentDataEraser.EraseAsync(db, erased.Id);
+
+        Assert.Empty(report.BlobsNotChecked);
+        Assert.Contains(Url, report.Blobs, StringComparer.OrdinalIgnoreCase);
     }
 
     private static async Task<AgentUser> SeedAgentAsync(IPRODbContext db, string tag)

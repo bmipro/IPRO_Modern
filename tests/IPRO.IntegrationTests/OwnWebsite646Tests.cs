@@ -172,6 +172,36 @@ public class OwnWebsite646Tests
         Assert.Equal(1, await db.WebsiteLeads.CountAsync());
     }
 
+    // 683 (W07-04): the repeat check asked only "this address sent a contact form in the last five minutes", so a
+    // second, different message was thanked and thrown away. A repeat is the same message again.
+    [Fact]
+    public async Task A_second_different_message_from_the_same_address_is_kept_and_the_same_one_again_is_not()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var seed = await SeedSiteAsync(db);
+        await OwnWebsitePreference.ChooseAsync(db, seed.AgentId, "https://www.yourfirm.ca");
+        var key = (await OwnWebsitePreference.GetAsync(db, seed.AgentId))!.FormKey;
+        async Task SendAsync(string message)
+        {
+            var view = Assert.IsType<ViewResult>(await NewController(db, "app.example.test").SubmitLeadForm(key, Message(m => m.Message = message)));
+            Assert.True(Assert.IsType<LeadFormEmbedViewModel>(view.Model).Sent);   // kept or a repeat, the visitor is thanked
+        }
+
+        await SendAsync("Please call me.");
+        await SendAsync("Actually, email me instead.");
+        Assert.Equal(new[] { "Please call me.", "Actually, email me instead." },
+            await db.WebsiteLeads.AsNoTracking().OrderBy(l => l.Id).Select(l => l.Message).ToListAsync());
+        // One person, one client, and the adviser's timeline has both messages.
+        var client = await db.Clients.AsNoTracking().SingleAsync(c => c.AgentUserId == seed.AgentId);
+        Assert.Equal(2, await db.ClientComments.CountAsync(c => c.ClientId == client.Id));
+
+        await SendAsync("Actually, email me instead.");
+        await SendAsync("Please call me.");
+        Assert.Equal(2, await db.WebsiteLeads.CountAsync());
+        Assert.Equal(2, await db.ClientComments.CountAsync(c => c.ClientId == client.Id));
+    }
+
     // ---- sign-up, billing, the portal, the marketing pages --------------------------------------------
 
     [Fact]

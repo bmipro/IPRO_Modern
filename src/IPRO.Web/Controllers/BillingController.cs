@@ -286,17 +286,38 @@ public class BillingController : Controller
         => decimal.TryParse(raw, System.Globalization.NumberStyles.Number,
             System.Globalization.CultureInfo.InvariantCulture, out amount);
 
+    // 691: the body has a size, and a body that is not JSON is answered 400; it used to be a server error (500, with
+    // a stack trace in the log) for anything a stranger posted here.
+    [RequestSizeLimit(IPRO.Web.Infrastructure.WebhookBodies.MostBytes)]
     [AllowAnonymous, HttpPost("/billing/webhook")]
     public async Task<IActionResult> Webhook()
     {
-        using var reader = new StreamReader(Request.Body);
-        var payload = await reader.ReadToEndAsync();
+        string payload;
+        try
+        {
+            using var reader = new StreamReader(Request.Body);
+            payload = await reader.ReadToEndAsync();
+        }
+        catch (BadHttpRequestException tooLarge)
+        {
+            return StatusCode(tooLarge.StatusCode);   // 413: larger than any notice PayPal sends
+        }
         if (string.IsNullOrWhiteSpace(payload))
         {
             return BadRequest();
         }
 
-        using var document = JsonDocument.Parse(payload);
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(payload);
+        }
+        catch (JsonException)
+        {
+            return BadRequest();
+        }
+        using var parsed = document;
+        if (document.RootElement.ValueKind != JsonValueKind.Object) return BadRequest();
         var eventType = document.RootElement.TryGetProperty("event_type", out var eventTypeElement)
             ? eventTypeElement.GetString() ?? string.Empty
             : string.Empty;

@@ -17,4 +17,11 @@ public static class BillingGatePaths
         && (path.Equals("/Clients/ExportCsv", StringComparison.OrdinalIgnoreCase)
             || path.Equals("/ClientInvoices/Export", StringComparison.OrdinalIgnoreCase)
             || path.Equals("/WebsiteLeads/Export", StringComparison.OrdinalIgnoreCase));
+
+    // 683 (W10-02): where the gate sends a session it limits. The owner goes to Billing, where the account is
+    // renewed. A team member may not open Billing, so they go to the one portal page left open to them that has
+    // the menu, Change Password and Logout, and are told why.
+    public const string TeamMemberLanding = "/portal/Account/Profile";
+    public const string TeamMemberNotice = "This account's subscription has ended. Only the account owner can renew it. Until then you can change your password or sign out.";
+    public static string GatedLanding(bool teamMember) => teamMember ? TeamMemberLanding : "/Billing";
 }

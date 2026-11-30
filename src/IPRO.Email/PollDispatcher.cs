@@ -125,13 +125,14 @@ public class PollDispatcher
             }
 
             recipients = eligible
+                .Where(c => ClientFieldLimits.FitsRecipientRow(c.Email))   // 683 (D03-01)
                 .Select(c => new PollRecipient
                 {
                     PollSurveyId = survey.Id,
                     PollSendId = send.Id,
                     ClientId = c.Id,
                     Email = c.Email.Trim().ToLowerInvariant(),
-                    RecipientName = $"{c.FirstName} {c.LastName}".Trim(),
+                    RecipientName = ClientFieldLimits.RecipientName(c.FirstName, c.LastName),
                     Status = PollRecipientStatus.Queued,
                     VoteToken = Guid.NewGuid().ToString("N")
                 })

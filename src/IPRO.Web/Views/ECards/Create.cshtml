@@ -5,6 +5,11 @@
     var agentNow = ViewBag.AgentNow as DateTime? ?? DateTime.Now;
     var scheduledMinValue = agentNow.ToString("yyyy-MM-ddTHH:mm");
     var scheduledDefaultValue = agentNow.AddHours(1).ToString("yyyy-MM-ddTHH:mm");
+    // 694: set when the server refused the send; the form is drawn again with what was posted, not from scratch.
+    var posted = ViewBag.Posted as IPRO.Web.Infrastructure.PostedSend;
+    var sendLater = posted is { SendNow: false };
+    // The design that is ticked: the posted one while it is still on offer, else the first.
+    var chosenKey = templates.Any(t => t.Key == posted?.Design) ? posted!.Design : templates.FirstOrDefault()?.Key;
 }
 
 <div class="d-flex justify-content-between align-items-start mb-4">
@@ -58,7 +63,7 @@
                   <label class="occasion-choice" title="@template.Name">
                     <input type="radio" name="occasion" value="@template.Key" class="d-none occasion-input"
                            data-header="@template.DefaultHeaderText" data-message="@template.DefaultMessage" data-greeting="@greeting"
-                           checked="@(template.Key == templates.First().Key ? "checked" : null)" />
+                           checked="@(template.Key == chosenKey ? "checked" : null)" />
                     @if (template.IsArtwork)
                     {
                       @* The whole picture, letterboxed on the card's own ground -- never cropped (some are square, some wide). *@
@@ -84,11 +89,11 @@
         <div class="card-body p-4">
           <div class="mb-3">
             <label for="f-subject" class="form-label fw-semibold">Email subject</label>
-            <input id="f-subject" name="subject" class="form-control" maxlength="200" required />
+            <input id="f-subject" name="subject" class="form-control" maxlength="200" value="@(posted?.Subject)" required />
           </div>
           <div id="messageField">
             <label for="messageInput" class="form-label fw-semibold">Your message <span class="text-muted fw-normal">(shows on the card itself)</span></label>
-            <textarea id="messageInput" name="message" class="form-control" rows="4" maxlength="600" placeholder="A short personal note..."></textarea>
+            <textarea id="messageInput" name="message" class="form-control" rows="4" maxlength="600" placeholder="A short personal note...">@(posted?.Text)</textarea>
           </div>
           @* 546: for designs whose words are part of the picture. Filled in by the script below. *@
           <div id="greetingNote" class="alert alert-info small mt-3 mb-0" hidden></div>
@@ -117,7 +122,7 @@
               {
                 var name = $"{client.FirstName} {client.LastName}".Trim();
                 <div class="form-check client-row" data-search="@($"{name} {client.Email}".ToLowerInvariant())">
-                  <input class="form-check-input" type="checkbox" name="clientIds" value="@client.Id" id="client_@client.Id" />
+                  <input class="form-check-input" type="checkbox" name="clientIds" value="@client.Id" id="client_@client.Id" checked="@(posted?.ClientIds.Contains(client.Id) == true ? "checked" : null)" />
                   <label class="form-check-label" for="client_@client.Id">@name <span class="text-muted small">@client.Email</span></label>
                 </div>
               }
@@ -134,20 +139,20 @@
           <div class="row g-3">
             <div class="col-md-6">
               <div class="timing-option">
-                <input class="form-check-input" type="radio" name="sendNow" id="sendNow" value="true" checked />
+                <input class="form-check-input" type="radio" name="sendNow" id="sendNow" value="true" checked="@(sendLater ? null : "checked")" />
                 <label class="form-check-label" for="sendNow"><strong>Send now</strong><span>Queued for the next send cycle.</span></label>
               </div>
             </div>
             <div class="col-md-6">
               <div class="timing-option">
-                <input class="form-check-input" type="radio" name="sendNow" id="sendLater" value="false" />
+                <input class="form-check-input" type="radio" name="sendNow" id="sendLater" value="false" checked="@(sendLater ? "checked" : null)" />
                 <label class="form-check-label" for="sendLater"><strong>Schedule for later</strong><span>Pick a date and time.</span></label>
               </div>
             </div>
           </div>
           <div class="mt-3">
             <label for="scheduledAtInput" class="form-label fw-semibold">Scheduled date &amp; time</label>
-            <input id="scheduledAtInput" name="scheduledAt" type="datetime-local" class="form-control" value="@scheduledDefaultValue" min="@scheduledMinValue" disabled />
+            <input id="scheduledAtInput" name="scheduledAt" type="datetime-local" class="form-control" value="@(posted?.ScheduledAtValue ?? scheduledDefaultValue)" min="@scheduledMinValue" disabled="@(sendLater ? null : "disabled")" />
           </div>
         </div>
       </div>

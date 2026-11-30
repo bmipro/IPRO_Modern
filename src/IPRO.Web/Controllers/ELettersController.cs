@@ -70,17 +70,21 @@ public class ELettersController : Controller
             TempData["Error"] = "Enter a subject and letter body, and select at least one client.";
             await LoadCreateContextAsync();
             ViewBag.SelectedTemplate = await ResolveTemplateAsync(templateKey);
+            ViewBag.Posted = PostedSend.Of(templateKey, subject, body, selectedIds, sendNow, scheduledAt);   // 694
             return View();
         }
 
-        var clients = await _db.Clients
+        var clients = (await _db.Clients
             .Where(c => c.AgentUserId == AgentId && selectedIds.Contains(c.Id) && !string.IsNullOrWhiteSpace(c.Email))
-            .ToListAsync();
+            .ToListAsync())
+            .Where(c => ClientFieldLimits.FitsRecipientRow(c.Email))   // 683 (D03-01): an address too long for a recipient row
+            .ToList();
         if (clients.Count == 0)
         {
             TempData["Error"] = "None of the selected clients have an email address on file.";
             await LoadCreateContextAsync();
             ViewBag.SelectedTemplate = await ResolveTemplateAsync(templateKey);
+            ViewBag.Posted = PostedSend.Of(templateKey, subject, body, selectedIds, sendNow, scheduledAt);   // 694
             return View();
         }
 
@@ -112,7 +116,7 @@ public class ELettersController : Controller
                 ELetterId = letter.Id,
                 ClientId = c.Id,
                 Email = c.Email.Trim().ToLowerInvariant(),
-                RecipientName = $"{c.FirstName} {c.LastName}".Trim()
+                RecipientName = ClientFieldLimits.RecipientName(c.FirstName, c.LastName)
             }).ToList();
             letter.TotalRecipients = recipients.Count;
             _db.ELetterRecipients.AddRange(recipients);

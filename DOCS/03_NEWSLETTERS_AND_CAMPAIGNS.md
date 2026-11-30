@@ -56,6 +56,8 @@ The newsletter is reusable. Each send creates a separate send record with its ow
 3. Check the agent's current profile email, including spam or junk folders.
 4. Correct any formatting or links before sending to clients.
 
+An account can send 10 test emails an hour, counted across all its newsletters. After that the page says "You have sent 10 test emails in the last hour. Please try again later."
+
 ## What Your Clients See in Their Inbox
 
 The web address in the newsletter's header and contact line is your custom domain once it is live, written as you set
@@ -65,7 +67,9 @@ Every newsletter and drip campaign email goes out with your business name at the
 
 At the foot of every newsletter and drip campaign email your clients see why they are receiving it, your company name and mailing address (from **My Profile**), an unsubscribe link, and "Sent with iPro on behalf of" your company. That is what Canada's anti-spam law asks of a commercial email. E-cards, e-letters, polls, Did You Know emails and testimonial requests close with the same lines.
 
-A client who clicks the unsubscribe link lands on their email preferences page. It confirms they are unsubscribed and offers two choices: keep receiving birthday and anniversary greetings only, or **Resubscribe to everything** if they clicked by mistake. Only the client can make either choice; you cannot resubscribe them yourself.
+A client who clicks the unsubscribe link lands on their email preferences page. It confirms they are unsubscribed and offers two choices: keep receiving birthday and anniversary greetings only, or **Resubscribe to everything** if they clicked by mistake. Only the client can make either choice; you cannot resubscribe them yourself. Greetings kept this way end if a card to them bounces, if they report one as spam, or if they press the Unsubscribe button their mail app shows on it; they can tick the box again on their preferences page.
+
+If the person was already deleted from your Clients when they press Unsubscribe in an old newsletter, their choice is still kept for 30 days (as long as Recently Deleted keeps them): restore them, or add or import their address again, and they come back unsubscribed.
 
 ## Choose the Audience
 
@@ -92,6 +96,8 @@ Only clients with usable email addresses are included. All three audience choice
 4. Confirm the schedule.
 
 To stop a future send, open the newsletter's send history and select **Cancel** before dispatch begins.
+
+A newsletter goes once to the same people. Pressing **Confirm Send** a second time, or asking again for the same newsletter to the same audience for a time within ten minutes of the first, sends nothing more, and the page says "A send of this newsletter to the same people is already scheduled or going out. Nothing new was sent." A different audience is a different send; so is the same audience at another time, or after you cancel the first one.
 
 ## Review Delivery Tracking
 

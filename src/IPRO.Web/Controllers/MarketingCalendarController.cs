@@ -45,25 +45,42 @@ public class MarketingCalendarController : Controller
 
         // 638 (found 2026-11-20 checking DOCS/24): a cancelled send keeps its row, and the calendar showed it on its
         // date as though it would still go out.
+        //
+        // 683 (W05-15): the month is asked for in SQL and only the three values the page shows are read. Every view
+        // used to load every send the adviser ever made, each with its whole newsletter (the email's full HTML), to
+        // keep one month of them. The SQL bounds are a day wide of the month on each side; the exact test on the
+        // adviser's own date stays below, as it was.
+        var fromUtc = monthStartUtc.AddDays(-1);
+        var toUtc = monthEndUtc.AddDays(1);
         var newsletterSends = await _db.NewsLetterSends
-            .Include(s => s.NewsLetter)
-            .Where(s => s.AgentUserId == AgentId && s.Status != IPRO.Entities.NewsLetterSendStatus.Cancelled)
+            .AsNoTracking()
+            .Where(s => s.AgentUserId == AgentId && s.Status != IPRO.Entities.NewsLetterSendStatus.Cancelled
+                        && (s.SentAt ?? s.ScheduledAt) >= fromUtc && (s.SentAt ?? s.ScheduledAt) < toUtc)
+            .Select(s => new { When = s.SentAt ?? s.ScheduledAt, s.NewsLetterId, Subject = s.NewsLetter.Subject })
             .ToListAsync();
         foreach (var send in newsletterSends)
         {
-            var date = LocalDate(send.SentAt ?? send.ScheduledAt);
+            var date = LocalDate(send.When);
             if (date < monthStart || date >= monthEnd) continue;
             events.Add(new MarketingCalendarEvent
             {
                 Date = date,
                 Type = "Newsletter",
-                Title = send.NewsLetter?.Subject is { Length: > 0 } subject ? subject : "Newsletter",
+                Title = send.Subject is { Length: > 0 } subject ? subject : "Newsletter",
                 Url = IPRO.Utility.PortalPaths.To($"/Newsletter/Edit/{send.NewsLetterId}")
             });
         }
 
+        // 683 (W05-15): the same for social posts (whole rows with their text, every one ever dated). A posted post
+        // is an instant; "Schedule for" is a plain date, compared with the month's own dates.
+        var fromDate = monthStart.AddDays(-1);
+        var toDate = monthEnd.AddDays(1);
         var socialPosts = await _db.SocialPostDrafts
-            .Where(p => p.AgentUserId == AgentId && (p.ScheduledAt != null || p.PostedAt != null))
+            .AsNoTracking()
+            .Where(p => p.AgentUserId == AgentId &&
+                        ((p.PostedAt != null && p.PostedAt >= fromUtc && p.PostedAt < toUtc) ||
+                         (p.PostedAt == null && p.ScheduledAt != null && p.ScheduledAt >= fromDate && p.ScheduledAt < toDate)))
+            .Select(p => new { p.Id, p.Topic, p.PostedAt, p.ScheduledAt })
             .ToListAsync();
         foreach (var post in socialPosts)
         {
@@ -81,17 +98,18 @@ public class MarketingCalendarController : Controller
             });
         }
 
+        // 683 (W05-15): three values per recipient row; it used to bring the step's whole email with each one.
         var campaignSends = await _db.DripCampaignStepSends
-            .Include(s => s.DripCampaignStep)
-            .ThenInclude(step => step.DripCampaign)
+            .AsNoTracking()
             .Where(s => s.DripCampaignStep.DripCampaign.AgentUserId == AgentId &&
                         s.SentAt != null && s.SentAt >= monthStartUtc && s.SentAt < monthEndUtc)
+            .Select(s => new { SentAt = s.SentAt!.Value, s.DripCampaignStep.DripCampaignId, s.DripCampaignStep.DripCampaign.Name })
             .ToListAsync();
         foreach (var group in campaignSends.GroupBy(s => new
                  {
-                     Date = LocalDate(s.SentAt!.Value),
-                     s.DripCampaignStep.DripCampaignId,
-                     s.DripCampaignStep.DripCampaign.Name
+                     Date = LocalDate(s.SentAt),
+                     s.DripCampaignId,
+                     s.Name
                  }))
         {
             events.Add(new MarketingCalendarEvent

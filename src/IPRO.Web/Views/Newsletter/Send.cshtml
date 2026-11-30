@@ -196,6 +196,17 @@
     sendLater.addEventListener('change', syncScheduledInput);
     syncScheduledInput();
 
+    // 683 (L01-02): one press. "Send now" sends inside this request, which can take a while, and the button stayed
+    // live the whole time. The server refuses a repeat whatever the page does; this only spares the second press.
+    const sendForm = sendNow.closest('form');
+    let sendPressed = false;
+    if (sendForm) sendForm.addEventListener('submit', (event) => {
+      if (sendPressed) { event.preventDefault(); return; }
+      sendPressed = true;
+      const button = sendForm.querySelector('button[type="submit"]');
+      if (button) { button.setAttribute('aria-disabled', 'true'); button.classList.add('disabled'); }
+    });
+
     // 683 (W05-01): a list and its button say the same thing. Picking in a list selects its button; choosing a
     // button empties the other lists; and the line above Confirm says who it goes to.
     const audAll = document.getElementById('audAll');

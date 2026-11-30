@@ -30,8 +30,9 @@ builder.Services.AddSingleton<ITelemetryInitializer, SensitiveDataTelemetryIniti
 var connStr = builder.Configuration.GetConnectionString("DefaultConnection")!;
 connStr = EnsureMySqlMigrationOptions(connStr);
 
+// 683 (W10-03): a constant, as in the portal; AutoDetect here opened a connection of its own for every request.
 builder.Services.AddDbContext<IPRODbContext>(o =>
-    o.UseMySql(connStr, ServerVersion.AutoDetect(connStr)));
+    o.UseMySql(connStr, IPRO.DataAccess.MySqlVersions.Assumed));
 
 // Dashboard-only view of the same Hangfire storage IPRO.Web writes to - no AddHangfireServer here,
 // since Admin should never run background jobs, only monitor/manage the shared queue.

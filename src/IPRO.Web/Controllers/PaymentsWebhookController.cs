@@ -25,14 +25,26 @@ public class PaymentsWebhookController : Controller
         _logger = logger;
     }
 
+    // 691: a notice without its signature header is refused before its body is read, and the body has a size.
+    [RequestSizeLimit(IPRO.Web.Infrastructure.WebhookBodies.MostBytes)]
     [HttpPost("/payments/stripe/webhook")]
     public async Task<IActionResult> Stripe()
     {
-        using var reader = new StreamReader(Request.Body);
-        var payload = await reader.ReadToEndAsync();
+        var signature = Request.Headers["Stripe-Signature"].ToString();
+        if (string.IsNullOrWhiteSpace(signature)) return BadRequest();
+
+        string payload;
+        try
+        {
+            using var reader = new StreamReader(Request.Body);
+            payload = await reader.ReadToEndAsync();
+        }
+        catch (BadHttpRequestException tooLarge)
+        {
+            return StatusCode(tooLarge.StatusCode);   // 413: larger than any notice Stripe sends
+        }
         if (string.IsNullOrWhiteSpace(payload)) return BadRequest();
 
-        var signature = Request.Headers["Stripe-Signature"].ToString();
         if (!StripeWebhookSignature.IsValid(payload, signature, _stripe.WebhookSecret, DateTimeOffset.UtcNow.ToUnixTimeSeconds()))
         {
             _logger.LogWarning("Stripe webhook rejected: the signature did not verify");

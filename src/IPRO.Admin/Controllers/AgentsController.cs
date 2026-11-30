@@ -1023,6 +1023,16 @@ public class AgentsController : Controller
             }
         }
 
+        // 683 (D01-03): files the eraser could not check are left in storage and named where they will be found
+        // (Warning is captured in production's log; Information is not).
+        var notCheckedNote = string.Empty;
+        if (report.BlobsNotChecked.Count > 0)
+        {
+            _logger.LogWarning("Agent {AgentId} deleted; {Count} file(s) could not be checked for other users and were LEFT in storage: {Files}",
+                id, report.BlobsNotChecked.Count, string.Join(" ", report.BlobsNotChecked));
+            notCheckedNote = $" {report.BlobsNotChecked.Count} file(s) could not be checked and were left in storage; they are listed in the log.";
+        }
+
         // 607: said "PayPal subscription cancelled" every time, also for an account that had none (the owner's
         // deletion of the 599 test account, 2026-10-26).
         var paypalNote = hasActiveSubscription ? "PayPal subscription cancelled" : "no PayPal subscription to cancel";
@@ -1034,10 +1044,10 @@ public class AgentsController : Controller
         await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "AgentDelete",
             $"Agent '{userName}' (id {id}) permanently deleted; {paypalNote}. " +
             $"{report.TotalRows} rows across {report.TableCount} tables; {blobsDeleted}/{report.Blobs.Count} files removed; " +
-            $"{report.SharedBlobsKept.Count} file(s) kept because another agent still references them. {financialNote}");
+            $"{report.SharedBlobsKept.Count} file(s) kept because another agent still references them.{notCheckedNote} {financialNote}");
 
         TempData["Warning"] = $"Agent {userName} deleted: {report.TotalRows} rows across {report.TableCount} tables, " +
-                              $"{blobsDeleted} uploaded files, {paypalNote}. {financialNote}";
+                              $"{blobsDeleted} uploaded files, {paypalNote}. {financialNote}{notCheckedNote}";
         return RedirectToAction(nameof(Index));
     }
 

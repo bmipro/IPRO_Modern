@@ -26,6 +26,14 @@ public static class ClientRecycleBin
 {
     public const int RetentionDays = 30;
 
+    // 683 (D03-01): the name the Recently Deleted list shows, cut to what its column takes (200).
+    public const int DisplayNameMax = 200;
+    public static string DisplayNameOf(string? first, string? last)
+    {
+        var name = $"{first} {last}".Trim();
+        return name.Length <= DisplayNameMax ? name : name[..DisplayNameMax].TrimEnd();
+    }
+
     // A child table whose rows point at a parent row that is ALSO in the snapshot. Its parent id is
     // remapped through the parent's new id; a child whose parent did not come back is skipped.
     private static readonly (string Table, string ParentColumn, string ParentTable)[] ChildLinks =
@@ -85,7 +93,7 @@ public static class ClientRecycleBin
         {
             AgentUserId = client.AgentUserId,
             OriginalClientId = clientId,
-            DisplayName = $"{client.FirstName} {client.LastName}".Trim(),
+            DisplayName = DisplayNameOf(client.FirstName, client.LastName),
             Email = client.Email,
             DeletedAt = now,
             PurgeAfter = now.AddDays(RetentionDays),

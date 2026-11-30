@@ -23,6 +23,10 @@ public static class AdviserSendAllowances
     // on the row of adviser 0, who does not exist: no adviser's erasure ever touches it.
     public const string SignupNotice = "signup-notice";
     public const int Platform = 0;
+    // 683 (W05-13): a newsletter's Test Send. It goes by the platform's own road (the one password resets use), and
+    // nothing limited it: one account pressing it over and over could use up the hour everyone's notices share.
+    public const string NewsletterTest = "newsletter-test";
+    public const int NewsletterTestsAnHour = 10;
 
     public static async Task<bool> TryTakeAsync(IPRODbContext db, int agentUserId, string purpose,
         TimeSpan atMostEvery, int mostInWindow, TimeSpan window, DateTime now)

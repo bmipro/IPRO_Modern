@@ -351,6 +351,47 @@ public class Ses531Tests
         Assert.Null(clients.Single(c => c.Id == delivered.ClientId).EmailOptOutAt);
     }
 
+    // 683 (EML-2): the address that does not exist is the one the MESSAGE went to. A client who has changed their
+    // address since the send was opted out of everything, at the new and working address, by a late bounce from
+    // the old one. The row is still recorded as bounced; a complaint is the person's own word and follows them.
+    [Fact]
+    public async Task A_late_bounce_from_an_address_the_client_has_left_does_not_opt_them_out()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var (moved, movedAndComplained, sameMailbox) = await SeedThreeNewsletterRecipientsAsync(db);
+        // After the newsletter went out two of the three changed their address; the recipient rows keep the old one.
+        await db.Clients.Where(c => c.Id == moved.ClientId).ExecuteUpdateAsync(u => u.SetProperty(c => c.Email, "moved-683@example.test"));
+        await db.Clients.Where(c => c.Id == movedAndComplained.ClientId).ExecuteUpdateAsync(u => u.SetProperty(c => c.Email, "moved-too-683@example.test"));
+        // The third has the same Gmail mailbox, spelled another way on the contact than on the row.
+        await db.NewsLetterRecipients.Where(r => r.Id == sameMailbox.RecipientId).ExecuteUpdateAsync(u => u.SetProperty(r => r.Email, "john.smith683@gmail.com"));
+        await db.Clients.Where(c => c.Id == sameMailbox.ClientId).ExecuteUpdateAsync(u => u.SetProperty(c => c.Email, "JohnSmith683@gmail.com"));
+        db.ChangeTracker.Clear();
+        var trust = new FakeTrust();
+        const string permanent = "\"bounce\":{\"bounceType\":\"Permanent\",\"bounceSubType\":\"General\",\"bouncedRecipients\":[{\"emailAddress\":\"x@example.test\",\"diagnosticCode\":\"smtp; 550 5.1.1 user unknown\"}],\"timestamp\":\"2026-09-30T12:00:00.000Z\"}";
+
+        Assert.IsType<OkResult>(await PostAsync(db, trust, Envelope("Notification", SesEvent("Bounce", "ses-bounce", permanent))));
+        Assert.IsType<OkResult>(await PostAsync(db, trust, Envelope("Notification", SesEvent("Complaint", "ses-complaint", "\"complaint\":{\"complainedRecipients\":[{\"emailAddress\":\"y@example.test\"}],\"complaintFeedbackType\":\"abuse\",\"timestamp\":\"2026-09-30T12:00:00.000Z\"}"))));
+        Assert.IsType<OkResult>(await PostAsync(db, trust, Envelope("Notification", SesEvent("Bounce", "ses-delivery", permanent))));
+        db.ChangeTracker.Clear();
+
+        // The message did bounce: its row says so, whoever the client is today.
+        var rows = await db.NewsLetterRecipients.AsNoTracking().Where(r => new[] { moved.RecipientId, sameMailbox.RecipientId }.Contains(r.Id)).ToListAsync();
+        Assert.All(rows, r => Assert.Equal(NewsLetterRecipientStatus.Bounced, r.Status));
+        Assert.Equal(2, rows.Count);
+
+        var clients = await db.Clients.AsNoTracking().Where(c => new[] { moved.ClientId, movedAndComplained.ClientId, sameMailbox.ClientId }.Contains(c.Id)).ToListAsync();
+        var kept = clients.Single(c => c.Id == moved.ClientId);
+        Assert.Null(kept.EmailOptOutAt);                                   // the new address works; nothing is switched off
+        Assert.Equal(string.Empty, kept.EmailOptOutSource);
+        var complained = clients.Single(c => c.Id == movedAndComplained.ClientId);
+        Assert.NotNull(complained.EmailOptOutAt);                          // "this is spam" follows the person
+        Assert.Equal(EmailOptOutReason.Complaint, EmailOptOut.ReasonOf(complained));
+        var same = clients.Single(c => c.Id == sameMailbox.ClientId);
+        Assert.NotNull(same.EmailOptOutAt);                                // the same mailbox: it does not exist
+        Assert.Equal("ses:bounced:newsletter", same.EmailOptOutSource);
+    }
+
     [Fact]
     public async Task The_endpoint_refuses_anything_it_cannot_trust_and_confirms_only_its_own_topic()
     {

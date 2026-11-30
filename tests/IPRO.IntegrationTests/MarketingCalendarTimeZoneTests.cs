@@ -94,6 +94,72 @@ public class MarketingCalendarTimeZoneTests
         Assert.Equal(("Social", new DateTime(2026, 11, 20)), (post.Type, post.Date));
     }
 
+    // 683 (W05-15): each view of a month loaded every newsletter send the adviser ever made (each with its whole
+    // newsletter, the email's full HTML), every dated social post with its text, and the month's campaign sends
+    // each with its step's whole email, all tracked, to draw one month. The month is asked for in SQL now and only
+    // the values the page shows are read: the same events, and nothing left loaded behind them.
+    [Fact]
+    public async Task A_month_shows_its_own_events_and_loads_no_newsletter_post_or_campaign_to_do_it()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var agentId = await SeedAgentAsync(db, Pacific);
+        var otherId = await SeedAgentAsync(db, Pacific);
+
+        // March.
+        await SeedNewsletterSendAsync(db, agentId, "March newsletter", new DateTime(2026, 3, 10, 18, 0, 0, DateTimeKind.Utc));
+        await SeedSocialPostAsync(db, agentId, "March post", new DateTime(2026, 3, 11, 18, 0, 0, DateTimeKind.Utc));
+        await SeedCampaignSendAsync(db, agentId, "March series", new DateTime(2026, 3, 12, 18, 0, 0, DateTimeKind.Utc));
+        // September: one of each that has gone out, a newsletter still waiting for its time, a post planned for a date.
+        await SeedNewsletterSendAsync(db, agentId, "September newsletter", new DateTime(2026, 9, 15, 18, 0, 0, DateTimeKind.Utc));
+        await SeedSocialPostAsync(db, agentId, "September post", new DateTime(2026, 9, 16, 18, 0, 0, DateTimeKind.Utc));
+        await SeedCampaignSendAsync(db, agentId, "September series", new DateTime(2026, 9, 17, 18, 0, 0, DateTimeKind.Utc));
+        var waiting = new NewsLetter { AgentUserId = agentId, Subject = "Waiting newsletter", Status = NewsLetterStatus.Draft };
+        db.NewsLetters.Add(waiting);
+        await db.SaveChangesAsync();
+        db.NewsLetterSends.Add(new NewsLetterSend
+        {
+            NewsLetterId = waiting.Id, AgentUserId = agentId,
+            Status = NewsLetterSendStatus.Scheduled, ScheduledAt = new DateTime(2026, 9, 25, 18, 0, 0, DateTimeKind.Utc)
+        });
+        db.SocialPostDrafts.Add(new SocialPostDraft
+        {
+            AgentUserId = agentId, Topic = "Planned post", Body = "Soon.", Status = SocialPostStatus.Draft, ScheduledAt = new DateTime(2026, 9, 20)
+        });
+        // A draft with no date at all is on no month.
+        db.SocialPostDrafts.Add(new SocialPostDraft { AgentUserId = agentId, Topic = "Undated draft", Body = "One day." });
+        await db.SaveChangesAsync();
+        // Another adviser's September is their own.
+        await SeedNewsletterSendAsync(db, otherId, "Their newsletter", new DateTime(2026, 9, 15, 18, 0, 0, DateTimeKind.Utc));
+        await SeedSocialPostAsync(db, otherId, "Their post", new DateTime(2026, 9, 16, 18, 0, 0, DateTimeKind.Utc));
+        await SeedCampaignSendAsync(db, otherId, "Their series", new DateTime(2026, 9, 17, 18, 0, 0, DateTimeKind.Utc));
+        db.ChangeTracker.Clear();
+
+        var september = await ListAsync(db, agentId, 2026, 9);
+
+        Assert.Equal(new[]
+        {
+            ("Newsletter", new DateTime(2026, 9, 15), "September newsletter"),
+            ("Social", new DateTime(2026, 9, 16), "September post"),
+            ("Campaign", new DateTime(2026, 9, 17), "September series: sent to 1"),
+            ("Social", new DateTime(2026, 9, 20), "Planned post"),
+            ("Newsletter", new DateTime(2026, 9, 25), "Waiting newsletter")
+        }, september.Select(e => (e.Type, e.Date, e.Title)).ToArray());
+
+        // Nothing of the adviser's history is left loaded in the request: before, every send, every newsletter, every
+        // dated post and the month's steps and campaigns were.
+        Assert.Empty(db.ChangeTracker.Entries<NewsLetterSend>());
+        Assert.Empty(db.ChangeTracker.Entries<NewsLetter>());
+        Assert.Empty(db.ChangeTracker.Entries<SocialPostDraft>());
+        Assert.Empty(db.ChangeTracker.Entries<DripCampaignStepSend>());
+        Assert.Empty(db.ChangeTracker.Entries<DripCampaignStep>());
+        Assert.Empty(db.ChangeTracker.Entries<DripCampaign>());
+
+        // The other months are as they were.
+        Assert.Equal(new[] { "March newsletter", "March post", "March series: sent to 1" }, (await ListAsync(db, agentId, 2026, 3)).Select(e => e.Title).ToArray());
+        Assert.Empty(await ListAsync(db, agentId, 2026, 6));
+    }
+
     // ---- harness ------------------------------------------------------------------------------
 
     private static async Task<List<MarketingCalendarEvent>> ListAsync(IPRODbContext db, int agentId, int year, int month)

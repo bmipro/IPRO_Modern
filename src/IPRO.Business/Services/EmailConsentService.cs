@@ -175,6 +175,18 @@ public class EmailConsentService : IEmailConsentService
     //
     // Idempotent by design: SendGrid redelivers events and a person can click unsubscribe twice.
     // A second pass must not re-retire queue items, re-cancel enrollments, or email the agent again.
+    // 683 (W06-02): the sources that end "keep my greetings" for someone already opted out.
+    public const string OneClickSource = "one-click";
+    public static bool EndsGreetings(string? source)
+    {
+        var value = (source ?? string.Empty).Trim();
+        if (string.Equals(value, OneClickSource, StringComparison.Ordinal)) return true;
+        if (EmailOptOut.ReasonOf(value) != EmailOptOutReason.Unsubscribed) return true;
+        // A provider's own report of the same button ("<provider>:unsubscribe:<kind>", "<provider>:group_unsubscribe:<kind>").
+        var parts = value.Split(':');
+        return parts.Length >= 2 && (parts[1] == "unsubscribe" || parts[1] == "group_unsubscribe");
+    }
+
     public async Task<SuppressionResult> SuppressAllAsync(Client client, string source)
     {
         if (client == null) return new SuppressionResult(true, 0, 0);
@@ -203,6 +215,16 @@ public class EmailConsentService : IEmailConsentService
             if (EmailOptOut.ReasonOf(client) == EmailOptOutReason.Bounced && EmailOptOut.ReasonOf(keptSource) != EmailOptOutReason.Bounced)
             {
                 client.EmailOptOutSource = keptSource;
+                changed = true;
+            }
+            // 683 (W06-02): "keep my greetings" ends when the address bounces, when a card is reported as spam, or
+            // when the mail app's own Unsubscribe button is pressed (the one-click request a greeting card carries).
+            // This branch used to return without looking: the cards went on every year to an address that does not
+            // exist, or to someone who had just reported one as spam. A footer link is not in this list; it opens
+            // the preferences page, where the greetings box is the person's own choice.
+            if (client.GreetingsOptInAt.HasValue && EndsGreetings(keptSource))
+            {
+                client.GreetingsOptInAt = null;
                 changed = true;
             }
             if (changed)

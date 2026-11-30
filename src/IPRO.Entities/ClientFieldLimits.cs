@@ -42,6 +42,27 @@ public static class ClientFieldLimits
         }
     }
 
+    // 683 (D03-01): what the recipient rows of the four senders and of a series step hold. A contact's first and
+    // last name may be 80 characters each, which with the space between is 161, one more than a recipient row's
+    // name takes: the database then refused the save of EVERY recipient of that send, nothing went to anyone, and
+    // the job tried again into the same error. (Contacts saved before the form had limits can be longer still.)
+    public const int RecipientNameMax = 160;
+    public const int RecipientEmailMax = 200;
+
+    // "First Last", cut to what a recipient row takes. The cut is not seen: the email greets by first name.
+    public static string RecipientName(string? first, string? last) => RecipientNameCut($"{first} {last}");
+
+    public static string RecipientNameCut(string? name)
+    {
+        var value = (name ?? string.Empty).Trim();
+        return value.Length <= RecipientNameMax ? value : value[..RecipientNameMax].TrimEnd();
+    }
+
+    // An address cannot be cut (it would be another address): a contact whose address is longer than a recipient
+    // row takes is left out of the send, so one such row no longer stops everyone else's.
+    public static bool FitsRecipientRow(string? email) =>
+        !string.IsNullOrWhiteSpace(email) && email.Trim().Length <= RecipientEmailMax;
+
     // An address a mail server could take: one @ with something on both sides and no spaces. Not a proof it exists.
     public static bool LooksLikeEmail(string? email)
     {

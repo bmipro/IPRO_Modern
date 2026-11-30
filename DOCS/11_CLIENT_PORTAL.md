@@ -36,7 +36,7 @@ An invitation link opens on your own address or on the shared one, not on anothe
 
 ## Revoke Portal Access
 
-A client can change their own details under **My Information** in the portal. Changing the email they sign in with takes their current password; the old address is told by email, and every session signed in under the old address ends, so they sign in again with the new one. The same happens when you correct a client's email on their profile.
+A client can change their own details under **My Information** in the portal. Changing the email they sign in with takes their current password; the old address is told by email, and every session signed in under the old address ends, so they sign in again with the new one. The same happens when you correct a client's email on their profile. The fields have the same lengths as on your own client form (a name 80 characters, a phone number 40, and so on); a longer value is refused with a sentence naming the field.
 
 Click **Revoke Access** on the client's profile at any time. This immediately clears their portal password, so they can no longer log in until re-invited. Any session they have open ends at once, and it stays ended after a new invitation: they sign in again with the password they choose then.
 

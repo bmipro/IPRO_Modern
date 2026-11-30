@@ -741,6 +741,87 @@ public class AuditBatch1678Tests
             await ClientPortalCookieRevalidator.EvaluateAsync(db, clientId.ToString(), agentId.ToString(), "portal-678@example.test", TwoStepGate.Fingerprint(hash)));
     }
 
+    // 683 (EML-2): the notice goes to the address the client has just LEFT. It carried the client's tag, which
+    // means "the client this message went to": when the old mailbox was closed, Amazon's bounce for the notice
+    // opted the client out of everything at the new address.
+    [Fact]
+    public async Task The_notice_to_the_address_a_client_left_is_not_tagged_as_mail_to_that_client()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var agentId = await AgentAsync(db);
+        var clientId = await ClientAsync(db, agentId, "old-eml2@example.test");
+        var hash = new Microsoft.AspNetCore.Identity.PasswordHasher<Client>().HashPassword(new Client(), "Portal-Pass-683");
+        await db.Clients.Where(c => c.Id == clientId).ExecuteUpdateAsync(u => u.SetProperty(c => c.PortalPasswordHash, hash));
+        db.ChangeTracker.Clear();
+
+        var email = new TestEmailRecorder();
+        Assert.IsType<RedirectToActionResult>(await PortalProfile(db, clientId, email).Index(
+            new PortalProfileViewModel { FirstName = "Re", LastName = "Cipient", Email = "new-eml2@example.test", CurrentPassword = "Portal-Pass-683" }));
+
+        var notice = Assert.Single(email.Sent);
+        Assert.Equal("old-eml2@example.test", notice.To);
+        Assert.NotNull(notice.Tags);
+        Assert.False(notice.Tags!.ContainsKey(AdviserSender.ClientTag), "the notice to the old address names the client as its recipient");
+        // Still the adviser's own mail, on the stream such notices travel on.
+        Assert.Equal("portal_email_changed", notice.Tags["ipro_entity"]);
+        Assert.Equal(agentId.ToString(), notice.Tags[AdviserSender.AdviserTag]);
+        Assert.Equal(EmailStreams.Notify, notice.Tags[AdviserSender.StreamTag]);
+    }
+
+    // 683 (D03-01): the client's own profile form had no limits. A name longer than its field was an error page
+    // here (and on production, where the column is wider, it was saved and then stopped the adviser's sends).
+    [Fact]
+    public async Task The_portal_profile_refuses_a_value_too_long_for_its_field_and_says_which()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var agentId = await AgentAsync(db);
+        var clientId = await ClientAsync(db, agentId, "limits-683@example.test");
+        var email = new TestEmailRecorder();
+        Task<Client> RowAsync() => db.Clients.AsNoTracking().SingleAsync(c => c.Id == clientId);
+        static string[] Said(ClientPortalProfileController controller) =>
+            controller.ModelState.TryGetValue(string.Empty, out var entry) ? entry.Errors.Select(e => e.ErrorMessage).ToArray() : Array.Empty<string>();
+
+        var longName = PortalProfile(db, clientId, email);
+        Assert.IsType<ViewResult>(await longName.Index(new PortalProfileViewModel { FirstName = new string('a', 81), LastName = "Cipient", Email = "limits-683@example.test" }));
+        Assert.Equal(new[] { "First name can be at most 80 characters. This one has 81." }, Said(longName));
+        db.ChangeTracker.Clear();
+        Assert.Equal("Re", (await RowAsync()).FirstName);
+
+        // Two at once: each is named, in the form's order.
+        var two = PortalProfile(db, clientId, email);
+        Assert.IsType<ViewResult>(await two.Index(new PortalProfileViewModel
+        {
+            FirstName = "Re", LastName = "Cipient", Email = "limits-683@example.test", CellPhone = new string('5', 41), PostalCode = new string('M', 21)
+        }));
+        Assert.Equal(new[]
+        {
+            "Cell number 1 can be at most 40 characters. This one has 41.",
+            "Postal code can be at most 20 characters. This one has 21."
+        }, Said(two));
+        db.ChangeTracker.Clear();
+        Assert.Equal(string.Empty, (await RowAsync()).CellPhone);
+
+        // An address too long for its field is said before the password is asked for, and nothing is sent.
+        var longAddress = new string('e', 190) + "@example.test";
+        var address = PortalProfile(db, clientId, email);
+        Assert.IsType<ViewResult>(await address.Index(new PortalProfileViewModel { FirstName = "Re", LastName = "Cipient", Email = longAddress }));
+        Assert.Equal(new[] { "Email can be at most 200 characters. This one has 203." }, Said(address));
+        Assert.False(address.ModelState.ContainsKey(nameof(PortalProfileViewModel.CurrentPassword)));
+        Assert.Empty(email.Sent);
+
+        // What fits is saved as before; the spaces typed around a value are not counted.
+        var fits = PortalProfile(db, clientId, email);
+        Assert.IsType<RedirectToActionResult>(await fits.Index(new PortalProfileViewModel
+        {
+            FirstName = "  " + new string('a', 80) + "  ", LastName = new string('b', 80), Email = "limits-683@example.test", CellPhone = new string('5', 40)
+        }));
+        db.ChangeTracker.Clear();
+        var row = await RowAsync();
+        Assert.Equal((80, 80, 40), (row.FirstName.Length, row.LastName.Length, row.CellPhone.Length));
+    }
+
     [Fact]
     public void Support_cannot_set_a_promotion_code_and_the_scrub_covers_the_new_names()   // B-2, F-8, C-4, D-5
     {

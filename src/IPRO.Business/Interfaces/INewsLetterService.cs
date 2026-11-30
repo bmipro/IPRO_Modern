@@ -13,6 +13,8 @@ public interface INewsLetterService
     // away delivery history and live unsubscribe tokens. Soft delete or nothing.
     Task ScheduleAsync(int id, DateTime scheduledAt);
     Task<NewsLetterSend?> ScheduleSendAsync(int newsletterId, int agentId, DateTime scheduledAt, NewsLetterAudienceType audienceType = NewsLetterAudienceType.AllSubscribers, int? clientCategoryId = null, int? clientId = null);
+    // 683 (L01-02): the same, saying when nothing was made because it would be a repeat.
+    Task<ScheduleSendResult> TryScheduleSendAsync(int newsletterId, int agentId, DateTime scheduledAt, NewsLetterAudienceType audienceType = NewsLetterAudienceType.AllSubscribers, int? clientCategoryId = null, int? clientId = null);
     Task<bool> CancelSendAsync(int sendId, int agentId);
     Task MarkAsSentAsync(int id, int totalSent);
     Task<IEnumerable<NewsLetterRecipient>> GetRecipientsAsync(int newsletterId);
@@ -24,3 +26,6 @@ public interface INewsLetterService
     Task AddArticleAsync(NewsLetterArticle article);
     Task RemoveArticleAsync(int articleId);
 }
+
+// 683 (L01-02): what scheduling a send made. Repeat: nothing, because the same send exists already.
+public readonly record struct ScheduleSendResult(IPRO.Entities.NewsLetterSend? Send, bool Repeat);

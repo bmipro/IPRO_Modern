@@ -178,6 +178,234 @@ public class EmailAndInvoiceFixes683Tests
         }
     }
 
+    // ---------------------------------------------------------------- the tenth batch: L01-02, W05-13, D03-01
+
+    // 683 (L01-02): every press of Confirm Send made a new send, and each send builds its own recipient rows: the
+    // button stays live while the first request is sending, and a second press mailed every subscriber twice.
+    [Fact]
+    public async Task Confirm_Send_pressed_twice_mails_the_list_once()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var agentId = await SeedAgentAsync(db);
+        var listed = Enumerable.Range(0, 3).Select(i => Person(agentId, $"Listed{i}", onNewsletterList: true)).ToList();
+        db.Clients.AddRange(listed);
+        var newsletter = new NewsLetter { AgentUserId = agentId, Subject = "November news", HtmlBody = "<p>Hello</p>" };
+        db.NewsLetters.Add(newsletter);
+        await db.SaveChangesAsync();
+        var email = new RecordingEmail();
+        NewsLetterSendViewModel Everyone() => new() { NewsLetterId = newsletter.Id, AudienceType = NewsLetterAudienceType.AllSubscribers, SendNow = true };
+        NewsLetterSendViewModel Only(Client client) => new() { NewsLetterId = newsletter.Id, AudienceType = NewsLetterAudienceType.IndividualClient, ClientId = client.Id, SendNow = true };
+
+        var first = Newsletters(db, agentId, email);
+        Assert.IsType<RedirectToActionResult>(await first.Send(Everyone()));
+        Assert.Equal(3, email.To.Count);
+        Assert.NotNull(first.TempData["Success"]);
+
+        // The second press: nothing is made, nobody is mailed again, and the page says why.
+        var second = Newsletters(db, agentId, email);
+        var refused = Assert.IsType<RedirectToActionResult>(await second.Send(Everyone()));
+        Assert.Equal(nameof(NewsletterController.Preview), refused.ActionName);
+        Assert.Equal(NewsLetterService.RepeatMessage, second.TempData["Error"]);
+        Assert.StartsWith("A send of this newsletter to the same people is already scheduled or going out.", NewsLetterService.RepeatMessage);
+        Assert.Null(second.TempData["Success"]);
+        Assert.Equal(3, email.To.Count);
+        Assert.Equal(1, await db.NewsLetterSends.CountAsync());
+
+        // Another audience is not a repeat: the same newsletter to one client goes, once.
+        var one = Newsletters(db, agentId, email);
+        Assert.IsType<RedirectToActionResult>(await one.Send(Only(listed[0])));
+        Assert.Equal(4, email.To.Count);
+        Assert.Equal(listed[0].Email, email.To[^1]);
+        var oneAgain = Newsletters(db, agentId, email);
+        Assert.IsType<RedirectToActionResult>(await oneAgain.Send(Only(listed[0])));
+        Assert.Equal(NewsLetterService.RepeatMessage, oneAgain.TempData["Error"]);
+        Assert.Equal(4, email.To.Count);
+        // ...and to a different client is a different send.
+        var another = Newsletters(db, agentId, email);
+        Assert.IsType<RedirectToActionResult>(await another.Send(Only(listed[1])));
+        Assert.Equal(5, email.To.Count);
+        Assert.Equal(3, await db.NewsLetterSends.CountAsync());
+
+        // The same newsletter to everyone an hour later is the adviser's own decision: it goes.
+        // (A repeat is told by the time the send was FOR, so the earlier sends are moved an hour back.)
+        await db.NewsLetterSends.ExecuteUpdateAsync(u => u
+            .SetProperty(s => s.CreatedAt, DateTime.UtcNow.AddHours(-1))
+            .SetProperty(s => s.ScheduledAt, DateTime.UtcNow.AddHours(-1)));
+        db.ChangeTracker.Clear();
+        var later = Newsletters(db, agentId, email);
+        Assert.IsType<RedirectToActionResult>(await later.Send(Everyone()));
+        Assert.Null(later.TempData["Error"]);
+        Assert.Equal(8, email.To.Count);
+
+        // The page's own part (a courtesy; the server is the guard): a second submit is ignored.
+        var view = Read(@"src\IPRO.Web\Views\Newsletter\Send.cshtml");
+        Assert.Contains("if (sendPressed) { event.preventDefault(); return; }", view);
+    }
+
+    // 683 (L01-02): "Schedule for later" pressed twice made two sends for the same minute, and both went.
+    [Fact]
+    public async Task A_newsletter_is_scheduled_once_for_a_time_and_a_cancelled_send_is_not_in_the_way()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var agentId = await SeedAgentAsync(db);
+        var otherId = await SeedAgentAsync(db);
+        db.Clients.Add(Person(agentId, "Listed", onNewsletterList: true));
+        var newsletter = new NewsLetter { AgentUserId = agentId, Subject = "December news", HtmlBody = "<p>Hello</p>" };
+        db.NewsLetters.Add(newsletter);
+        await db.SaveChangesAsync();
+        var email = new RecordingEmail();
+        // Nine in the morning three days from now on the adviser's own clock, as the form posts it (no zone).
+        var when = DateTime.SpecifyKind(DateTime.UtcNow.Date.AddDays(3).AddHours(9), DateTimeKind.Unspecified);
+        Task<List<NewsLetterSend>> SendsAsync() => db.NewsLetterSends.AsNoTracking().OrderBy(s => s.Id).ToListAsync();
+
+        var first = Newsletters(db, agentId, email);
+        Assert.IsType<RedirectToActionResult>(await first.Schedule(newsletter.Id, when));
+        Assert.StartsWith("Newsletter send scheduled for", (string)first.TempData["Success"]!);
+        var second = Newsletters(db, agentId, email);
+        Assert.IsType<RedirectToActionResult>(await second.Schedule(newsletter.Id, when));
+        Assert.Equal(NewsLetterService.RepeatMessage, second.TempData["Error"]);
+        Assert.Null(second.TempData["Success"]);
+        var only = Assert.Single(await SendsAsync());
+        Assert.Equal(NewsLetterSendStatus.Scheduled, only.Status);
+
+        // Long after the press, the send is still waiting for its time: another for five minutes later is the same
+        // send asked for again; one for the next day is not.
+        await db.NewsLetterSends.ExecuteUpdateAsync(u => u.SetProperty(s => s.CreatedAt, DateTime.UtcNow.AddHours(-2)));
+        db.ChangeTracker.Clear();
+        var service = new NewsLetterService(new UnitOfWork(db), Consent(db), db);
+        var nearby = await service.TryScheduleSendAsync(newsletter.Id, agentId, only.ScheduledAt.AddMinutes(5));
+        Assert.True(nearby.Repeat);
+        Assert.Null(nearby.Send);
+        Assert.Null(await service.ScheduleSendAsync(newsletter.Id, agentId, only.ScheduledAt.AddMinutes(-5)));   // the older method answers null
+        var nextDay = await service.TryScheduleSendAsync(newsletter.Id, agentId, only.ScheduledAt.AddDays(1));
+        Assert.False(nextDay.Repeat);
+        Assert.NotNull(nextDay.Send);
+        Assert.Equal(2, (await SendsAsync()).Count);
+
+        // Somebody else's newsletter is neither scheduled nor called a repeat.
+        var theirs = await service.TryScheduleSendAsync(newsletter.Id, otherId, only.ScheduledAt);
+        Assert.False(theirs.Repeat);
+        Assert.Null(theirs.Send);
+
+        // A cancelled send is not in the way: cancel the first, and its time can be asked for again. (The next-day
+        // send is aged first: one made in the last ten minutes stands in the way of any other to the same people.)
+        await db.NewsLetterSends.ExecuteUpdateAsync(u => u.SetProperty(s => s.CreatedAt, DateTime.UtcNow.AddHours(-2)));
+        db.ChangeTracker.Clear();
+        var blocked = await service.TryScheduleSendAsync(newsletter.Id, agentId, only.ScheduledAt);
+        Assert.True(blocked.Repeat);   // the first one is still waiting for that time
+        var cancel = Newsletters(db, agentId, email);
+        Assert.IsType<RedirectToActionResult>(await cancel.CancelSend(only.Id, newsletter.Id));
+        Assert.Equal("Scheduled newsletter send cancelled.", cancel.TempData["Success"]);
+        var again = Newsletters(db, agentId, email);
+        Assert.IsType<RedirectToActionResult>(await again.Schedule(newsletter.Id, when));
+        Assert.Null(again.TempData["Error"]);
+        var sends = await SendsAsync();
+        Assert.Equal(new[] { NewsLetterSendStatus.Cancelled, NewsLetterSendStatus.Scheduled, NewsLetterSendStatus.Scheduled }, sends.Select(s => s.Status).ToArray());
+        Assert.Equal(only.ScheduledAt, sends[^1].ScheduledAt);
+        Assert.Empty(email.To);   // nothing was due; nothing went
+    }
+
+    // 683 (W05-13): Test Send goes by the platform's own road (the one password resets use) and nothing limited
+    // it: one account pressing it over and over could use up the hour everyone's notices share.
+    [Fact]
+    public async Task Test_send_is_ten_an_hour_for_the_account_whichever_newsletter_it_is_of()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var agentId = await SeedAgentAsync(db);
+        var otherId = await SeedAgentAsync(db);
+        var one = new NewsLetter { AgentUserId = agentId, Subject = "One", HtmlBody = "<p>Hello</p>" };
+        var two = new NewsLetter { AgentUserId = agentId, Subject = "Two", HtmlBody = "<p>Hello</p>" };
+        var theirs = new NewsLetter { AgentUserId = otherId, Subject = "Theirs", HtmlBody = "<p>Hello</p>" };
+        db.NewsLetters.AddRange(one, two, theirs);
+        await db.SaveChangesAsync();
+        var mine = await db.AgentUsers.AsNoTracking().Where(a => a.Id == agentId).Select(a => a.Email).SingleAsync();
+        var email = new RecordingEmail();
+        Assert.Equal(10, AdviserSendAllowances.NewsletterTestsAnHour);
+
+        for (var i = 0; i < AdviserSendAllowances.NewsletterTestsAnHour; i++)
+        {
+            var controller = Newsletters(db, agentId, email);
+            Assert.IsType<RedirectToActionResult>(await controller.SendTest(i % 2 == 0 ? one.Id : two.Id));
+            Assert.Equal($"Test newsletter sent to {mine}.", controller.TempData["Success"]);
+        }
+        Assert.Equal(10, email.To.Count);
+        Assert.All(email.To, to => Assert.Equal(mine, to));
+
+        // The eleventh in the hour: said on the page, nothing sent.
+        var eleventh = Newsletters(db, agentId, email);
+        var back = Assert.IsType<RedirectToActionResult>(await eleventh.SendTest(one.Id));
+        Assert.Equal(nameof(NewsletterController.Preview), back.ActionName);
+        Assert.StartsWith("You have sent 10 test emails in the last hour.", (string)eleventh.TempData["Error"]!);
+        Assert.Null(eleventh.TempData["Success"]);
+        Assert.Equal(10, email.To.Count);
+
+        // Another account has its own ten.
+        var other = Newsletters(db, otherId, email);
+        Assert.IsType<RedirectToActionResult>(await other.SendTest(theirs.Id));
+        Assert.Null(other.TempData["Error"]);
+        Assert.Equal(11, email.To.Count);
+
+        // When the hour is over the account may test again.
+        await db.AdviserSendAllowances.Where(a => a.AgentUserId == agentId && a.Purpose == AdviserSendAllowances.NewsletterTest)
+            .ExecuteUpdateAsync(u => u.SetProperty(a => a.WindowStartedAt, DateTime.UtcNow.AddMinutes(-61)));
+        var afterTheHour = Newsletters(db, agentId, email);
+        Assert.IsType<RedirectToActionResult>(await afterTheHour.SendTest(two.Id));
+        Assert.Null(afterTheHour.TempData["Error"]);
+        Assert.Equal(12, email.To.Count);
+    }
+
+    // 683 (D03-01): a contact's first and last name may be 80 characters each; with the space between that is 161,
+    // one more than a recipient row's name takes. The database refused the save of EVERY recipient of the send:
+    // nothing went to anyone, and the job tried again into the same error.
+    [Fact]
+    public async Task One_contact_with_a_very_long_name_no_longer_stops_the_newsletter_for_everyone()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var agentId = await SeedAgentAsync(db);
+        var longNamed = Person(agentId, "Long", onNewsletterList: true);
+        longNamed.FirstName = new string('A', 80);
+        longNamed.LastName = new string('B', 80);
+        db.Clients.Add(longNamed);
+        db.Clients.AddRange(Enumerable.Range(0, 2).Select(i => Person(agentId, $"Listed{i}", onNewsletterList: true)));
+        var newsletter = new NewsLetter { AgentUserId = agentId, Subject = "S", HtmlBody = "<p>x</p>" };
+        db.NewsLetters.Add(newsletter);
+        await db.SaveChangesAsync();
+        var send = new NewsLetterSend
+        {
+            NewsLetterId = newsletter.Id, AgentUserId = agentId, AudienceType = NewsLetterAudienceType.AllSubscribers,
+            Status = NewsLetterSendStatus.Scheduled, ScheduledAt = DateTime.UtcNow.AddMinutes(-1)
+        };
+        db.NewsLetterSends.Add(send);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var email = new RecordingEmail();
+        await new NewsLetterDispatcher(new UnitOfWork(db), db, email, new ConfigurationBuilder().Build(), NullLogger<NewsLetterDispatcher>.Instance).DispatchSendAsync(send.Id);
+
+        Assert.Equal(3, email.To.Count);
+        db.ChangeTracker.Clear();
+        var after = await db.NewsLetterSends.AsNoTracking().SingleAsync(s => s.Id == send.Id);
+        Assert.Equal(NewsLetterSendStatus.Sent, after.Status);
+        Assert.Equal(3, after.TotalSent);
+        var row = await db.NewsLetterRecipients.AsNoTracking().SingleAsync(r => r.NewsLetterSendId == send.Id && r.ClientId == longNamed.Id);
+        Assert.Equal(ClientFieldLimits.RecipientNameMax, row.RecipientName.Length);
+        Assert.StartsWith(new string('A', 80) + " " + new string('B', 79), row.RecipientName);
+
+        // The other senders build their rows through the same two helpers.
+        foreach (var sender in new[] { @"src\IPRO.Email\PollDispatcher.cs", @"src\IPRO.Web\Controllers\ECardsController.cs", @"src\IPRO.Web\Controllers\ELettersController.cs" })
+        {
+            var source = Read(sender);
+            Assert.Contains("RecipientName = ClientFieldLimits.RecipientName(c.FirstName, c.LastName)", source);
+            Assert.Contains("ClientFieldLimits.FitsRecipientRow(c.Email)", source);
+            Assert.DoesNotContain("RecipientName = $\"{c.FirstName} {c.LastName}\".Trim()", source);
+        }
+        Assert.Equal(2, Read(@"src\IPRO.Email\NewsLetterDispatcher.cs").Split("RecipientName = ClientFieldLimits.RecipientNameCut(toName)").Length - 1);   // a series step, new row and reused row
+    }
+
     [Fact]
     public void The_send_pages_tie_each_list_to_its_button_and_say_who_it_goes_to()
     {

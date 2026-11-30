@@ -545,6 +545,13 @@ public static class StartupSchemaRepair
         await EnsureTableColumnAsync(db, "DidYouKnowEmailQueueItems", "ClaimedAtUtc",
             "ALTER TABLE `DidYouKnowEmailQueueItems` ADD COLUMN `ClaimedAtUtc` datetime(6) NULL");
 
+        // 683 (W06-08): Email Activity finds an adviser's items through their clients, and one article's
+        // recipients by the article; with neither column indexed both read the queue of every adviser.
+        await EnsureUniqueIndexAsync(db, "DidYouKnowEmailQueueItems", "IX_DidYouKnowEmailQueueItems_ClientId",
+            "ALTER TABLE `DidYouKnowEmailQueueItems` ADD INDEX `IX_DidYouKnowEmailQueueItems_ClientId` (`ClientId`)");
+        await EnsureUniqueIndexAsync(db, "DidYouKnowEmailQueueItems", "IX_DidYouKnowEmailQueueItems_ArticleId",
+            "ALTER TABLE `DidYouKnowEmailQueueItems` ADD INDEX `IX_DidYouKnowEmailQueueItems_ArticleId` (`ArticleId`)");
+
         // H14 (billing wave 2026-08-25): the attempt counter that bounds the stale-claim retry loop.
         await EnsureTableColumnAsync(db, "DidYouKnowEmailQueueItems", "SendAttempts",
             "ALTER TABLE `DidYouKnowEmailQueueItems` ADD COLUMN `SendAttempts` int NOT NULL DEFAULT 0");
@@ -607,6 +614,10 @@ public static class StartupSchemaRepair
         `CreatedAt` datetime(6) NOT NULL,
         PRIMARY KEY (`Id`)
     ) CHARACTER SET=utf8mb4;");
+
+        // 683 (D03-06): a ticket's thread is read by its ticket.
+        await EnsureUniqueIndexAsync(db, "SupportTicketMessages", "IX_SupportTicketMessages_SupportTicketId",
+            "ALTER TABLE `SupportTicketMessages` ADD INDEX `IX_SupportTicketMessages_SupportTicketId` (`SupportTicketId`)");
     }
 
     public static async Task EnsurePromotionCodeSchemaAsync(IPRODbContext db)
@@ -826,6 +837,15 @@ public static class StartupSchemaRepair
             await EnsureTableColumnAsync(db, "RecurringInvoiceSchedules", "AnchorDay", "ALTER TABLE `RecurringInvoiceSchedules` ADD COLUMN `AnchorDay` int NULL");
             await EnsureUniqueIndexAsync(db, "ClientInvoices", "UX_ClientInvoices_Agent_DocumentNumber",
                 "ALTER TABLE `ClientInvoices` ADD UNIQUE INDEX `UX_ClientInvoices_Agent_DocumentNumber` (`AgentUserId`, `DocumentNumber`)");
+            // 683 (D03-06): these tables are made by the CREATE TABLE texts above, with a primary key and nothing
+            // else, so every read of an invoice's lines, a schedule's lines or a client's invoices read the whole
+            // table (every adviser's rows). Named as EF names them, so a database EF created already has them.
+            await EnsureUniqueIndexAsync(db, "ClientInvoiceLineItems", "IX_ClientInvoiceLineItems_ClientInvoiceId",
+                "ALTER TABLE `ClientInvoiceLineItems` ADD INDEX `IX_ClientInvoiceLineItems_ClientInvoiceId` (`ClientInvoiceId`)");
+            await EnsureUniqueIndexAsync(db, "RecurringInvoiceLineItems", "IX_RecurringInvoiceLineItems_RecurringInvoiceScheduleId",
+                "ALTER TABLE `RecurringInvoiceLineItems` ADD INDEX `IX_RecurringInvoiceLineItems_RecurringInvoiceScheduleId` (`RecurringInvoiceScheduleId`)");
+            await EnsureUniqueIndexAsync(db, "ClientInvoices", "IX_ClientInvoices_ClientId",
+                "ALTER TABLE `ClientInvoices` ADD INDEX `IX_ClientInvoices_ClientId` (`ClientId`)");
             // Backstop for the 2026-08-05 domain-takeover fix. DescribeDomainClaimAsync is a read followed
             // by a write, so two simultaneous requests can both pass it; this makes the database the final
             // arbiter of who owns a hostname. EnsureUniqueIndexAsync tolerates pre-existing duplicate data
@@ -964,6 +984,16 @@ public static class StartupSchemaRepair
             // 652: a client's documents are read by client, in the portal and on the client's page.
             await EnsureUniqueIndexAsync(db, "PortalDocuments", "IX_PortalDocuments_ClientId",
                 "ALTER TABLE `PortalDocuments` ADD INDEX `IX_PortalDocuments_ClientId` (`ClientId`)");
+            // 683 (D03-06): the client portal's home counts a client's messages and appointment requests on every
+            // visit; neither table had an index beside its primary key.
+            await EnsureUniqueIndexAsync(db, "PortalMessages", "IX_PortalMessages_ClientId",
+                "ALTER TABLE `PortalMessages` ADD INDEX `IX_PortalMessages_ClientId` (`ClientId`)");
+            await EnsureUniqueIndexAsync(db, "PortalAppointmentRequests", "IX_PortalAppointmentRequests_ClientId",
+                "ALTER TABLE `PortalAppointmentRequests` ADD INDEX `IX_PortalAppointmentRequests_ClientId` (`ClientId`)");
+            // 683 (D03-05): the activation page is open to anyone and finds the client by this token. Without an
+            // index every request for it, with any text as the token, read every adviser's contacts.
+            await EnsureUniqueIndexAsync(db, "Clients", "IX_Clients_PortalInviteToken",
+                "ALTER TABLE `Clients` ADD INDEX `IX_Clients_PortalInviteToken` (`PortalInviteToken`)");
         }
         finally
         {
@@ -2465,6 +2495,14 @@ public static class StartupSchemaRepair
                 Console.Error.WriteLine(
                     $"[SchemaRepair] Skipped creating index '{indexName}': table '{tableName}' does not exist yet. " +
                     "Expected on a fresh database; on an established one it means the table name is wrong.");
+            }
+            catch (MySqlConnector.MySqlException ex)
+                when (ex.ErrorCode == MySqlConnector.MySqlErrorCode.BlobKeyWithoutLength)
+            {
+                // 683 (D03-05): 1170, the column is a TEXT type in this database (an older database made it so),
+                // and a plain index cannot be put on one. The app starts without the index, and says so.
+                Console.Error.WriteLine(
+                    $"[SCHEMA] INDEX {indexName} ON {tableName} NOT CREATED: the column is a text type here. MySQL said: {ex.Message}");
             }
             catch (MySqlConnector.MySqlException ex)
                 when (ex.ErrorCode == MySqlConnector.MySqlErrorCode.DuplicateKeyEntry ||

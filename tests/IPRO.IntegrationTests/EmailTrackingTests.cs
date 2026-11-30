@@ -289,6 +289,72 @@ public class EmailTrackingTests
         Assert.Equal(1, rolledUp.TotalOpened);
     }
 
+    // 683 (W06-07): every open, click and delivery report loaded every recipient row of the send (all columns,
+    // tracked) to count three numbers in memory, so a send to n people read about n squared rows; and two reports
+    // in flight each wrote totals counted before the other's change. The database counts now, in the statement
+    // that writes the totals: one recipient row is loaded (the one the report is about) and no send row at all.
+    [Fact]
+    public async Task A_report_counts_the_sends_totals_in_the_database_and_loads_only_its_own_recipient()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var agent = await SeedAgentAsync(db);
+        var newsletter = new NewsLetter { AgentUserId = agent.Id, Subject = "S", HtmlBody = "<p>x</p>" };
+        db.NewsLetters.Add(newsletter);
+        await db.SaveChangesAsync();
+        var send = new NewsLetterSend { NewsLetterId = newsletter.Id, AgentUserId = agent.Id, Status = NewsLetterSendStatus.Sent, TotalRecipients = 4 };
+        var otherSend = new NewsLetterSend { NewsLetterId = newsletter.Id, AgentUserId = agent.Id, Status = NewsLetterSendStatus.Sent, TotalRecipients = 1 };
+        db.NewsLetterSends.AddRange(send, otherSend);
+        await db.SaveChangesAsync();
+        var sentAt = DateTime.UtcNow.AddMinutes(-10);
+        NewsLetterRecipient Row(int? sendId, string name, DateTime? sent, DateTime? opened = null) => new()
+        {
+            NewsLetterId = newsletter.Id, NewsLetterSendId = sendId, Email = $"{name}@example.test", RecipientName = name,
+            Status = opened != null ? NewsLetterRecipientStatus.Opened : sent != null ? NewsLetterRecipientStatus.Sent : NewsLetterRecipientStatus.Queued,
+            SentAt = sent, OpenedAt = opened, UnsubscribeToken = Guid.NewGuid().ToString("N"), TrackingToken = Guid.NewGuid().ToString("N")
+        };
+        var alreadyOpened = Row(send.Id, "first", sentAt, opened: sentAt.AddMinutes(1));
+        var opens = Row(send.Id, "second", sentAt);
+        var clicks = Row(send.Id, "third", sentAt);
+        var stillQueued = Row(send.Id, "fourth", null);
+        var ofAnotherSend = Row(otherSend.Id, "fifth", sentAt, opened: sentAt.AddMinutes(1));
+        // Two rows from before sends existed: they belong to the newsletter itself.
+        var old = Row(null, "sixth", sentAt);
+        var oldToo = Row(null, "seventh", sentAt);
+        db.NewsLetterRecipients.AddRange(alreadyOpened, opens, clicks, stillQueued, ofAnotherSend, old, oldToo);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        // The second reader opens the email (the pixel).
+        Assert.IsType<FileContentResult>(await NewController(db).Open("newsletter", opens.TrackingToken));
+        Assert.Equal(opens.Id, Assert.Single(db.ChangeTracker.Entries<NewsLetterRecipient>()).Entity.Id);
+        Assert.Empty(db.ChangeTracker.Entries<NewsLetterSend>());
+        db.ChangeTracker.Clear();
+        var afterOpen = await db.NewsLetterSends.AsNoTracking().SingleAsync(s => s.Id == send.Id);
+        Assert.Equal((3, 2, 0), (afterOpen.TotalSent, afterOpen.TotalOpened, afterOpen.TotalClicked));   // the fourth is still queued
+
+        // The third clicks a link (asked of the recorder itself, so a statement the database refused would fail here).
+        var service = new NewsLetterService(new UnitOfWork(db), new StubConsent(), db);
+        await service.RecordRecipientEventAsync(clicks.Id, "click", null, "platform redirect", DateTime.UtcNow);
+        Assert.Single(db.ChangeTracker.Entries<NewsLetterRecipient>());
+        Assert.Empty(db.ChangeTracker.Entries<NewsLetterSend>());
+        db.ChangeTracker.Clear();
+        var afterClick = await db.NewsLetterSends.AsNoTracking().SingleAsync(s => s.Id == send.Id);
+        Assert.Equal((3, 3, 1), (afterClick.TotalSent, afterClick.TotalOpened, afterClick.TotalClicked));   // a click is an open too
+        // Nothing else of the send's row was written, and the other send's numbers are its own.
+        Assert.Equal((NewsLetterSendStatus.Sent, 4), (afterClick.Status, afterClick.TotalRecipients));
+        var untouched = await db.NewsLetterSends.AsNoTracking().SingleAsync(s => s.Id == otherSend.Id);
+        Assert.Equal((0, 0, 0), (untouched.TotalSent, untouched.TotalOpened, untouched.TotalClicked));
+
+        // A row with no send: the newsletter's own totals, over every recipient the newsletter ever had.
+        await service.RecordRecipientEventAsync(old.Id, "open", null, "platform pixel", DateTime.UtcNow);
+        Assert.Single(db.ChangeTracker.Entries<NewsLetterRecipient>());
+        Assert.Empty(db.ChangeTracker.Entries<NewsLetter>());
+        db.ChangeTracker.Clear();
+        var totals = await db.NewsLetters.AsNoTracking().SingleAsync(n => n.Id == newsletter.Id);
+        Assert.Equal((6, 5, 1), (totals.TotalSent, totals.TotalOpened, totals.TotalClicked));
+    }
+
     // ---- wiring pins --------------------------------------------------------------------------
 
     [Theory]

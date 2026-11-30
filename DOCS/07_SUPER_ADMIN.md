@@ -249,7 +249,7 @@ Every action is written to the Audit Log.
 
 Trials are invitation-only and never appear in the normal public registration dropdown.
 
-1. Create a trial package under **Packages** like any other package (typically priced at $0), and check **This is a trial package**. Set the trial length in days and, optionally, a comma-separated list of days-before-expiry to send reminder emails (e.g. `7,3,1`).
+1. Create a trial package under **Packages** like any other package (typically priced at $0), and check **This is a trial package**. Set the trial length in days and, optionally, a comma-separated list of days-before-expiry to send reminder emails (e.g. `7,3,1`). Changing this list later does not write to advisers whose trial ended long ago: the last notice ("access is now limited") goes once, within 7 days of the end of the grace period, and never again.
 2. Select **Trial Invite Codes** and click **New Invite Code**.
 3. Choose which trial package the code unlocks, an optional expiry date for the invitation link itself, and a maximum number of redemptions (blank means unlimited — this is the "how many people can use this link" control).
 4. Save. The Index page shows a ready-to-copy link (`.../Account/Register?trialCode=CODE`) — share it directly with the prospect (email, chat, however).
@@ -367,7 +367,9 @@ Deleting then does all of the following, in this order:
 2. Requires working file storage. If storage is unavailable the deletion is refused, because once the
    database rows are gone the file locations are gone with them and the files could never be found again.
 3. Removes every row the agent owns, across all tables.
-4. Deletes their uploaded files, leaving shared library artwork in place.
+4. Deletes their uploaded files, leaving shared library artwork in place. A file that could not be checked
+   for other users (the check failed after the rows were gone) is left in storage: the message and the audit
+   line say how many, and the log lists them.
 5. Writes the row and file counts into the audit log.
 
 The agent's custom domains go with the account: their addresses are removed from the hosting in Azure
