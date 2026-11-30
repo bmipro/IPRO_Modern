@@ -123,6 +123,34 @@ a:focus-visible {
   margin-bottom: var(--space-4);
 }
 
+/* 687: what the adviser's last click on this page answered (sent, marked paid, refused and why). */
+.page-notice {
+  margin-bottom: var(--space-4);
+  padding: 12px 16px;
+  border: 1px solid;
+  border-radius: var(--radius);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.page-notice-ok {
+  background: var(--success-soft);
+  border-color: #b9dfcc;
+  color: var(--success);
+}
+
+.page-notice-error {
+  background: var(--danger-soft);
+  border-color: #efc2c2;
+  color: var(--danger);
+}
+
+.page-notice-warn {
+  background: var(--warn-soft);
+  border-color: #f3cdb6;
+  color: var(--warn);
+}
+
 .action-card {
   display: flex;
   flex-wrap: wrap;
@@ -741,6 +769,7 @@ td .tax-box.is-taxed {
 
   .invoice-actions,
   .toolbar,
+  .page-notice,
   .action-panel {
     display: none;
   }

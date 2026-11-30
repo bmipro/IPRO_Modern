@@ -532,7 +532,7 @@ public class PortalScreens637Tests : IClassFixture<EdgeFixture>
         "return 'the page is '+s+'px wide in a '+w+'px window; past the edge: '+out.slice(0,12).map(function(o){return o.t;}).join('; ');})()";
 
     internal static async Task<string> RenderAsync<TModel>(string viewPath, string path, TModel model, Dictionary<string, object?> viewData,
-        bool withLayout = false, ClaimsPrincipal? user = null, TestDatabase? database = null)
+        bool withLayout = false, ClaimsPrincipal? user = null, TestDatabase? database = null, IDictionary<string, object>? tempData = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -581,13 +581,14 @@ public class PortalScreens637Tests : IClassFixture<EdgeFixture>
         var data = new ViewDataDictionary<TModel>(scope.ServiceProvider.GetRequiredService<IModelMetadataProvider>(), new ModelStateDictionary()) { Model = model };
         foreach (var (key, value) in viewData) data[key] = value;
         await using var writer = new StringWriter();
-        await found.View!.RenderAsync(new ViewContext(actionContext, found.View, data, new TempDataDictionary(http, new NoTempData()), writer, new HtmlHelperOptions()));
+        await found.View!.RenderAsync(new ViewContext(actionContext, found.View, data, new TempDataDictionary(http, new NoTempData(tempData)), writer, new HtmlHelperOptions()));
         return writer.ToString();
     }
 
-    private sealed class NoTempData : ITempDataProvider
+    // Nothing waiting, unless a test gives what the last action left (687: a page that shows its own messages).
+    private sealed class NoTempData(IDictionary<string, object>? waiting = null) : ITempDataProvider
     {
-        public IDictionary<string, object> LoadTempData(HttpContext context) => new Dictionary<string, object>();
+        public IDictionary<string, object> LoadTempData(HttpContext context) => waiting ?? new Dictionary<string, object>();
         public void SaveTempData(HttpContext context, IDictionary<string, object> values) { }
     }
 

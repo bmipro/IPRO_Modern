@@ -40,6 +40,21 @@
     <button id="printDocumentButton" class="btn btn-primary">Print / Save PDF</button>
   </div>
 
+  @* 687 (found 2026-11-29 on staging, the owner watching): this page has no layout, so what its own buttons
+     answered ("sent to", "could not be sent", "marked as paid", "is already marked paid") was never shown
+     here: it waited for the next portal page and appeared there, late and out of place. The adviser's page
+     says it now, where the button is. Never on the client's public page, which shares this file. *@
+  @if (!isPublicView)
+  {
+    foreach (var (key, kind) in new[] { ("Success", "ok"), ("Error", "error"), ("Warning", "warn") })
+    {
+      if (TempData[key] is string said && said.Length > 0)
+      {
+        <div class="page-notice page-notice-@kind" role="@(kind == "ok" ? "status" : "alert")">@said</div>
+      }
+    }
+  }
+
   @if (!isPublicView)
   {
     <div class="action-panel">

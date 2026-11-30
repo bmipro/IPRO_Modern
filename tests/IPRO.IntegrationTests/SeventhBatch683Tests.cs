@@ -251,6 +251,53 @@ public class SeventhBatch683Tests
         Assert.Contains("&& !canExportOwnData)", program);
     }
 
+    // ---------------------------------------------------------------- 687 (found on staging while W04-07 was looked at)
+
+    // The invoice page has no layout, so what its own buttons answered was never shown on it: "marked as paid",
+    // "could not be sent", and this batch's "is already marked paid" all waited for the next portal page.
+    [Fact]
+    public async Task The_invoice_page_shows_what_its_own_buttons_answered_and_the_clients_copy_never_does()
+    {
+        var agent = new AgentUser { Id = 7, FirstName = "Pat", LastName = "Lee", CompanyName = "Lee Advisory", Email = "pat@example.test", TimeZone = "America/Toronto" };
+        var invoice = new ClientInvoice
+        {
+            Id = 12, AgentUserId = 7, ClientId = 31, DocumentType = ClientInvoiceDocumentType.Invoice, Status = ClientInvoiceStatus.Paid, DocumentNumber = "INV-1001",
+            ViewToken = "f7827afd331d4791b500df2b1bb78cb0", IssueDate = new DateTime(2026, 11, 29), DueDate = new DateTime(2026, 12, 14), SubTotal = 100m, Total = 100m, Currency = "CAD",
+            PaidAt = new DateTime(2026, 11, 29, 23, 57, 0, DateTimeKind.Utc), PaidMethod = ClientInvoicePaymentMethod.Cheque, AgentUser = agent,
+            Client = new Client { Id = 31, AgentUserId = 7, FirstName = "Ava", LastName = "Chen", Email = "ava@example.test" },
+            LineItems = new List<ClientInvoiceLineItem> { new() { Description = "Planning session", Quantity = 1, UnitPrice = 100m, Amount = 100m, SortOrder = 0 } }
+        };
+        Dictionary<string, object?> Data() => new() { ["Agent"] = agent, ["PublicUrl"] = "https://app.example.test/invoice/f7827afd331d4791b500df2b1bb78cb0" };
+        Dictionary<string, object> Waiting() => new()
+        {
+            ["Error"] = "Invoice INV-1001 is already marked paid. Nothing was changed.",
+            ["Success"] = "Invoice sent to <ava@example.test>.",
+            ["Warning"] = "Check the address."
+        };
+
+        var page = await PortalScreens637Tests.RenderAsync("/Views/ClientInvoices/Details.cshtml", "/portal/ClientInvoices/Details/12", invoice, Data(), tempData: Waiting());
+        Assert.Contains("<div class=\"page-notice page-notice-error\" role=\"alert\">Invoice INV-1001 is already marked paid. Nothing was changed.</div>", page);
+        Assert.Contains("<div class=\"page-notice page-notice-ok\" role=\"status\">Invoice sent to &lt;ava@example.test&gt;.</div>", page);
+        Assert.Contains("<div class=\"page-notice page-notice-warn\" role=\"alert\">Check the address.</div>", page);
+        // Above the buttons, under the toolbar.
+        Assert.True(page.IndexOf("page-notice-error", StringComparison.Ordinal) < page.IndexOf("class=\"action-panel\"", StringComparison.Ordinal));
+
+        // Nothing waiting: nothing drawn.
+        Assert.DoesNotContain("page-notice", await PortalScreens637Tests.RenderAsync("/Views/ClientInvoices/Details.cshtml", "/portal/ClientInvoices/Details/12", invoice, Data()));
+
+        // The client's public page shares the file and must never show the adviser's messages.
+        var publicData = Data();
+        publicData["IsPublicView"] = true;
+        var shown = await PortalScreens637Tests.RenderAsync("/Views/ClientDocument/Show.cshtml", "/invoice/f7827afd331d4791b500df2b1bb78cb0", invoice, publicData, tempData: Waiting());
+        Assert.DoesNotContain("page-notice", shown);
+        Assert.DoesNotContain("already marked paid", shown);
+
+        // Not on paper either.
+        var css = Read(@"src\IPRO.Web\wwwroot\css\invoice.css");
+        var print = css[css.IndexOf("@media print", StringComparison.Ordinal)..].Replace("\r\n", "\n");
+        Assert.Contains("  .toolbar,\n  .page-notice,\n  .action-panel {\n    display: none;", print);
+    }
+
     private static string Read(string relative)
     {
         var dir = AppContext.BaseDirectory;
