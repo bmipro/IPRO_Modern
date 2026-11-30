@@ -208,6 +208,61 @@ public class GoogleCalendarTime601Tests
         Assert.Equal(new DateTime(2026, 11, 6), conference.StartAt);
     }
 
+    // 683 (S01-06): a Google title longer than iPro's columns is cut, an id too long is left out, and the sync still succeeds.
+    [Fact]
+    public async Task A_google_title_longer_than_the_column_is_cut_and_an_overlong_id_is_left_out_and_the_sync_succeeds()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var seed = await SeedAsync(db, Toronto);
+        var longTitle = string.Concat(Enumerable.Repeat("Quarterly review ", 40))[..600];
+        Assert.Equal(600, longTitle.Length);
+        var longId = new string('x', 300);
+
+        var linked = await AddFollowUpAsync(db, seed, "Appointment: Long Title", new DateTime(2026, 10, 28, 14, 0, 0), "g-long-1");
+        seed.Google.HoldTimed("g-long-1", longTitle, "2026-10-28T14:00:00-04:00", "2026-10-28T15:00:00-04:00", "America/Toronto");
+        seed.Google.HoldTimed("g-long-2", longTitle, "2026-10-30T21:00:00-04:00", "2026-10-30T22:00:00-04:00", "America/Toronto");
+        seed.Google.HoldTimed(longId, "An event whose id does not fit", "2026-10-31T10:00:00-04:00", "2026-10-31T11:00:00-04:00", "America/Toronto");
+        seed.Google.HoldTimed("g-short", "Dinner", "2026-11-02T19:00:00-05:00", "2026-11-02T20:00:00-05:00", "America/Toronto");
+
+        await RunJobAsync(db, seed);   // fails the test if the sync logged an error
+
+        var connection = await db.GoogleCalendarConnections.AsNoTracking().SingleAsync(c => c.AgentUserId == seed.AgentId);
+        Assert.Equal("tok-1", connection.SyncToken);
+        Assert.Equal(0, connection.FailedRuns);
+        Assert.Null(connection.StoppedSyncingAt);
+        Assert.NotNull(connection.LocalTimesResyncedAt);
+
+        var followUp = await ReloadAsync(db, linked);
+        Assert.Equal(160, ClientLifeEventReminderJob.FollowUpTitleLength);
+        Assert.Equal(160, followUp.Title.Length);
+        Assert.EndsWith("...", followUp.Title);
+        Assert.StartsWith(followUp.Title[..^3], longTitle);
+        Assert.Equal(new DateTime(2026, 10, 28, 14, 0, 0), followUp.DueAt);
+
+        var copy = await db.ExternalCalendarEvents.AsNoTracking().SingleAsync(e => e.GoogleEventId == "g-long-2");
+        Assert.Equal(500, GoogleCalendarSyncJob.ExternalTitleLength);
+        Assert.True(copy.Title.Length <= GoogleCalendarSyncJob.ExternalTitleLength, $"the copy's title is {copy.Title.Length} characters");
+        Assert.EndsWith("...", copy.Title);
+        Assert.StartsWith(copy.Title[..^3], longTitle);
+
+        Assert.Equal(255, GoogleCalendarSyncJob.GoogleEventIdLength);
+        Assert.False(await db.ExternalCalendarEvents.AnyAsync(e => e.GoogleEventId == longId));
+        Assert.Equal("Dinner", (await db.ExternalCalendarEvents.AsNoTracking().SingleAsync(e => e.GoogleEventId == "g-short")).Title);
+        Assert.Equal(2, await db.ExternalCalendarEvents.CountAsync(e => e.AgentUserId == seed.AgentId));
+
+        // Google keeps the full title: the cut one is not written back.
+        Assert.Empty(seed.Google.Patches);
+        Assert.Equal(longTitle, seed.Google.Events["g-long-1"]["summary"]!.GetValue<string>());
+
+        // The next run reads from the stored token and is as quiet: the same events again change nothing.
+        await RunJobAsync(db, seed);
+        Assert.Contains("syncToken=tok-1", seed.Google.ListQueries[1]);
+        Assert.Equal(160, (await ReloadAsync(db, linked)).Title.Length);
+        Assert.Equal(2, await db.ExternalCalendarEvents.CountAsync(e => e.AgentUserId == seed.AgentId));
+        Assert.Equal(0, (await db.GoogleCalendarConnections.AsNoTracking().SingleAsync(c => c.AgentUserId == seed.AgentId)).FailedRuns);
+    }
+
     [Fact]
     public void Production_gets_the_resync_column()
     {

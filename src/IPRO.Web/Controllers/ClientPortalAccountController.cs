@@ -70,7 +70,7 @@ public class ClientPortalAccountController : Controller
         // adviser since 586 (ClientPortalSignInScope.LockName).
         var attempt = await SignInLockout.TryAsync(_db, SignInDoor.ClientPortal, ClientPortalSignInScope.LockName(scope, normalizedEmail),
             candidates.Select(c => new SignInCandidate(new SignInAccount(SignInAccountKind.Client, c.Id),
-                () => !string.IsNullOrEmpty(password) && _hasher.VerifyHashedPassword(c, c.PortalPasswordHash!, password) == PasswordVerificationResult.Success)).ToList(),
+                () => !string.IsNullOrEmpty(password) && _hasher.VerifyHashedPassword(c, c.PortalPasswordHash!, password) != PasswordVerificationResult.Failed)).ToList(),
             DateTime.UtcNow);
         SignInLockout.LogLocks(_logger, attempt, SignInDoor.ClientPortal, IPRO.Utility.RateLimitVisitor.Key(HttpContext));
         foreach (var account in attempt.LockedNow) _lockNotices.Queue(account);

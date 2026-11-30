@@ -45,7 +45,10 @@ public class AgentService : IAgentService
 
     public bool PasswordMatches(AgentUser user, string password) =>
         !string.IsNullOrEmpty(password)
-        && _hasher.VerifyHashedPassword(user, user.PasswordHash, password) == PasswordVerificationResult.Success;
+        // 683 (D02-06): SuccessRehashNeeded is a RIGHT password whose stored hash is older than today's settings;
+        // asking for Success alone would lock everyone out the day those settings move. The hash is not renewed
+        // here: the sign-in stamps are made from it, so a new one would end the account's other sign-ins.
+        && _hasher.VerifyHashedPassword(user, user.PasswordHash, password) != PasswordVerificationResult.Failed;
 
     public async Task<AgentUser> RegisterAsync(AgentUser user, string plainPassword)
     {

@@ -55,6 +55,10 @@ public class OverdueInvoiceReminderJob
                 .Where(i => i.DocumentType == ClientInvoiceDocumentType.Invoice
                          && (i.Status == ClientInvoiceStatus.Sent || i.Status == ClientInvoiceStatus.Approved)
                          && i.DueDate != null && i.DueDate >= earliest && i.DueDate <= latest
+                         // 683 (S01-03): a suspended adviser's clients are not reminded in the adviser's name. The
+                         // entitlement check below reads billing only, never IsActive. Held, not caught up: once
+                         // the adviser is back, the stage whose days are open goes out, as for any other mail (641).
+                         && i.AgentUser.IsActive
                          && i.Id > lastId)
                 .OrderBy(i => i.Id)
                 .Take(BatchSize)

@@ -51,6 +51,9 @@ public class ECardsController : Controller
         return View();
     }
 
+    // 683 (W05-11): one form value per ticked client. The framework reads at most 1,024 values from a form, so
+    // "Select all" on a list past about a thousand clients was answered 400 and the written text was lost.
+    [RequestFormLimits(ValueCountLimit = SendForms.MostFormValues)]
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Create(string occasion, string subject, string message,
         int[]? clientIds, DateTime scheduledAt, bool sendNow)

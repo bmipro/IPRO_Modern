@@ -585,6 +585,7 @@ public class IPRODbContext : DbContext
         modelBuilder.Entity<ExternalCalendarEvent>(e =>
         {
             e.Property(x => x.GoogleEventId).HasMaxLength(255);
+            e.Property(x => x.Title).HasMaxLength(500);   // as StartupSchemaRepair makes it; the sync cuts to it (S01-06)
             e.HasIndex(x => new { x.AgentUserId, x.GoogleEventId });
         });
 
@@ -633,6 +634,9 @@ public class IPRODbContext : DbContext
         modelBuilder.Entity<DripCampaignStepSend>(e => { e.Property(r => r.SendGridMessageId).HasMaxLength(200); e.HasIndex(r => r.SendGridMessageId); });
         modelBuilder.Entity<ECardRecipient>(e => { e.Property(r => r.SendGridMessageId).HasMaxLength(200); e.HasIndex(r => r.SendGridMessageId); });
         modelBuilder.Entity<ELetterRecipient>(e => { e.Property(r => r.SendGridMessageId).HasMaxLength(200); e.HasIndex(r => r.SendGridMessageId); });
+        // 683 (W05-10, A03-04, D03-03): both hold a key of up to 80 characters, as StartupSchemaRepair now makes them.
+        modelBuilder.Entity<ECard>(e => e.Property(c => c.Occasion).HasMaxLength(StartupSchemaRepair.KeyLength));
+        modelBuilder.Entity<ELetter>(e => e.Property(l => l.TemplateKey).HasMaxLength(StartupSchemaRepair.KeyLength));
         modelBuilder.Entity<PollRecipient>(e => { e.Property(r => r.SendGridMessageId).HasMaxLength(200); e.HasIndex(r => r.SendGridMessageId); });
         modelBuilder.Entity<DidYouKnowEmailQueueItem>(e => { e.Property(r => r.SendGridMessageId).HasMaxLength(200); e.HasIndex(r => r.SendGridMessageId); });
 

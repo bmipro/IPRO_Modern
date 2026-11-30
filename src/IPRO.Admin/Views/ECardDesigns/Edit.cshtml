@@ -63,8 +63,8 @@
             </div>
             <div class="col-md-6">
               <label class="form-label fw-semibold">Key</label>
-              <input asp-for="Key" class="form-control" placeholder="left blank, derived from occasion + name" />
-              <div class="form-text">Permanent. Sent cards find their artwork through this.</div>
+              <input asp-for="Key" class="form-control" placeholder="left blank, derived from occasion + name" readonly="@(Model?.Id > 0 ? "readonly" : null)" />
+              <div class="form-text">Permanent@(Model?.Id > 0 ? ": it cannot be changed once the design is saved" : ""). Sent cards find their artwork through this.</div>
               <span asp-validation-for="Key" class="text-danger small"></span>
             </div>
             <div class="col-md-3">

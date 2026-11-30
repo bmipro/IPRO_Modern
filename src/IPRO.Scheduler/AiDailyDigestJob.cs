@@ -165,21 +165,44 @@ public class AiDailyDigestJob
                     insight.StaleLeadCount = staleLeadCount;
                     insight.NoFollowUpClientCount = noFollowUpCount;
                     insight.SuggestedActionType = actionType;
-                    insight.SuggestedActionText = actionText;
+                    insight.SuggestedActionText = ClientLifeEventReminderJob.Clip(actionText, ActionTextLength);
                     insight.SuggestedActionUrl = actionUrl;
-                    insight.SuggestedActionReason = actionReason;
+                    insight.SuggestedActionReason = actionReason == null ? null : ClientLifeEventReminderJob.Clip(actionReason, ActionReasonLength);
+                    insight.RelatedEntityId = relatedEntityId;   // the Dashboard asks whether THIS follow-up, lead or client still needs it
                     insight.GeneratedAt = DateTime.UtcNow;
                     insight.UpdatedAt = DateTime.UtcNow;
+
+                    // 683 (S01-05): saved here, one adviser at a time. Every adviser's insight used to wait for ONE
+                    // save after the loop: a single text the database refused (two long names and a long follow-up
+                    // title pass the column's 300) lost them all, and Hangfire's ten retries then repeated every
+                    // adviser's AI call ten times. Now the text is cut to its column, and a refused row costs that
+                    // adviser alone.
+                    await _db.SaveChangesAsync();
                 }
                 catch (Exception ex)
                 {
                     _logger.LogError(ex, "AI daily digest failed for agent {AgentId}", agentId);
+                    // What this adviser left half-saved must not ride along with the next adviser's save.
+                    foreach (var entry in _db.ChangeTracker.Entries<AgentDailyInsight>().Where(e => e.State != EntityState.Unchanged).ToList())
+                        entry.State = entry.State == EntityState.Added ? EntityState.Detached : EntityState.Unchanged;
                 }
             }
         }
 
-        await AiUsageRecorder.RecordAsync(_db, totalAiCalls, totalInputTokens, totalOutputTokens);
-
-        await _db.SaveChangesAsync();
+        // The night's AI use is written on its own: nothing after the AI calls may throw, or the retry would make
+        // every one of them again.
+        try
+        {
+            await AiUsageRecorder.RecordAsync(_db, totalAiCalls, totalInputTokens, totalOutputTokens);
+            await _db.SaveChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "AI daily digest: the night's AI use ({Calls} calls) could not be recorded", totalAiCalls);
+        }
     }
+
+    // AgentDailyInsights.SuggestedActionText and SuggestedActionReason, as StartupSchemaRepair makes them.
+    public const int ActionTextLength = 300;
+    public const int ActionReasonLength = 1000;
 }

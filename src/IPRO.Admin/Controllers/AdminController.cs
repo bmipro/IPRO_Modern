@@ -53,7 +53,7 @@ public class AdminController : Controller
         // account's password is not checked, and a name that is no admin counts the same way.
         var candidates = user != null && user.IsActive
             ? new[] { new SignInCandidate(new SignInAccount(SignInAccountKind.Admin, user.Id),
-                () => _hasher.VerifyHashedPassword(user, user.PasswordHash, password ?? string.Empty) == PasswordVerificationResult.Success) }
+                () => _hasher.VerifyHashedPassword(user, user.PasswordHash, password ?? string.Empty) != PasswordVerificationResult.Failed) }
             : Array.Empty<SignInCandidate>();
         var attempt = await SignInLockout.TryAsync(_uow.Context, SignInDoor.Admin, normalizedUsername, candidates, DateTime.UtcNow);
         SignInLockout.LogLocks(_logger, attempt, SignInDoor.Admin, IPRO.Utility.RateLimitVisitor.Key(HttpContext));

@@ -56,6 +56,7 @@ Each time one of these happens you get an email saying which it was. You can alw
 Deleting a client no longer destroys anything immediately. The client and everything that belonged to them (notes, follow-ups, life events, account-type links, portal documents, invoices and estimates with their lines, queued e-cards and e-letters, testimonial submissions) move to **Recently Deleted**, reachable from the button at the top of **Clients**. They stay there for 30 days.
 
 - **Restore** on that page brings the client back with all of it, and re-links the history that was kept as part of your own records (newsletter and poll sends, website leads).
+- If the page answers that the client **was not restored: the database was busy**, nothing was changed and the client is still in Recently Deleted: press **Restore** again.
 - After 30 days a nightly clean-up removes the entry and, only then, the files.
 - A restored client gets a new internal number. Anything that shows the client, such as an invoice, points at the restored record.
 - The page shows how many days each entry has left; entries with three days or fewer are marked in red.

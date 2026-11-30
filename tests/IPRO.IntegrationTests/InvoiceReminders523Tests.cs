@@ -243,6 +243,51 @@ public class InvoiceReminders523Tests
         Assert.DoesNotContain(sends, s => s.ClientInvoiceId == held);
     }
 
+    // 683 (S01-03): a suspended adviser's clients get no reminder, and the open stage goes out once the adviser is back.
+    [Fact]
+    public async Task A_suspended_advisers_invoice_is_not_reminded_until_the_adviser_is_active_again()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var today = AgentLocalTime.FromUtc(DateTime.UtcNow, AgentLocalTime.DefaultTimeZone).Date;
+
+        var active = await SeedAgentAsync(db);
+        var activeInvoice = await SeedInvoiceAsync(db, active, today.AddDays(-8));
+        var suspended = await SeedAgentAsync(db);
+        var suspendedInvoice = await SeedInvoiceAsync(db, suspended, today.AddDays(-8));
+        await db.AgentUsers.Where(a => a.Id == suspended).ExecuteUpdateAsync(u => u.SetProperty(a => a.IsActive, false));
+        db.ChangeTracker.Clear();
+        Assert.True(await db.AgentUsers.Where(a => a.Id == active).Select(a => a.IsActive).SingleAsync());
+        Assert.False(await db.AgentUsers.Where(a => a.Id == suspended).Select(a => a.IsActive).SingleAsync());
+        var activeClientEmail = await db.ClientInvoices.Where(i => i.Id == activeInvoice).Select(i => i.Client.Email).SingleAsync();
+        var suspendedClientEmail = await db.ClientInvoices.Where(i => i.Id == suspendedInvoice).Select(i => i.Client.Email).SingleAsync();
+
+        var email = new RecordingEmail();
+        await NewReminderJob(db, email).RunAsync();
+        db.ChangeTracker.Clear();
+
+        var only = Assert.Single(email.Sent);
+        Assert.Equal(activeClientEmail, only.To);
+        var send = Assert.Single(await db.ClientInvoiceReminderSends.AsNoTracking().ToListAsync());
+        Assert.Equal(activeInvoice, send.ClientInvoiceId);
+        Assert.Equal("overdue7", send.Stage);
+        Assert.Equal(0, await db.ClientInvoiceReminderSends.CountAsync(s => s.ClientInvoiceId == suspendedInvoice));
+        Assert.Null(await db.ClientInvoices.Where(i => i.Id == suspendedInvoice).Select(i => i.LastReminderSentAt).SingleAsync());
+        Assert.Equal(0, await db.ClientInvoiceEmails.CountAsync(e => e.ClientInvoiceId == suspendedInvoice));
+
+        // Back again: the stage whose days are still open goes out, once.
+        await db.AgentUsers.Where(a => a.Id == suspended).ExecuteUpdateAsync(u => u.SetProperty(a => a.IsActive, true));
+        await NewReminderJob(db, email).RunAsync();
+        db.ChangeTracker.Clear();
+
+        Assert.Equal(2, email.Sent.Count);
+        Assert.Equal(suspendedClientEmail, email.Sent[1].To);
+        var late = Assert.Single(await db.ClientInvoiceReminderSends.AsNoTracking().Where(s => s.ClientInvoiceId == suspendedInvoice).ToListAsync());
+        Assert.Equal("overdue7", late.Stage);
+        Assert.NotNull(await db.ClientInvoices.Where(i => i.Id == suspendedInvoice).Select(i => i.LastReminderSentAt).SingleAsync());
+        Assert.Equal(2, await db.ClientInvoiceReminderSends.CountAsync());
+    }
+
     [Fact]
     public async Task The_settings_page_saves_what_the_adviser_chose()
     {

@@ -99,6 +99,9 @@ Locks, resets and every turn-on and turn-off are warnings in the container log (
   3. their public website goes offline at once (not at the end of a paid period).
 
   Every record and file is kept. The page shows when they were suspended and when the data review is due.
+  While suspended, nothing goes out in the adviser's name: scheduled sends are held, and since 2026-11-30 so are
+  the daily reminders to their clients about unpaid invoices. After a reinstatement the reminder stage whose days
+  are open is sent; stages that passed meanwhile are not caught up.
 - **The yearly data review.** A year after a suspension, iPro's mailbox (Signups:NotificationEmail, else Support:NotificationEmail) gets
   one email per account: keep the data another year, or delete the account. **Keep another year** on the agent's page moves the
   review a year on; nothing is ever deleted automatically.
@@ -686,6 +689,13 @@ Good to know:
 
 The setup domain on **Edit** is the free site's address: a new value must be under `247advisers.com`. An agent's
 own domain is added on their **My Website** page, where they prove it is theirs (592).
+
+Some names under `247advisers.com` are kept by the platform and cannot be given to an agent: `www`, `app`, `api`,
+`admin`, `portal`, `login`, `secure`, `billing`, `support`, `help`, `status`, `mail` and the other mail and DNS
+names (the full list is `FreeAddressNames` in the code). A visitor would take such an address for iPro itself.
+**Edit** answers "That hostname is reserved by the platform", and a sign-up whose name comes to one of them gets
+the next free name with a number (`support1`). A record that already has such a name is not refused for an
+unrelated edit.
 
 Since 595 every domain row also shows the step the agent's guide on **My Website** is on (**Step 2 of 4: Point www
 at iPro**, or **Live**), what IPRO sees for that step in the agent's own words, and the company that manages the

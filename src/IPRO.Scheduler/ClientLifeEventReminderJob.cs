@@ -192,12 +192,16 @@ public class ClientLifeEventReminderJob
     // 80 each did not fit: the database refused the row and, with it, the whole run (S01-01). Cut at a whole character.
     public const int FollowUpTitleLength = 160;
 
-    public static string FollowUpTitle(string title)
+    public static string FollowUpTitle(string title) => Clip(title, FollowUpTitleLength);
+
+    // A text cut to what its column holds, at a whole character, ending in "..." when something was cut.
+    public static string Clip(string? text, int length)
     {
-        if (title.Length <= FollowUpTitleLength) return title;
-        var cut = FollowUpTitleLength - 3;
-        if (char.IsHighSurrogate(title[cut - 1])) cut--;
-        return title[..cut].TrimEnd() + "...";
+        text ??= string.Empty;
+        if (text.Length <= length) return text;
+        var cut = length - 3;
+        if (char.IsHighSurrogate(text[cut - 1])) cut--;
+        return text[..cut].TrimEnd() + "...";
     }
 
     // The scan's question for one row, never an error: a row whose dates cannot be worked out is logged and skipped.

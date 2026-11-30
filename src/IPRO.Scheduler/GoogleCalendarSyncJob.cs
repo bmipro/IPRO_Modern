@@ -13,6 +13,10 @@ namespace IPRO.Scheduler;
 
 public class GoogleCalendarSyncJob
 {
+    // ExternalCalendarEvents.Title and both GoogleEventId columns, as StartupSchemaRepair makes them (S01-06).
+    public const int ExternalTitleLength = 500;
+    public const int GoogleEventIdLength = 255;
+
     private readonly IPRODbContext _db;
     private readonly IGoogleCalendarService _googleCalendar;
     private readonly IDataProtector _tokenProtector;
@@ -340,6 +344,13 @@ public class GoogleCalendarSyncJob
 
         foreach (var googleEvent in result.Events)
         {
+            // 683 (S01-06): what Google sends is cut to what iPro's columns hold. A title longer than a follow-up's
+            // 160 characters (or a copy's 500) made the database refuse the save, and with it this adviser's whole
+            // sync: no new token was kept, so every later run read the same event and failed the same way, and
+            // after eight runs the adviser was told to reconnect, which reads that event again. Google keeps the
+            // full title; iPro shows it cut. An id longer than the column cannot be cut: that one event is left out.
+            if (googleEvent.GoogleEventId.Length > GoogleEventIdLength) continue;
+
             var linkedFollowUp = await _db.ClientFollowUps
                 .Include(f => f.Client)
                 .FirstOrDefaultAsync(f => f.Client.AgentUserId == connection.AgentUserId && f.GoogleEventId == googleEvent.GoogleEventId);
@@ -355,7 +366,7 @@ public class GoogleCalendarSyncJob
                 }
                 else
                 {
-                    linkedFollowUp.Title = googleEvent.Title;
+                    linkedFollowUp.Title = ClientLifeEventReminderJob.FollowUpTitle(googleEvent.Title);
                     await ApplyGoogleTimeAsync(linkedFollowUp, googleEvent, connection, accessToken, zone);
                 }
                 continue;
@@ -384,7 +395,7 @@ public class GoogleCalendarSyncJob
                 {
                     AgentUserId = connection.AgentUserId,
                     GoogleEventId = googleEvent.GoogleEventId,
-                    Title = googleEvent.Title,
+                    Title = ClientLifeEventReminderJob.Clip(googleEvent.Title, ExternalTitleLength),
                     StartAt = startAt,
                     EndAt = endAt,
                     LastSyncedAt = DateTime.UtcNow
@@ -392,7 +403,7 @@ public class GoogleCalendarSyncJob
             }
             else
             {
-                externalEvent.Title = googleEvent.Title;
+                externalEvent.Title = ClientLifeEventReminderJob.Clip(googleEvent.Title, ExternalTitleLength);
                 externalEvent.StartAt = startAt;
                 externalEvent.EndAt = endAt;
                 externalEvent.LastSyncedAt = DateTime.UtcNow;

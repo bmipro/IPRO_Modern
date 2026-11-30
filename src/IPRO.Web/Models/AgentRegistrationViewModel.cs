@@ -4,10 +4,10 @@ namespace IPRO.Web.Models;
 
 public class AgentRegistrationViewModel
 {
-    [Required]
+    [Required, StringLength(80)]
     public string FirstName { get; set; } = string.Empty;
 
-    [Required]
+    [Required, StringLength(80)]
     public string LastName { get; set; } = string.Empty;
 
     public string? Designation { get; set; }

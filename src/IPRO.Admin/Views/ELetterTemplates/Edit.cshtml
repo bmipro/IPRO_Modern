@@ -47,8 +47,8 @@
             </div>
             <div class="col-12">
               <label class="form-label fw-semibold">Key</label>
-              <input asp-for="Key" class="form-control" placeholder="left blank, derived from the name" />
-              <div class="form-text">Permanent. Labels the template on letters already sent.</div>
+              <input asp-for="Key" class="form-control" placeholder="left blank, derived from the name" readonly="@(Model?.Id > 0 ? "readonly" : null)" />
+              <div class="form-text">Permanent@(Model?.Id > 0 ? ": it cannot be changed once the template is saved" : ""). Labels the template on letters already sent.</div>
               <span asp-validation-for="Key" class="text-danger small"></span>
             </div>
           </div>

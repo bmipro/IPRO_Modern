@@ -290,7 +290,230 @@ public class DripRecoveryTests
         Assert.Equal(DripCampaignEnrollmentStatus.Cancelled, after.Status);
     }
 
+    // 683 (D03-08): a failed enrolment whose client was enrolled again is not resumed beside the running one, and the adviser is told.
+    [Fact]
+    public async Task Resume_leaves_a_failed_row_alone_when_its_client_is_already_enrolled_again()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var seed = await SeedCampaignAsync(db, stepCount: 3, nextStepIndex: 2,
+            status: DripCampaignEnrollmentStatus.Failed, sendAttempts: 5, lastError: "Gave up after 5 attempts.");
+
+        // The adviser enrols the client again: a second row, running from the first step.
+        var enrol = NewController(db, seed.AgentId);
+        Assert.IsType<RedirectToActionResult>(await enrol.EnrollClient(seed.CampaignId, seed.ClientId));
+        Assert.Equal("Client enrolled in campaign.", enrol.TempData["Success"]);
+        db.ChangeTracker.Clear();
+        Assert.Equal(2, await db.DripCampaignEnrollments.CountAsync(e => e.ClientId == seed.ClientId));
+
+        var controller = NewController(db, seed.AgentId);
+        Assert.IsType<RedirectToActionResult>(await controller.ResumeFailedEnrollments(seed.CampaignId));
+        db.ChangeTracker.Clear();
+
+        var rows = await db.DripCampaignEnrollments.AsNoTracking().Where(e => e.ClientId == seed.ClientId).ToListAsync();
+        var running = Assert.Single(rows, e => e.Status == DripCampaignEnrollmentStatus.Active);
+        Assert.NotEqual(seed.EnrollmentId, running.Id);
+        var failed = rows.Single(e => e.Id == seed.EnrollmentId);
+        Assert.Equal(DripCampaignEnrollmentStatus.Failed, failed.Status);
+        Assert.Equal(5, failed.SendAttempts);
+        Assert.Equal(2, failed.NextStepIndex);
+        var said = controller.TempData["Success"]?.ToString() ?? string.Empty;
+        Assert.Contains("0 enrollment(s) resumed", said);
+        Assert.Contains("1 not resumed: the client is already enrolled in this campaign again.", said);
+
+        // Pressed again: the same answer, still one running row.
+        var second = NewController(db, seed.AgentId);
+        await second.ResumeFailedEnrollments(seed.CampaignId);
+        db.ChangeTracker.Clear();
+        Assert.Equal(1, await db.DripCampaignEnrollments.CountAsync(e => e.ClientId == seed.ClientId && e.Status == DripCampaignEnrollmentStatus.Active));
+        Assert.Contains("1 not resumed", second.TempData["Success"]?.ToString() ?? string.Empty);
+    }
+
+    // 683 (D03-08): a client with only a failed row is still resumed, and of two failed rows of one client only one runs again.
+    [Fact]
+    public async Task Resume_still_restarts_a_client_who_has_only_a_failed_row_and_one_of_two_failed_rows_of_one_client()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var seed = await SeedCampaignAsync(db, stepCount: 3, nextStepIndex: 2,
+            status: DripCampaignEnrollmentStatus.Failed, sendAttempts: 5, lastError: "Gave up after 5 attempts.");
+        await NewController(db, seed.AgentId).EnrollClient(seed.CampaignId, seed.ClientId);   // the first client: one Failed, one Active
+        db.ChangeTracker.Clear();
+
+        // A second client with only a failed row, claimed and tried before it failed.
+        var onlyFailed = await AddEnrollmentAsync(db, seed.AgentId, seed.CampaignId, DripCampaignEnrollmentStatus.Failed);
+        await db.DripCampaignEnrollments.Where(e => e.Id == onlyFailed).ExecuteUpdateAsync(u => u
+            .SetProperty(e => e.SendAttempts, 5)
+            .SetProperty(e => e.ClaimAttempts, 3)
+            .SetProperty(e => e.ClaimedAt, (DateTime?)DateTime.UtcNow.AddHours(-2)));
+        // A third client with two failed rows.
+        var twiceFirst = await AddEnrollmentAsync(db, seed.AgentId, seed.CampaignId, DripCampaignEnrollmentStatus.Failed);
+        var twiceClient = await db.DripCampaignEnrollments.Where(e => e.Id == twiceFirst).Select(e => e.ClientId).SingleAsync();
+        var twiceSecondRow = new DripCampaignEnrollment
+        {
+            AgentUserId = seed.AgentId, DripCampaignId = seed.CampaignId, ClientId = twiceClient,
+            Status = DripCampaignEnrollmentStatus.Failed, NextStepIndex = 0, StartedAt = DateTime.UtcNow.AddDays(-1),
+            NextSendAt = DateTime.UtcNow.AddHours(-3), UnsubscribeToken = Guid.NewGuid().ToString("N")
+        };
+        db.Add(twiceSecondRow);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var controller = NewController(db, seed.AgentId);
+        Assert.IsType<RedirectToActionResult>(await controller.ResumeFailedEnrollments(seed.CampaignId));
+        db.ChangeTracker.Clear();
+
+        var resumed = await db.DripCampaignEnrollments.AsNoTracking().SingleAsync(e => e.Id == onlyFailed);
+        Assert.Equal(DripCampaignEnrollmentStatus.Active, resumed.Status);
+        Assert.Equal(0, resumed.SendAttempts);
+        Assert.Equal(0, resumed.ClaimAttempts);
+        Assert.Null(resumed.ClaimedAt);
+        Assert.Equal(1, resumed.NextStepIndex);                       // where it stopped
+        Assert.True(resumed.NextSendAt <= DateTime.UtcNow.AddMinutes(1));
+
+        // The first client's failed row stays failed beside the running one.
+        Assert.Equal(DripCampaignEnrollmentStatus.Failed, (await db.DripCampaignEnrollments.AsNoTracking().SingleAsync(e => e.Id == seed.EnrollmentId)).Status);
+        Assert.Equal(1, await db.DripCampaignEnrollments.CountAsync(e => e.ClientId == seed.ClientId && e.Status == DripCampaignEnrollmentStatus.Active));
+
+        // Two failed rows of one client: the earlier one runs again, the other stays failed.
+        Assert.Equal(DripCampaignEnrollmentStatus.Active, (await db.DripCampaignEnrollments.AsNoTracking().SingleAsync(e => e.Id == twiceFirst)).Status);
+        Assert.Equal(DripCampaignEnrollmentStatus.Failed, (await db.DripCampaignEnrollments.AsNoTracking().SingleAsync(e => e.Id == twiceSecondRow.Id)).Status);
+
+        var said = controller.TempData["Success"]?.ToString() ?? string.Empty;
+        Assert.Contains("2 enrollment(s) resumed", said);
+        Assert.Contains("2 not resumed: the client is already enrolled in this campaign again.", said);
+
+        // No client has two running rows in the campaign.
+        var runningByClient = await db.DripCampaignEnrollments.AsNoTracking()
+            .Where(e => e.DripCampaignId == seed.CampaignId && e.Status == DripCampaignEnrollmentStatus.Active)
+            .GroupBy(e => e.ClientId).Select(g => new { g.Key, Count = g.Count() }).ToListAsync();
+        Assert.Equal(3, runningByClient.Count);
+        Assert.All(runningByClient, g => Assert.Equal(1, g.Count));
+    }
+
+    // 683 (D03-08): enrolling a group or a client already running adds nothing, a client named twice in one call gets one row, and the campaign's row is locked before "who is already enrolled" is read.
+    [Fact]
+    public async Task Enrolling_again_adds_no_second_running_row_and_the_campaign_is_locked_before_the_read()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var seed = await SeedCampaignAsync(db, stepCount: 2, nextStepIndex: 0);   // one client already running
+        var group = new ClientCategory { AgentUserId = seed.AgentId, Name = "Renewals" };
+        group.Clients.Add(await db.Clients.SingleAsync(c => c.Id == seed.ClientId));
+        for (var i = 0; i < 2; i++)
+        {
+            var member = new Client
+            {
+                AgentUserId = seed.AgentId, FirstName = "Group", LastName = $"Member{i}",
+                Email = $"gm-{Guid.NewGuid():N}"[..12] + "@example.test", IsNewsletterSubscribed = true
+            };
+            group.Clients.Add(member);
+        }
+        db.Add(group);
+        await db.SaveChangesAsync();
+        var groupClientIds = group.Clients.Select(c => c.Id).ToList();
+        db.ChangeTracker.Clear();
+        Assert.Equal(3, groupClientIds.Count);
+
+        // The group: the two new members are enrolled, the one already running is not enrolled a second time.
+        var first = NewController(db, seed.AgentId);
+        Assert.IsType<RedirectToActionResult>(await first.EnrollGroup(seed.CampaignId, group.Id));
+        Assert.Equal("2 clients enrolled in Recovery drip.", first.TempData["Success"]);
+        db.ChangeTracker.Clear();
+
+        // The group again, and each client again on their own: nothing more.
+        var again = NewController(db, seed.AgentId);
+        await again.EnrollGroup(seed.CampaignId, group.Id);
+        Assert.False(again.TempData.ContainsKey("Success"));
+        Assert.Equal("No new clients were enrolled. They may already be active in this campaign.", again.TempData["Warning"]);
+        foreach (var clientId in groupClientIds)
+        {
+            var single = NewController(db, seed.AgentId);
+            await single.EnrollClient(seed.CampaignId, clientId);
+            Assert.False(single.TempData.ContainsKey("Success"));
+        }
+        db.ChangeTracker.Clear();
+
+        var rows = await db.DripCampaignEnrollments.AsNoTracking().Where(e => e.DripCampaignId == seed.CampaignId).ToListAsync();
+        Assert.Equal(3, rows.Count);
+        Assert.All(rows, e => Assert.Equal(DripCampaignEnrollmentStatus.Active, e.Status));
+        Assert.Equal(groupClientIds.OrderBy(id => id), rows.Select(e => e.ClientId).OrderBy(id => id));
+
+        // One call that names the same client twice makes one row.
+        var twice = new Client
+        {
+            AgentUserId = seed.AgentId, FirstName = "Named", LastName = "Twice",
+            Email = $"nt-{Guid.NewGuid():N}"[..12] + "@example.test", IsNewsletterSubscribed = true
+        };
+        db.Add(twice);
+        await db.SaveChangesAsync();
+        var controller = NewController(db, seed.AgentId);
+        var campaign = await db.DripCampaigns.SingleAsync(c => c.Id == seed.CampaignId);
+        var enrol = typeof(CampaignsController).GetMethod("EnrollClientsAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        Assert.NotNull(enrol);
+        var made = await (Task<int>)enrol!.Invoke(controller, new object?[] { campaign, new[] { twice, twice }, null })!;
+        db.ChangeTracker.Clear();
+        Assert.Equal(1, made);
+        Assert.Equal(1, await db.DripCampaignEnrollments.CountAsync(e => e.DripCampaignId == seed.CampaignId && e.ClientId == twice.Id));
+
+        // The same client enrolled by two requests at once (a double click, two tabs), each with its own connection:
+        // they go one after the other under the campaign's lock, and the second finds the first one's row.
+        var racers = new List<int>();
+        for (var i = 0; i < 4; i++)
+        {
+            var racer = new Client
+            {
+                AgentUserId = seed.AgentId, FirstName = "Double", LastName = $"Click{i}",
+                Email = $"dc-{Guid.NewGuid():N}"[..12] + "@example.test", IsNewsletterSubscribed = true
+            };
+            db.Add(racer);
+            await db.SaveChangesAsync();
+            racers.Add(racer.Id);
+        }
+        db.ChangeTracker.Clear();
+        var requests = new List<Task>();
+        foreach (var racerId in racers)
+        {
+            for (var i = 0; i < 2; i++)
+            {
+                requests.Add(Task.Run(async () =>
+                {
+                    await using var own = testDb.CreateContext();
+                    await NewController(own, seed.AgentId).EnrollClient(seed.CampaignId, racerId);
+                }));
+            }
+        }
+        await Task.WhenAll(requests);
+        var raced = await db.DripCampaignEnrollments.AsNoTracking()
+            .Where(e => e.DripCampaignId == seed.CampaignId && racers.Contains(e.ClientId)).ToListAsync();
+        Assert.Equal(racers.OrderBy(id => id), raced.Select(e => e.ClientId).OrderBy(id => id));   // one row each, not two
+
+        // The lock is taken before the read it protects, in both actions.
+        var src = ReadSource(@"src\IPRO.Web\Controllers\CampaignsController.cs");
+        var enrolBody = src[src.IndexOf("private async Task<int> EnrollClientsAsync(", StringComparison.Ordinal)..];
+        enrolBody = enrolBody[..enrolBody.IndexOf("private async Task<List<CampaignGroupSummary>> LoadGroupsAsync()", StringComparison.Ordinal)];
+        var begin = enrolBody.IndexOf("await using var enrollLock = await _db.Database.BeginTransactionAsync();", StringComparison.Ordinal);
+        var forUpdate = enrolBody.IndexOf("FOR UPDATE", StringComparison.Ordinal);
+        var read = enrolBody.IndexOf("var existingIds = await _db.DripCampaignEnrollments", StringComparison.Ordinal);
+        var commit = enrolBody.IndexOf("await enrollLock.CommitAsync();", StringComparison.Ordinal);
+        Assert.True(begin >= 0 && begin < forUpdate && forUpdate < read && read < commit, "transaction, lock, read, commit, in that order");
+        Assert.Contains("WHERE `Id` = {campaign.Id} FOR UPDATE", enrolBody);
+        var resumeBody = src[src.IndexOf("public async Task<IActionResult> ResumeFailedEnrollments(int id)", StringComparison.Ordinal)..];
+        resumeBody = resumeBody[..resumeBody.IndexOf("public async Task<IActionResult> Toggle(int id)", StringComparison.Ordinal)];
+        var resumeLock = resumeBody.IndexOf("FOR UPDATE", StringComparison.Ordinal);
+        Assert.True(resumeLock >= 0 && resumeLock < resumeBody.IndexOf("var failed = await _db.DripCampaignEnrollments", StringComparison.Ordinal), "the resume locks the campaign before it reads the failed rows");
+    }
+
     // ------------------------------------------------------------------------------ plumbing --
+
+    private static string ReadSource(string relative)
+    {
+        var dir = AppContext.BaseDirectory;
+        while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir, "IPRO.sln")))
+            dir = System.IO.Path.GetDirectoryName(dir);
+        Assert.NotNull(dir);
+        return System.IO.File.ReadAllText(System.IO.Path.Combine(dir!, relative));
+    }
 
     private static SendGridEmailService NewService(StubSendGridClient client, string apiKey = "SG.test-key")
     {

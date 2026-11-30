@@ -1338,6 +1338,9 @@ public class AccountController : Controller
     {
         var baseName = NormalizeIdentifier($"{firstName}{lastName}");
         if (string.IsNullOrWhiteSpace(baseName)) baseName = "agent";
+        // 683 (U01-07): two names of 80 letters made a 160-letter user name, which the database refused (100) as a
+        // server error, and a free address no DNS name may have (63 a label). Fifty leaves room for the number.
+        if (baseName.Length > SignUpNameLength) baseName = baseName[..SignUpNameLength];
 
         var candidate = baseName;
         var suffix = 1;
@@ -1357,13 +1360,16 @@ public class AccountController : Controller
         var root = TemporarySiteRoot(_configuration);
         var candidate = $"{baseName}.{root}";
         var suffix = 1;
-        while (await _agents.DomainExistsAsync(candidate))
+        // 683 (W07-08, U01-07): a name the platform keeps (www, app, support, mail...) is passed over like a taken one.
+        while (IPRO.Utility.FreeAddressNames.IsReserved(candidate) || await _agents.DomainExistsAsync(candidate))
         {
             candidate = $"{baseName}{suffix}.{root}";
             suffix++;
         }
         return candidate;
     }
+
+    public const int SignUpNameLength = 50;
 
     internal static string TemporarySiteRoot(IConfiguration configuration)
     {

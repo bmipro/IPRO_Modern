@@ -51,7 +51,9 @@ When the form is accepted, IPRO:
 3. Creates the account with the password the registrant chose. There is no temporary password and no forced change
    at the first sign-in.
 4. Gives the free website address `firstnamelastname.247advisers.com` (the root is the `App:TemporarySiteRootDomain`
-   setting, the same one the home page shows; a number is added when it is taken).
+   setting, the same one the home page shows; a number is added when it is taken, or when the name is one the
+   platform keeps for itself, such as `www`, `app`, `support` or `mail`). First and last name take 80 characters
+   each, and the user name and address made from them are cut at 50.
 5. Assigns the chosen plan, period and business type.
 6. Writes AND publishes the starter website from the business type's starter content. An unpaid account's public
    site answers "not found" until billing is active.

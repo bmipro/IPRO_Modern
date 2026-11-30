@@ -575,12 +575,28 @@ public class CampaignsController : Controller
         // suppression per send. A genuinely-bad recipient (SendGrid 400) re-fails on its first
         // attempt without mailing anyone. Cancelled and Completed rows are not touched --
         // Cancelled is a person's decision, not a failure.
+        // 683 (D03-08): one RUNNING enrolment per client. A client whose enrolment failed can be enrolled again
+        // (that makes a second row), and Resume then made the failed row run too: two rows, every remaining step
+        // sent twice. A failed row is resumed only when its client has no running one; the rest are counted and
+        // said. Under the campaign's lock, like enrolling, so the two cannot cross.
+        await using var resumeLock = await _db.Database.BeginTransactionAsync();
+        await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT `Id` FROM `DripCampaigns` WHERE `Id` = {id} FOR UPDATE");
         var failed = await _db.DripCampaignEnrollments
             .Where(e => e.DripCampaignId == id && e.AgentUserId == AgentId &&
                         e.Status == DripCampaignEnrollmentStatus.Failed)
+            .OrderBy(e => e.Id)
             .ToListAsync();
+        var failedClientIds = failed.Select(e => e.ClientId).Distinct().ToList();
+        var running = (await _db.DripCampaignEnrollments
+                .Where(e => e.DripCampaignId == id && e.Status == DripCampaignEnrollmentStatus.Active && failedClientIds.Contains(e.ClientId))
+                .Select(e => e.ClientId)
+                .ToListAsync())
+            .ToHashSet();
+        var resumed = 0;
         foreach (var enrollment in failed)
         {
+            if (!running.Add(enrollment.ClientId)) continue;   // already running, or this client's earlier failed row was just resumed
+            resumed++;
             enrollment.Status = DripCampaignEnrollmentStatus.Active;
             enrollment.SendAttempts = 0;
             enrollment.NextSendAt = DateTime.UtcNow;
@@ -588,10 +604,14 @@ public class CampaignsController : Controller
             enrollment.ClaimAttempts = 0;
         }
         await _db.SaveChangesAsync();
+        await resumeLock.CommitAsync();
 
+        var notResumed = failed.Count - resumed;
+        var already = notResumed == 0 ? string.Empty
+            : $" {notResumed} not resumed: the client is already enrolled in this campaign again.";
         TempData["Success"] = failed.Count == 0
             ? "No failed enrollments to resume."
-            : $"{failed.Count} enrollment(s) resumed. Sends restart from the step that never went out; already-delivered steps are not repeated.";
+            : $"{resumed} enrollment(s) resumed. Sends restart from the step that never went out; already-delivered steps are not repeated.{already}";
         return RedirectToAction(nameof(Details), new { id });
     }
 
@@ -635,6 +655,14 @@ public class CampaignsController : Controller
         }
         clients = eligible;
 
+        // 683 (D03-08): "who is already enrolled" was read, and the new rows written, with nothing between the two
+        // to stop a second request doing the same: a double click on Enroll, or the same group enrolled from two
+        // tabs, gave a client two running enrolments, and every step was then sent to them twice (sends are told
+        // apart per enrolment). The campaign's own row is locked first, so enrolments into one campaign go one
+        // after another and the second one sees the first one's rows.
+        await using var enrollLock = await _db.Database.BeginTransactionAsync();
+        await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT `Id` FROM `DripCampaigns` WHERE `Id` = {campaign.Id} FOR UPDATE");
+
         var clientIds = clients.Select(c => c.Id).ToList();
         var existingIds = await _db.DripCampaignEnrollments
             .Where(e => e.DripCampaignId == campaign.Id &&
@@ -645,6 +673,7 @@ public class CampaignsController : Controller
 
         var enrollments = clients
             .Where(c => !existingIds.Contains(c.Id))
+            .DistinctBy(c => c.Id)
             .Select(c => new DripCampaignEnrollment
             {
                 AgentUserId = AgentId,
@@ -661,6 +690,7 @@ public class CampaignsController : Controller
 
         _db.DripCampaignEnrollments.AddRange(enrollments);
         await _db.SaveChangesAsync();
+        await enrollLock.CommitAsync();   // before the immediate sends are queued: a queued job must find its row
 
         // TODO 448: "send immediately" means now, not on the next hourly tick. The one-off run
         // claims the enrollment, so it and the hourly job cannot both mail it.

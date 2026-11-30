@@ -725,7 +725,19 @@ public class ClientsController : Controller
             return RedirectToAction(nameof(RecycleBin));
         }
 
-        var restoredId = await ClientRecycleBin.RestoreAsync(_db, id, AgentId);
+        int? restoredId;
+        try
+        {
+            restoredId = await ClientRecycleBin.RestoreAsync(_db, id, AgentId);
+        }
+        catch (System.Data.Common.DbException ex)
+        {
+            // 683 (D01-09): the database undid the restore (a deadlock, a lock that did not come free).
+            HttpContext.RequestServices.GetRequiredService<ILogger<ClientsController>>()
+                .LogWarning(ex, "Restore of recycle-bin item {ItemId} for agent {AgentId} was undone by the database", id, AgentId);
+            TempData["Error"] = $"{binned.DisplayName} was not restored: the database was busy. Nothing was changed. Please try again.";
+            return RedirectToAction(nameof(RecycleBin));
+        }
         if (restoredId == null) return NotFound();
         TempData["Success"] = "Client restored, with their notes, follow-ups, documents and invoices.";
         return RedirectToAction(nameof(Details), new { id = restoredId.Value });

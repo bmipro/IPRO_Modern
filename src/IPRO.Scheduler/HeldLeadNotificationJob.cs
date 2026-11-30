@@ -49,19 +49,34 @@ public class HeldLeadNotificationJob
             .Where(l => !l.NotificationSent && l.NotificationError == Claimed && l.UpdatedAt < staleClaim)
             .ExecuteUpdateAsync(u => u.SetProperty(l => l.NotificationError, held));
 
+        var portal = IPRO.Utility.WebAppUrlHelper.GetWebAppBaseUrl(_configuration);
+        var sent = 0;
+        // 683 (S01-07): the oldest fifty were read ONCE. Fifty held leads of one website with no room this hour,
+        // all older than another website's held lead, were the whole read: nothing behind them was looked at, pass
+        // after pass, until that other lead was a day old and marked expired. The read is now repeated without
+        // the websites found full, until nothing is left, fifty went out, or the provider says wait.
+        // A List, not an array or a HashSet: EF Core 8 translates List.Contains (596).
+        var fullWebsites = new List<int>();
+        var seen = new HashSet<int>();
+        var providerSaysWait = false;
+        while (!providerSaysWait && sent < PerPass)
+        {
         var waiting = await _db.WebsiteLeads.AsNoTracking()
-            .Where(l => !l.NotificationSent && (l.NotificationError == held || l.NotificationError == heldBefore) && l.CreatedAt >= oldest)
+            .Where(l => !l.NotificationSent && (l.NotificationError == held || l.NotificationError == heldBefore) && l.CreatedAt >= oldest
+                        && !fullWebsites.Contains(l.AgentWebsiteId))
             .OrderBy(l => l.CreatedAt).ThenBy(l => l.Id)
             .Take(PerPass)
             .Select(l => l.Id)
             .ToListAsync();
-        if (waiting.Count == 0) return 0;
+        // Every lead looked at is sent, refused, taken by another run, or puts its website on the list, so each
+        // read is of leads not seen before. A read that brings back only seen ones ends the pass all the same.
+        var fresh = 0;
+        foreach (var id in waiting) if (seen.Add(id)) fresh++;
+        if (fresh == 0) break;
 
-        var portal = IPRO.Utility.WebAppUrlHelper.GetWebAppBaseUrl(_configuration);
-        var sent = 0;
-        var fullWebsites = new HashSet<int>();
         foreach (var leadId in waiting)
         {
+            if (sent >= PerPass) break;
             now = DateTime.UtcNow;
             var lead = await _db.WebsiteLeads.AsNoTracking()
                 .Include(l => l.AgentWebsite).ThenInclude(w => w.AgentUser)
@@ -110,6 +125,7 @@ public class HeldLeadNotificationJob
                 // Not this lead's fault (the provider's limit, a timeout): held again, and the rest wait too.
                 await _db.WebsiteLeads.Where(l => l.Id == leadId)
                     .ExecuteUpdateAsync(u => u.SetProperty(l => l.NotificationError, held));
+                providerSaysWait = true;
                 break;
             }
 
@@ -117,6 +133,7 @@ public class HeldLeadNotificationJob
             await _db.WebsiteLeads.Where(l => l.Id == leadId)
                 .ExecuteUpdateAsync(u => u.SetProperty(l => l.NotificationError, reason));
             _logger.LogWarning("The held notification for website lead {LeadId} was refused: {Reason}", leadId, reason);
+        }
         }
 
         if (sent > 0) _logger.LogInformation("Held lead notifications: {Sent} sent this pass.", sent);

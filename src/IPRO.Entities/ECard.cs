@@ -13,8 +13,8 @@ public class ECard
 {
     public int Id { get; set; }
     public int AgentUserId { get; set; }
-    // Holds an ECardTemplateCatalog key (e.g. "halloween-3"). Column kept as `Occasion` from the
-    // original schema so no migration is needed; the catalog maps the key to its occasion.
+    // Holds a design's key (e.g. "halloween-3"; up to 80 characters, and the column holds 80 since 683). Column
+    // kept as `Occasion` from the original schema; the design maps the key to its occasion.
     public string Occasion { get; set; } = string.Empty;
     public string Subject { get; set; } = string.Empty;
     public string Message { get; set; } = string.Empty;

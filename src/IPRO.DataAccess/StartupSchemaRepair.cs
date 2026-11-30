@@ -1086,13 +1086,37 @@ public static class StartupSchemaRepair
     ) CHARACTER SET=utf8mb4;");
     }
 
+    // What an e-card design's or e-letter template's key may be (SuperAdmin's NormaliseKey cuts at this).
+    public const int KeyLength = 80;
+
+    // Runs `widen` when the column is a character column shorter than `length`. A column that is already that
+    // long, is a text column, or does not exist is left alone.
+    public static async Task<bool> WidenVarcharAsync(IPRODbContext db, string table, string column, int length, string widen)
+    {
+        long now;
+        await using (var check = db.Database.GetDbConnection().CreateCommand())
+        {
+            check.CommandText =
+                "SELECT COALESCE(MAX(CHARACTER_MAXIMUM_LENGTH), -1) FROM INFORMATION_SCHEMA.COLUMNS " +
+                "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = @t AND COLUMN_NAME = @c;";
+            var t = check.CreateParameter(); t.ParameterName = "@t"; t.Value = table; check.Parameters.Add(t);
+            var c = check.CreateParameter(); c.ParameterName = "@c"; c.Value = column; check.Parameters.Add(c);
+            await db.Database.OpenConnectionAsync();
+            try { now = Convert.ToInt64(await check.ExecuteScalarAsync()); }
+            finally { await db.Database.CloseConnectionAsync(); }
+        }
+        if (now < 0 || now >= length) return false;
+        await db.Database.ExecuteSqlRawAsync(widen);
+        return true;
+    }
+
     public static async Task EnsureECardSchemaAsync(IPRODbContext db)
     {
         await db.Database.ExecuteSqlRawAsync(@"
     CREATE TABLE IF NOT EXISTS `ECards` (
         `Id` int NOT NULL AUTO_INCREMENT,
         `AgentUserId` int NOT NULL,
-        `Occasion` varchar(40) CHARACTER SET utf8mb4 NOT NULL DEFAULT 'Birthday',
+        `Occasion` varchar(80) CHARACTER SET utf8mb4 NOT NULL DEFAULT 'Birthday',
         `Subject` varchar(200) CHARACTER SET utf8mb4 NOT NULL DEFAULT '',
         `Message` varchar(2000) CHARACTER SET utf8mb4 NOT NULL DEFAULT '',
         `Status` varchar(20) CHARACTER SET utf8mb4 NOT NULL DEFAULT 'Draft',
@@ -1120,6 +1144,12 @@ public static class StartupSchemaRepair
         PRIMARY KEY (`Id`),
         INDEX `IX_ECardRecipients_ECardId` (`ECardId`)
     ) CHARACTER SET=utf8mb4;");
+        // 683 (W05-10, A03-04, D03-03): ECards.Occasion holds a design's KEY, and SuperAdmin lets a key be 80
+        // characters (left blank it is made from occasion + name, so 41 and more is easy). The column held 40:
+        // a card made from such a design was refused by the database when the adviser pressed Send. Widened where
+        // the table already exists; a second run finds 80 and does nothing.
+        await WidenVarcharAsync(db, "ECards", "Occasion", KeyLength,
+            "ALTER TABLE `ECards` MODIFY COLUMN `Occasion` varchar(80) CHARACTER SET utf8mb4 NOT NULL DEFAULT 'Birthday'");
         // Delivery-tracking columns (LastEvent/DeliveredAt/OpenedAt/ClickedAt/BouncedAt) are NOT listed
         // above on purpose -- EmailDeliverySchema.EnsureAsync owns them for all three recipient tables,
         // in both apps, from one list. Adding them here too would create a second place to keep in sync.
@@ -1131,7 +1161,7 @@ public static class StartupSchemaRepair
     CREATE TABLE IF NOT EXISTS `ELetters` (
         `Id` int NOT NULL AUTO_INCREMENT,
         `AgentUserId` int NOT NULL,
-        `TemplateKey` varchar(60) CHARACTER SET utf8mb4 NOT NULL DEFAULT '',
+        `TemplateKey` varchar(80) CHARACTER SET utf8mb4 NOT NULL DEFAULT '',
         `Subject` varchar(200) CHARACTER SET utf8mb4 NOT NULL DEFAULT '',
         `Body` longtext CHARACTER SET utf8mb4 NOT NULL,
         `Status` varchar(20) CHARACTER SET utf8mb4 NOT NULL DEFAULT 'Draft',
@@ -1159,6 +1189,9 @@ public static class StartupSchemaRepair
         PRIMARY KEY (`Id`),
         INDEX `IX_ELetterRecipients_ELetterId` (`ELetterId`)
     ) CHARACTER SET=utf8mb4;");
+        // 683 (D03-03): the same for a letter's template key, which held 60 of the 80 a key may have.
+        await WidenVarcharAsync(db, "ELetters", "TemplateKey", KeyLength,
+            "ALTER TABLE `ELetters` MODIFY COLUMN `TemplateKey` varchar(80) CHARACTER SET utf8mb4 NOT NULL DEFAULT ''");
         // Delivery-tracking columns are owned by EmailDeliverySchema.EnsureAsync -- see EnsureECardSchemaAsync.
     }
 

@@ -615,22 +615,21 @@ public class NewsletterController : Controller
         ("dyk_queue_item_id", "didyouknow")
     };
 
+    public const int SendGridEventsMostBytes = 1_000_000;
+
+    // 683 (W05-14): anyone can post here, and the whole body (up to the server's 30 MB) was read into memory BEFORE
+    // the three checks that need no body: is a key configured, are the two headers there, is the time fresh. They
+    // now come first, and the body has a size (a real batch of events is a few hundred KB at most). The endpoint
+    // itself stays: it is the way back to SendGrid's event format, unused while the provider is Azure.
     [AllowAnonymous]
     [HttpPost]
     [IgnoreAntiforgeryToken]
+    [RequestSizeLimit(SendGridEventsMostBytes)]
     public async Task<IActionResult> SendGridEvents()
     {
         var publicKey = _configuration["Email:SendGridEventWebhookPublicKey"];
         var signature = Request.Headers["X-Twilio-Email-Event-Webhook-Signature"].ToString();
         var timestamp = Request.Headers["X-Twilio-Email-Event-Webhook-Timestamp"].ToString();
-
-        Request.EnableBuffering();
-        string rawBody;
-        using (var reader = new StreamReader(Request.Body, leaveOpen: true))
-        {
-            rawBody = await reader.ReadToEndAsync();
-        }
-        Request.Body.Position = 0;
 
         if (string.IsNullOrWhiteSpace(publicKey))
         {
@@ -649,6 +648,14 @@ public class NewsletterController : Controller
             _logger.LogWarning("Rejected SendGrid event webhook call: timestamp {Timestamp} is not within ten minutes of now.", timestamp);
             return Unauthorized();
         }
+
+        Request.EnableBuffering();
+        string rawBody;
+        using (var reader = new StreamReader(Request.Body, leaveOpen: true))
+        {
+            rawBody = await reader.ReadToEndAsync();
+        }
+        Request.Body.Position = 0;
 
         bool verified;
         try

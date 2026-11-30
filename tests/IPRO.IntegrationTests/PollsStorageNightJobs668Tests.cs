@@ -246,6 +246,93 @@ public class PollsStorageNightJobs668Tests
         Assert.Equal(0, id.NewLeadCount + id.StaleLeadCount + id.NoFollowUpClientCount);
     }
 
+    // 683 (S01-05): the action text is cut to its column, each adviser's insight is saved on its own, and a row the database refuses costs that adviser alone.
+    [Fact]
+    public async Task A_long_digest_text_is_cut_and_one_advisers_refused_insight_does_not_lose_the_others()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var now = DateTime.UtcNow;
+        var ruleId = await SeedAiRuleAsync(db);
+
+        // Adviser A: the longest text the columns allow (80 + 80 + 160), which passes the insight's 300.
+        var a = await SeedAdviserAsync(db, ruleId, "A");
+        var longFirst = new string('F', 80);
+        var longLast = new string('L', 80);
+        var longTitle = new string('T', 160);
+        var aClient = await AddClientAsync(db, a.AgentId, longFirst, longLast, now.AddDays(-50));
+        var aFollowUp = new ClientFollowUp { ClientId = aClient, Title = longTitle, DueAt = now.Date.AddDays(-5) };
+        // Adviser B: an ordinary overdue follow-up.
+        var b = await SeedAdviserAsync(db, ruleId, "B");
+        var bClient = await AddClientAsync(db, b.AgentId, "Ben", "Two", now.AddDays(-40));
+        var bFollowUp = new ClientFollowUp { ClientId = bClient, Title = "Call back about the renewal", DueAt = now.Date.AddDays(-2) };
+        db.ClientFollowUps.AddRange(aFollowUp, bFollowUp);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        Assert.True(a.AgentId < b.AgentId);
+
+        var ai = new CountingAi();
+        await new IPRO.Scheduler.AiDailyDigestJob(db, new PackageEntitlementService(new UnitOfWork(db), db), ai,
+            NullLogger<IPRO.Scheduler.AiDailyDigestJob>.Instance).RunAsync();
+        db.ChangeTracker.Clear();
+
+        Assert.Equal(300, IPRO.Scheduler.AiDailyDigestJob.ActionTextLength);
+        var ia = await db.AgentDailyInsights.AsNoTracking().SingleAsync(i => i.AgentUserId == a.AgentId);
+        Assert.True(ia.SuggestedActionText.Length <= IPRO.Scheduler.AiDailyDigestJob.ActionTextLength, $"A's text is {ia.SuggestedActionText.Length} characters");
+        Assert.StartsWith($"Call {longFirst} {longLast} first", ia.SuggestedActionText);
+        Assert.EndsWith("...", ia.SuggestedActionText);
+        Assert.Equal(AgentDailyInsightActionTypes.OverdueFollowUp, ia.SuggestedActionType);
+        Assert.Equal(aFollowUp.Id, ia.RelatedEntityId);
+        Assert.Equal(CountingAi.Reason, ia.SuggestedActionReason);
+
+        var ib = await db.AgentDailyInsights.AsNoTracking().SingleAsync(i => i.AgentUserId == b.AgentId);
+        Assert.Contains("\"Call back about the renewal\" is 2 days overdue", ib.SuggestedActionText);
+        Assert.Equal(AgentDailyInsightActionTypes.OverdueFollowUp, ib.SuggestedActionType);
+        Assert.Equal(bFollowUp.Id, ib.RelatedEntityId);
+
+        // One AI call for each adviser, and the night's use written once.
+        Assert.Equal(2, ai.Situations.Count);
+        Assert.Single(ai.Situations, s => s.Contains(longTitle, StringComparison.Ordinal));
+        Assert.Single(ai.Situations, s => s.Contains("Call back about the renewal", StringComparison.Ordinal));
+        Assert.Equal(2, (await db.AiUsageDailyLogs.AsNoTracking().SingleAsync()).CallCount);
+
+        // A row the database refuses (A's, the first one the job comes to) is that adviser's loss alone.
+        var triggerBody = "FOR EACH ROW BEGIN IF NEW.AgentUserId = " + a.AgentId.ToString(System.Globalization.CultureInfo.InvariantCulture) +
+                          " THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused for the test'; END IF; END";
+        var insertTrigger = "CREATE TRIGGER trg_683_insight_insert BEFORE INSERT ON AgentDailyInsights " + triggerBody;
+        var updateTrigger = "CREATE TRIGGER trg_683_insight_update BEFORE UPDATE ON AgentDailyInsights " + triggerBody;
+        await db.Database.ExecuteSqlRawAsync(insertTrigger);
+        await db.Database.ExecuteSqlRawAsync(updateTrigger);
+        await db.AgentDailyInsights.ExecuteDeleteAsync();
+        db.ChangeTracker.Clear();
+
+        var again = new CountingAi();
+        await new IPRO.Scheduler.AiDailyDigestJob(db, new PackageEntitlementService(new UnitOfWork(db), db), again,
+            NullLogger<IPRO.Scheduler.AiDailyDigestJob>.Instance).RunAsync();   // does not throw
+        db.ChangeTracker.Clear();
+
+        Assert.False(await db.AgentDailyInsights.AnyAsync(i => i.AgentUserId == a.AgentId));
+        var kept = await db.AgentDailyInsights.AsNoTracking().SingleAsync(i => i.AgentUserId == b.AgentId);
+        Assert.Equal(bFollowUp.Id, kept.RelatedEntityId);
+        Assert.Contains("\"Call back about the renewal\" is 2 days overdue", kept.SuggestedActionText);
+        Assert.Equal(2, again.Situations.Count);   // still once each: nothing was retried
+        Assert.Equal(4, (await db.AiUsageDailyLogs.AsNoTracking().SingleAsync()).CallCount);
+
+        // An insight already there and refused on its update is left as it was, and the others are still written.
+        await db.Database.ExecuteSqlRawAsync("DROP TRIGGER trg_683_insight_insert");
+        await new IPRO.Scheduler.AiDailyDigestJob(db, new PackageEntitlementService(new UnitOfWork(db), db), new CountingAi(),
+            NullLogger<IPRO.Scheduler.AiDailyDigestJob>.Instance).RunAsync();   // A's row is inserted now
+        db.ChangeTracker.Clear();
+        var before = await db.AgentDailyInsights.AsNoTracking().SingleAsync(i => i.AgentUserId == a.AgentId);
+        await db.ClientFollowUps.Where(f => f.Id == bFollowUp.Id).ExecuteUpdateAsync(u => u.SetProperty(f => f.Title, "Renamed since"));
+        await new IPRO.Scheduler.AiDailyDigestJob(db, new PackageEntitlementService(new UnitOfWork(db), db), new CountingAi(),
+            NullLogger<IPRO.Scheduler.AiDailyDigestJob>.Instance).RunAsync();   // A's update is refused, B's goes through
+        db.ChangeTracker.Clear();
+        Assert.Equal(before.UpdatedAt, (await db.AgentDailyInsights.AsNoTracking().SingleAsync(i => i.AgentUserId == a.AgentId)).UpdatedAt);
+        Assert.Contains("\"Renamed since\" is 2 days overdue", (await db.AgentDailyInsights.AsNoTracking().SingleAsync(i => i.AgentUserId == b.AgentId)).SuggestedActionText);
+        await db.Database.ExecuteSqlRawAsync("DROP TRIGGER trg_683_insight_update");
+    }
+
     [Fact]
     public void The_digest_no_longer_loads_the_lists_it_only_counts()
     {
@@ -502,6 +589,24 @@ public class PollsStorageNightJobs668Tests
     {
         public Task<IPRO.Business.Interfaces.AiActionReasonResult> GenerateActionReasonAsync(string situation, System.Threading.CancellationToken cancellationToken = default)
             => Task.FromResult(IPRO.Business.Interfaces.AiActionReasonResult.Empty);
+        public Task<IPRO.Business.Interfaces.AiActionReasonResult> DraftSocialPostAsync(string topic, string? businessType = null, System.Threading.CancellationToken cancellationToken = default)
+            => Task.FromResult(IPRO.Business.Interfaces.AiActionReasonResult.Empty);
+        public Task<IPRO.Business.Interfaces.AiNewsletterDraftResult> DraftNewsletterAsync(string topic, string? businessType = null, System.Threading.CancellationToken cancellationToken = default)
+            => Task.FromResult(IPRO.Business.Interfaces.AiNewsletterDraftResult.Empty);
+        public Task<IPRO.Business.Interfaces.AiBlogPostDraftResult> DraftBlogPostAsync(string topic, string? businessType = null, System.Threading.CancellationToken cancellationToken = default)
+            => Task.FromResult(IPRO.Business.Interfaces.AiBlogPostDraftResult.Empty);
+    }
+
+    // An AI that answers every time and keeps what it was asked (683, S01-05: one call for each adviser).
+    private sealed class CountingAi : IPRO.Business.Interfaces.IAiSuggestionService
+    {
+        public const string Reason = "It has waited longest.";
+        public List<string> Situations { get; } = new();
+        public Task<IPRO.Business.Interfaces.AiActionReasonResult> GenerateActionReasonAsync(string situation, System.Threading.CancellationToken cancellationToken = default)
+        {
+            Situations.Add(situation);
+            return Task.FromResult(new IPRO.Business.Interfaces.AiActionReasonResult(Reason, 10, 5));
+        }
         public Task<IPRO.Business.Interfaces.AiActionReasonResult> DraftSocialPostAsync(string topic, string? businessType = null, System.Threading.CancellationToken cancellationToken = default)
             => Task.FromResult(IPRO.Business.Interfaces.AiActionReasonResult.Empty);
         public Task<IPRO.Business.Interfaces.AiNewsletterDraftResult> DraftNewsletterAsync(string topic, string? businessType = null, System.Threading.CancellationToken cancellationToken = default)

@@ -70,6 +70,7 @@ On a phone the letter fills the screen's width and the text keeps its full size,
 - Templates are **starting points, not locked content**. An agent's letter takes its own copy of the subject and body at the moment they open the composer, so editing a template here changes what the *next* agent starts from and never rewrites a letter already written or sent.
 - The **merge-field chips** in the editor insert at your cursor. Anything else in square brackets is rejected when you save — an unrecognised token like `[Advisor Mobile]` would reach the client as literal text rather than being filled in.
 - **Retire** (the eye icon) stops offering a template to agents. Letters already sent keep their own wording and are unaffected.
+- **Key** labels the template on letters already sent. It is made from the name when a new template is saved with the box left blank, and it is read-only from then on.
 
 **Card & Letter Activity** covers e-letters alongside e-cards — see [E-Cards](18_ECARDS.md).
 

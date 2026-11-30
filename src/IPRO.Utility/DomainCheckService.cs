@@ -14,6 +14,22 @@ public class DomainCheckService : IDomainCheckService
     // call would leak sockets; this one is called a few times per 5-minute job run.
     private static readonly HttpClient NoRedirectClient = CreateNoRedirectClient();
 
+    // How much of a probed page is read (U01-02), and the reading itself: the first bytes, as text.
+    public const int ProbeMostBytes = 64 * 1024;
+
+    public static async Task<string> ReadHeadAsync(Stream page, int mostBytes, CancellationToken cancellationToken)
+    {
+        var buffer = new byte[mostBytes];
+        var read = 0;
+        while (read < mostBytes)
+        {
+            var got = await page.ReadAsync(buffer.AsMemory(read, mostBytes - read), cancellationToken);
+            if (got == 0) break;
+            read += got;
+        }
+        return System.Text.Encoding.UTF8.GetString(buffer, 0, read);
+    }
+
     private static HttpClient CreateNoRedirectClient()
     {
         // H4: the pinned handler validates the RESOLVED addresses at connect time, atomically --
@@ -677,8 +693,15 @@ public class DomainCheckService : IDomainCheckService
             // asks the only question this check has: what does the FIRST response look like? A 3xx
             // has no Azure "not configured" marker in its body, so a legitimately-bound site that
             // redirects http->https still lands in the Bound branch exactly as it did before.
-            using var response = await NoRedirectClient.GetAsync("http://" + domain.DomainName, cancellationToken);
-            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            // 683 (U01-02): the first 64 KB, and ten seconds for all of it. This asked for the whole page of a
+            // domain an adviser controls and kept it in memory, with no size at all (up to 2 GB); the two markers
+            // looked for sit in an error page of a few KB. With the headers read first the client's own timeout
+            // no longer covers the body, so the ten seconds are counted here.
+            using var probeTime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            probeTime.CancelAfter(TimeSpan.FromSeconds(10));
+            using var response = await NoRedirectClient.GetAsync("http://" + domain.DomainName, HttpCompletionOption.ResponseHeadersRead, probeTime.Token);
+            await using var page = await response.Content.ReadAsStreamAsync(probeTime.Token);
+            var body = await ReadHeadAsync(page, ProbeMostBytes, probeTime.Token);
 
             if (body.Contains("Custom domain has not been configured inside Azure", StringComparison.OrdinalIgnoreCase) ||
                 body.Contains("404 Web Site not found", StringComparison.OrdinalIgnoreCase))

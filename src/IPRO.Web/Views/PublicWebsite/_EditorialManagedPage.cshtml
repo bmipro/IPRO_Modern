@@ -257,7 +257,7 @@
             @if(post.PublishedAt.HasValue){<div class="ep-kicker" lang="@en">@post.PublishedAt.Value.ToString("MMMM d, yyyy")</div>}
             <div style="margin-top:18px">@IPRO.Web.Infrastructure.PublicArticleHtml.Clean(post.Content)</div>
           </article>
-          <p style="margin-top:28px"><a href="@Context.Request.Path" lang="@en">&larr; All posts</a></p>
+          <p style="margin-top:28px"><a href="@IPRO.Web.Infrastructure.PublicPath.Of(Context)" lang="@en">&larr; All posts</a></p>
         }
         else if (blog.IsEmpty)
         {
@@ -273,7 +273,7 @@
                 <h3 style="margin:0 0 4px">@post.Title</h3>
                 @if(post.PublishedAt.HasValue){<div class="ep-kicker" lang="@en">@post.PublishedAt.Value.ToString("MMMM d, yyyy")</div>}
                 @if(!string.IsNullOrWhiteSpace(post.Summary)){<p style="margin:10px 0 0">@post.Summary</p>}
-                <p style="margin:12px 0 0"><a href="@(Context.Request.Path)?post=@post.Id" lang="@en">Read more &rarr;</a></p>
+                <p style="margin:12px 0 0"><a href="@(IPRO.Web.Infrastructure.PublicPath.Of(Context))?post=@post.Id" lang="@en">Read more &rarr;</a></p>
               </article>
             }
           </div>

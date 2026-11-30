@@ -218,6 +218,46 @@ public class AuditSix632Tests
         Assert.Equal(WebsiteLeadNotifications.HeldMessage, (await db.WebsiteLeads.AsNoTracking().SingleAsync(l => l.Id == floodHeld.Id)).NotificationError);
     }
 
+    // 683 (S01-07): more held leads of a full website than one read holds, all older, do not hide another website's held lead.
+    [Fact]
+    public async Task Fifty_one_older_held_leads_of_a_flooded_website_do_not_hide_another_websites_held_lead()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var (agentId, flooded, quiet) = await TwoWebsitesAsync(db);
+        var now = DateTime.UtcNow;
+        for (var i = 0; i < WebsiteLeadNotifications.PerWebsitePerHour; i++) db.Add(Lead(agentId, flooded, now.AddMinutes(-i - 1), sentAt: null, notified: true));
+        var floodHeld = new List<WebsiteLead>();
+        for (var i = 0; i < 51; i++)
+            floodHeld.Add(Lead(agentId, flooded, now.AddMinutes(-120 - i), sentAt: null, notified: false, error: WebsiteLeadNotifications.HeldMessage));
+        var quietHeld = Lead(agentId, quiet, now.AddMinutes(-10), sentAt: null, notified: false, error: WebsiteLeadNotifications.HeldMessage);
+        db.AddRange(floodHeld);
+        db.Add(quietHeld);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        Assert.All(floodHeld, l => Assert.True(l.CreatedAt < quietHeld.CreatedAt));
+
+        var email = new RecordingEmail();
+        Assert.Equal(1, await Job(db, email).RunAsync());                                         // the read goes on past the full website's fifty
+        db.ChangeTracker.Clear();
+        Assert.Single(email.Sent);
+        var quietRow = await db.WebsiteLeads.AsNoTracking().SingleAsync(l => l.Id == quietHeld.Id);
+        Assert.True(quietRow.NotificationSent);
+        Assert.NotNull(quietRow.NotificationSentAt);
+        var floodIds = floodHeld.Select(l => l.Id).ToList();
+        var floodRows = await db.WebsiteLeads.AsNoTracking().Where(l => floodIds.Contains(l.Id)).ToListAsync();
+        Assert.Equal(51, floodRows.Count);
+        Assert.All(floodRows, l =>
+        {
+            Assert.False(l.NotificationSent);
+            Assert.Equal(WebsiteLeadNotifications.HeldMessage, l.NotificationError);
+        });
+
+        // The next pass has nothing it may send, and ends.
+        Assert.Equal(0, await Job(db, email).RunAsync());
+        Assert.Single(email.Sent);
+    }
+
     [Fact]
     public async Task A_held_notification_goes_out_later_and_nothing_else_is_resent()
     {

@@ -253,11 +253,18 @@ public static class ClientRecycleBin
             last.CommandText = "SELECT LAST_INSERT_ID()";
             return Convert.ToInt64(await last.ExecuteScalarAsync());
         }
-        catch (DbException)
+        catch (DbException ex) when (!UndoesTheRestore(ex))
         {
             return null;
         }
     }
+
+    // 683 (D01-09): two refusals are not "this one row": a deadlock, which rolls the WHOLE transaction back (the
+    // client row already put in included), and a lock wait that ran out. Both were swallowed like a duplicate, the
+    // loop went on outside any transaction, the bin item was removed, and the adviser was sent to a client that
+    // was not there. They now end the restore: nothing is changed, the person stays in the bin.
+    public static bool UndoesTheRestore(DbException ex) =>
+        ex is MySqlConnector.MySqlException { ErrorCode: MySqlConnector.MySqlErrorCode.LockDeadlock or MySqlConnector.MySqlErrorCode.LockWaitTimeout };
 
     private static async Task<HashSet<string>> ColumnsAsync(IPRODbContext db, string table)
     {

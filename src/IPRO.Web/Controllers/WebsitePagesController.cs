@@ -1744,14 +1744,22 @@ public class WebsitePagesController : Controller
         SettingsJson = b.SettingsJson, LayoutVariant = b.LayoutVariant, SortOrder = b.SortOrder, IsVisible = b.IsVisible
     };
 
-    private static void MoveItem<T>(List<T> items, T item, string direction, Func<T, int> getOrder, Action<T, int> setOrder)
+    // 683 (W08-08): the move swapped the two rows' position NUMBERS. A new row takes the count of rows as its
+    // number, so deleting one and adding another leaves two rows on the same number, and swapping equal numbers
+    // changes nothing: the button reloaded the page and the row stayed where it was, for good. The move now
+    // swaps the two rows' PLACES in the list and gives every row a number that keeps that list in order: numbers
+    // are only raised, and only where two were equal or out of order. With no ties this is the old swap exactly.
+    internal static void MoveItem<T>(List<T> items, T item, string direction, Func<T, int> getOrder, Action<T, int> setOrder)
     {
         var index = items.IndexOf(item);
         var target = direction.Equals("up", StringComparison.OrdinalIgnoreCase) ? index - 1 : index + 1;
         if (index < 0 || target < 0 || target >= items.Count) return;
-        var currentOrder = getOrder(item);
-        setOrder(item, getOrder(items[target]));
-        setOrder(items[target], currentOrder);
+        var orders = items.Select(getOrder).ToList();
+        for (var i = 1; i < orders.Count; i++)
+            if (orders[i] <= orders[i - 1]) orders[i] = orders[i - 1] + 1;
+        (items[index], items[target]) = (items[target], items[index]);
+        for (var i = 0; i < items.Count; i++)
+            if (getOrder(items[i]) != orders[i]) setOrder(items[i], orders[i]);
     }
 
     private static string NormalizeSlug(string value)

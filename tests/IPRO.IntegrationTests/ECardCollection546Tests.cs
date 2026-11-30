@@ -288,6 +288,118 @@ public class ECardCollection546Tests
         Assert.Equal(ECardGreetingStyles.Below, (await db.ECardDesigns.SingleAsync(d => d.Id == art.Id)).GreetingStyle);
     }
 
+    // 683 (A03-03): a saved e-card design keeps its key whatever the form posts; only a new design gets a key from the form.
+    [Fact]
+    public async Task A_saved_design_keeps_its_key_whatever_the_form_posts_and_a_new_one_gets_its_key_from_the_form()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var saved = new ECardDesign { Key = "halloween-1", Occasion = "Halloween", Name = "Pumpkins", Kind = ECardArtKinds.Generated, Accent = "#1e3a8a", Emoji = "*" };
+        var other = new ECardDesign { Key = "other-key", Occasion = "Halloween", Name = "Another design", Kind = ECardArtKinds.Generated, Accent = "#1e3a8a", Emoji = "*" };
+        db.AddRange(saved, other);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        // The Key box emptied: the key is not made again from the occasion and the new name.
+        var emptied = Posted(saved, ECardGreetingStyles.Below);
+        emptied.Key = "";
+        emptied.Name = "Pumpkins at night";
+        Assert.IsType<RedirectToActionResult>(await NewController(db).Edit(emptied, null));
+        db.ChangeTracker.Clear();
+        var row = await db.ECardDesigns.AsNoTracking().SingleAsync(d => d.Id == saved.Id);
+        Assert.Equal("halloween-1", row.Key);
+        Assert.Equal("Pumpkins at night", row.Name);
+
+        // Another key typed in: still the stored one.
+        var retyped = Posted(saved, ECardGreetingStyles.Below);
+        retyped.Key = "a-new-key";
+        retyped.Name = "Pumpkins by day";
+        Assert.IsType<RedirectToActionResult>(await NewController(db).Edit(retyped, null));
+        db.ChangeTracker.Clear();
+        row = await db.ECardDesigns.AsNoTracking().SingleAsync(d => d.Id == saved.Id);
+        Assert.Equal("halloween-1", row.Key);
+        Assert.Equal("Pumpkins by day", row.Name);
+
+        // A key another design has: not an error about a key in use, the stored one stays.
+        var taken = Posted(saved, ECardGreetingStyles.Below);
+        taken.Key = "other-key";
+        Assert.IsType<RedirectToActionResult>(await NewController(db).Edit(taken, null));
+        db.ChangeTracker.Clear();
+        Assert.Equal("halloween-1", (await db.ECardDesigns.AsNoTracking().SingleAsync(d => d.Id == saved.Id)).Key);
+        Assert.Equal("other-key", (await db.ECardDesigns.AsNoTracking().SingleAsync(d => d.Id == other.Id)).Key);
+
+        // A design that is not there is not made.
+        var gone = Posted(saved, ECardGreetingStyles.Below);
+        gone.Id = saved.Id + 1000;
+        Assert.IsType<NotFoundResult>(await NewController(db).Edit(gone, null));
+
+        // A new design still gets its key from the occasion and the name when the box is left empty, or from the box.
+        var fresh = new ECardDesign { Key = "", Occasion = "Halloween", Name = "Spooky Night", Kind = ECardArtKinds.Generated, Accent = "#1e3a8a", Emoji = "*", IsActive = true };
+        Assert.IsType<RedirectToActionResult>(await NewController(db).Edit(fresh, null));
+        var typed = new ECardDesign { Key = "My Own Key", Occasion = "Halloween", Name = "Bats", Kind = ECardArtKinds.Generated, Accent = "#1e3a8a", Emoji = "*", IsActive = true };
+        Assert.IsType<RedirectToActionResult>(await NewController(db).Edit(typed, null));
+        db.ChangeTracker.Clear();
+        Assert.Equal("halloween-spooky-night", (await db.ECardDesigns.AsNoTracking().SingleAsync(d => d.Name == "Spooky Night")).Key);
+        Assert.Equal("my-own-key", (await db.ECardDesigns.AsNoTracking().SingleAsync(d => d.Name == "Bats")).Key);
+        Assert.Equal(4, await db.ECardDesigns.CountAsync());
+
+        var edit = Read(@"src\IPRO.Admin\Views\ECardDesigns\Edit.cshtml");
+        Assert.Contains("<input asp-for=\"Key\" class=\"form-control\" placeholder=\"left blank, derived from occasion + name\" readonly=\"@(Model?.Id > 0 ? \"readonly\" : null)\" />", edit);
+        Assert.DoesNotContain("existing.Key = model.Key;", Read(@"src\IPRO.Admin\Controllers\ECardDesignsController.cs"));
+    }
+
+    // 683 (A03-03): a saved e-letter template keeps its key whatever the form posts; only a new template gets a key from the form.
+    [Fact]
+    public async Task A_saved_letter_template_keeps_its_key_whatever_the_form_posts_and_a_new_one_gets_its_key_from_the_form()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var saved = new ELetterTemplate { Key = "halloween-1", Name = "Autumn note", Description = "A note", Subject = "Hello", Body = "<p>Dear client</p>" };
+        var other = new ELetterTemplate { Key = "other-key", Name = "Another letter", Description = "A note", Subject = "Hello", Body = "<p>Dear client</p>" };
+        db.AddRange(saved, other);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        ELetterTemplate Form(string key, string name) => new()
+        {
+            Id = saved.Id, Key = key, Name = name, Description = "A note", Subject = "Hello", Body = "<p>Dear client</p>", IsActive = true
+        };
+
+        Assert.IsType<RedirectToActionResult>(await NewLetterController(db).Edit(Form("", "Autumn note, renamed")));
+        db.ChangeTracker.Clear();
+        var row = await db.ELetterTemplates.AsNoTracking().SingleAsync(t => t.Id == saved.Id);
+        Assert.Equal("halloween-1", row.Key);
+        Assert.Equal("Autumn note, renamed", row.Name);
+
+        Assert.IsType<RedirectToActionResult>(await NewLetterController(db).Edit(Form("a-new-key", "Autumn note, renamed twice")));
+        db.ChangeTracker.Clear();
+        row = await db.ELetterTemplates.AsNoTracking().SingleAsync(t => t.Id == saved.Id);
+        Assert.Equal("halloween-1", row.Key);
+        Assert.Equal("Autumn note, renamed twice", row.Name);
+
+        Assert.IsType<RedirectToActionResult>(await NewLetterController(db).Edit(Form("other-key", "Autumn note, renamed twice")));
+        db.ChangeTracker.Clear();
+        Assert.Equal("halloween-1", (await db.ELetterTemplates.AsNoTracking().SingleAsync(t => t.Id == saved.Id)).Key);
+        Assert.Equal("other-key", (await db.ELetterTemplates.AsNoTracking().SingleAsync(t => t.Id == other.Id)).Key);
+
+        var gone = Form("", "Not there");
+        gone.Id = saved.Id + 1000;
+        Assert.IsType<NotFoundResult>(await NewLetterController(db).Edit(gone));
+
+        // A new template still gets its key from the name when the box is left empty, or from the box.
+        Assert.IsType<RedirectToActionResult>(await NewLetterController(db).Edit(
+            new ELetterTemplate { Key = "", Name = "Welcome Letter", Subject = "Welcome", Body = "<p>Welcome aboard</p>", IsActive = true }));
+        Assert.IsType<RedirectToActionResult>(await NewLetterController(db).Edit(
+            new ELetterTemplate { Key = "My Own Key", Name = "Year end", Subject = "Year end", Body = "<p>The year in short</p>", IsActive = true }));
+        db.ChangeTracker.Clear();
+        Assert.Equal("welcome-letter", (await db.ELetterTemplates.AsNoTracking().SingleAsync(t => t.Name == "Welcome Letter")).Key);
+        Assert.Equal("my-own-key", (await db.ELetterTemplates.AsNoTracking().SingleAsync(t => t.Name == "Year end")).Key);
+        Assert.Equal(4, await db.ELetterTemplates.CountAsync());
+
+        var edit = Read(@"src\IPRO.Admin\Views\ELetterTemplates\Edit.cshtml");
+        Assert.Contains("<input asp-for=\"Key\" class=\"form-control\" placeholder=\"left blank, derived from the name\" readonly=\"@(Model?.Id > 0 ? \"readonly\" : null)\" />", edit);
+        Assert.DoesNotContain("existing.Key = model.Key;", Read(@"src\IPRO.Admin\Controllers\ELetterTemplatesController.cs"));
+    }
+
     [Fact]
     public void The_screens_the_schema_and_both_start_ups_carry_it()
     {
@@ -347,6 +459,18 @@ public class ECardCollection546Tests
     {
         var controller = new IPRO.Admin.Controllers.ECardDesignsController(db, new ServiceCollection().BuildServiceProvider(),
             new NoAudit(), new ConfigurationBuilder().AddInMemoryCollection().Build());
+        var ctx = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, "1"), new Claim(ClaimTypes.Name, "admin") }, "test"))
+        };
+        controller.ControllerContext = new ControllerContext { HttpContext = ctx };
+        controller.TempData = new Microsoft.AspNetCore.Mvc.ViewFeatures.TempDataDictionary(ctx, new NoTempData());
+        return controller;
+    }
+
+    private static IPRO.Admin.Controllers.ELetterTemplatesController NewLetterController(IPRODbContext db)
+    {
+        var controller = new IPRO.Admin.Controllers.ELetterTemplatesController(db, new NoAudit());
         var ctx = new DefaultHttpContext
         {
             User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, "1"), new Claim(ClaimTypes.Name, "admin") }, "test"))

@@ -82,7 +82,21 @@ public class ECardDesignsController : Controller
         model.DefaultMessage = model.DefaultMessage?.Trim() ?? string.Empty;
         model.Accent = model.Accent?.Trim() ?? string.Empty;
         model.Emoji = model.Emoji?.Trim() ?? string.Empty;
-        model.Key = NormaliseKey(model.Key, model.Occasion, model.Name);
+        // 683 (A03-03): "Permanent", the screen says under the Key box, and the box could be changed: every card
+        // already scheduled with the old key then failed ("references unknown design"), and sent cards lost their
+        // name and picture in the history. An emptied box did it too, by making the key again from the name. A
+        // saved design keeps the key it has; only a new one gets a key from the form.
+        if (model.Id != 0)
+        {
+            var storedKey = await _db.ECardDesigns.Where(d => d.Id == model.Id).Select(d => d.Key).FirstOrDefaultAsync();
+            if (storedKey == null) return NotFound();
+            model.Key = storedKey;
+            ModelState.Remove(nameof(model.Key));
+        }
+        else
+        {
+            model.Key = NormaliseKey(model.Key, model.Occasion, model.Name);
+        }
         if (!ECardArtKinds.All.Contains(model.Kind)) model.Kind = ECardArtKinds.Image;
         // 546: a Simple card has no picture to hold any words.
         if (!ECardGreetingStyles.All.Contains(model.GreetingStyle) || model.Kind != ECardArtKinds.Image)
@@ -157,7 +171,6 @@ public class ECardDesignsController : Controller
             var existing = await _db.ECardDesigns.FirstOrDefaultAsync(d => d.Id == model.Id);
             if (existing == null) return NotFound();
 
-            existing.Key = model.Key;
             existing.Occasion = model.Occasion;
             existing.Name = model.Name;
             existing.Kind = model.Kind;

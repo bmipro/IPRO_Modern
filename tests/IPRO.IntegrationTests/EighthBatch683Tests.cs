@@ -159,6 +159,22 @@ public class EighthBatch683Tests
         // Not required (this PC): everything passes.
         Assert.True(MicrosoftFrontDoor.Allows(required: false, "/Admin/Login", null, null));
 
+        // 690: App Service's own start request, sent to the container past the sign-in, is answered "not here" by
+        // the check itself (a 404, nothing of the app, no failure line); it is not let into the app, and no other
+        // path gets that answer.
+        Assert.Equal(MicrosoftFrontDoor.Answer.NotHere, MicrosoftFrontDoor.AnswerFor(true, "/robots933456.txt", null, null));
+        Assert.Equal(MicrosoftFrontDoor.Answer.NotHere, MicrosoftFrontDoor.AnswerFor(true, "/ROBOTS933456.TXT", null, " "));
+        Assert.False(MicrosoftFrontDoor.Allows(required: true, "/robots933456.txt", null, null));
+        foreach (var path in new[] { "/robots.txt", "/robots933456.txt/", "/robots933456.txt/Admin/Login", "/x/robots933456.txt", "/", "/Admin/Login" })
+            Assert.Equal(MicrosoftFrontDoor.Answer.Closed, MicrosoftFrontDoor.AnswerFor(true, path, null, null));
+        Assert.Equal(MicrosoftFrontDoor.Answer.Serve, MicrosoftFrontDoor.AnswerFor(true, "/robots933456.txt", "0f8c1a6e-1111-2222-3333-444455556666", null));
+        Assert.Equal(MicrosoftFrontDoor.Answer.Serve, MicrosoftFrontDoor.AnswerFor(true, "/health", null, null));
+        Assert.Equal(MicrosoftFrontDoor.Answer.Serve, MicrosoftFrontDoor.AnswerFor(false, "/Admin/Login", null, null));
+        var door = Read(@"src\IPRO.Admin\Infrastructure\MicrosoftFrontDoor.cs");
+        var notHere = door.IndexOf("if (answer == Answer.NotHere)", StringComparison.Ordinal);
+        Assert.True(notHere > 0 && notHere < door.IndexOf("logger.LogError(\"[FrontDoor]", StringComparison.Ordinal));
+        Assert.Contains("context.Response.StatusCode = StatusCodes.Status404NotFound;", door);
+
         // Required everywhere but Development, unless the setting says otherwise.
         static IConfiguration Settings(string? value) => new ConfigurationBuilder()
             .AddInMemoryCollection(value == null ? new Dictionary<string, string?>() : new Dictionary<string, string?> { ["Admin:RequireMicrosoftSignIn"] = value }).Build();

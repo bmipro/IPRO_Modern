@@ -45,6 +45,11 @@
     }
     else if (askToUnsubscribe)
     {
+      @* 683 (W06-03): a person who has just resubscribed lands here, and is told so. *@
+      @if (!string.IsNullOrWhiteSpace(message))
+      {
+        <div class="alert alert-success py-2 px-3 small" role="status">@message</div>
+      }
       <h1 class="h4 fw-bold mb-2">Unsubscribe from these emails?</h1>
       <p class="text-muted">
         @if (!string.IsNullOrWhiteSpace(email))

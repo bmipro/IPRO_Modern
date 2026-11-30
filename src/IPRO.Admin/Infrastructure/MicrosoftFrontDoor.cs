@@ -25,6 +25,14 @@ namespace IPRO.Admin.Infrastructure;
 //
 // Admin:RequireMicrosoftSignIn (an app setting, Admin__RequireMicrosoftSignIn) turns it on or off by hand;
 // unset, it is on everywhere but Development.
+//
+// 690 (2026-11-30, found at the release of this check): one request reaches the app past the sign-in on purpose.
+// At every start App Service asks the CONTAINER itself, at its own address, for GET /robots933456.txt, to learn
+// that the app answers. It carries no person, and it was answered 503 "SuperAdmin is closed" with a failure line
+// in the log at every start. The start went through, because the platform takes any answer as "up", but a start
+// should not rest on how a 503 is read, and a failure line at every start teaches the reader to skip the one
+// that matters. That one path is now answered 404 here, by this check itself: nothing of the app is served for
+// it, nothing is logged, and every other path without a person is refused as before.
 public static class MicrosoftFrontDoor
 {
     public const string PersonIdHeader = "X-MS-CLIENT-PRINCIPAL-ID";
@@ -44,6 +52,20 @@ public static class MicrosoftFrontDoor
     public static bool Allows(bool required, string? path, string? personId, string? person) =>
         !required || IsOpenPath(path) || !string.IsNullOrWhiteSpace(personId) || !string.IsNullOrWhiteSpace(person);
 
+    // App Service's own "is the container answering" request at start (690). Exactly this path, nothing under it.
+    public const string StartProbePath = "/robots933456.txt";
+
+    public static bool IsStartProbe(string? path) =>
+        string.Equals(path, StartProbePath, StringComparison.OrdinalIgnoreCase);
+
+    public enum Answer { Serve, NotHere, Closed }
+
+    // What a request gets: the app, a bare 404 (the start probe without a person), or "SuperAdmin is closed".
+    public static Answer AnswerFor(bool required, string? path, string? personId, string? person) =>
+        Allows(required, path, personId, person) ? Answer.Serve
+        : IsStartProbe(path) ? Answer.NotHere
+        : Answer.Closed;
+
     public static IApplicationBuilder UseMicrosoftFrontDoor(this WebApplication app)
     {
         var required = IsRequired(app.Configuration, app.Environment);
@@ -51,9 +73,16 @@ public static class MicrosoftFrontDoor
         long refused = 0;
         return app.Use(async (context, next) =>
         {
-            if (Allows(required, context.Request.Path.Value, context.Request.Headers[PersonIdHeader], context.Request.Headers[PersonHeader]))
+            var answer = AnswerFor(required, context.Request.Path.Value, context.Request.Headers[PersonIdHeader], context.Request.Headers[PersonHeader]);
+            if (answer == Answer.Serve)
             {
                 await next();
+                return;
+            }
+            if (answer == Answer.NotHere)
+            {
+                context.Response.StatusCode = StatusCodes.Status404NotFound;
+                context.Response.Headers.CacheControl = "no-store";
                 return;
             }
             // The first refusal and every hundredth after it: enough to be seen in the log, not a flood.

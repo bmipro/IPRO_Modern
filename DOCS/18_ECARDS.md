@@ -51,6 +51,7 @@ Every card carries the platform's own open pixel, and its links pass through a s
 
 - **New Design** — pick Artwork (an illustration you upload) or Simple (a colour panel with an emoji), set the occasion, name, default greeting, and sort order.
 - **Occasion** groups the design in the agent's picker, so cards for the same occasion sit together.
+- **Key** is the design's permanent name inside the system: every card sent or scheduled with the design finds its picture through it. Leave it blank on a new design and it is made from the occasion and the name. Once the design is saved the Key box is read-only and the key never changes, whatever else is edited. A key may be 80 characters.
 - **Greeting background** should match the artwork — dark for a night scene, light for pale artwork — because the greeting sits below the picture on that colour.
 - **Words in the picture** (under Artwork) says whether the picture carries its own words: **None** (the greeting goes below the picture), **the title is lettered in** (only the message goes below) or **the whole greeting is in the picture** (nothing goes below, and agents can't change the wording). For the last two, keep the default greeting matching the picture: it becomes the picture's description and the email's plain-text version.
 - Uploading artwork records the picture's size, so the card is drawn at the picture's own width (620 pixels at most). Designs uploaded before October 2026 have no recorded size and are drawn 620 pixels wide; upload the picture again to record it.

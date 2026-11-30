@@ -170,7 +170,7 @@ public class EmailPreferencesController : Controller
             await _consent.ResubscribeAsync(client);
             ViewBag.Message = "You're subscribed again. You'll receive updates from your adviser as before.";
         }
-        else
+        else if (client.EmailOptOutAt.HasValue)
         {
             // Still unsubscribed; only the greetings exception moves.
             client.GreetingsOptInAt = allowGreetings ? DateTime.UtcNow : null;
@@ -178,11 +178,16 @@ public class EmailPreferencesController : Controller
                 ? "Saved. You'll still receive birthday and anniversary greetings, and nothing else."
                 : "Saved. You won't receive any further emails.";
         }
+        // else: subscribed, and nothing on this form applies to a subscribed person. Nothing is changed or said.
 
         client.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
 
         await LoadViewDataAsync(client);
+        // 683 (W06-03): the page is drawn for what the person now IS. After "Resubscribe to everything" it went on
+        // saying "You've been unsubscribed" with the greetings form, and pressing Save there answered "You won't
+        // receive any further emails" to someone who was subscribed.
+        ViewBag.AskToUnsubscribe = !client.EmailOptOutAt.HasValue;
         return View(nameof(Index));
     }
 

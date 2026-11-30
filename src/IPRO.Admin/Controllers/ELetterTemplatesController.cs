@@ -60,7 +60,19 @@ public class ELetterTemplatesController : Controller
         model.Description = model.Description?.Trim() ?? string.Empty;
         model.Subject = model.Subject?.Trim() ?? string.Empty;
         model.Body = model.Body?.Trim() ?? string.Empty;
-        model.Key = NormaliseKey(model.Key, model.Name);
+        // 683 (A03-03): a saved template keeps its key ("Permanent", the screen says): letters already sent are
+        // labelled through it. Only a new template gets a key from the form.
+        if (model.Id != 0)
+        {
+            var storedKey = await _db.ELetterTemplates.Where(t => t.Id == model.Id).Select(t => t.Key).FirstOrDefaultAsync();
+            if (storedKey == null) return NotFound();
+            model.Key = storedKey;
+            ModelState.Remove(nameof(model.Key));
+        }
+        else
+        {
+            model.Key = NormaliseKey(model.Key, model.Name);
+        }
 
         if (string.IsNullOrWhiteSpace(model.Name))
             ModelState.AddModelError(nameof(model.Name), "Template name is required.");
@@ -109,7 +121,6 @@ public class ELetterTemplatesController : Controller
             var existing = await _db.ELetterTemplates.FirstOrDefaultAsync(t => t.Id == model.Id);
             if (existing == null) return NotFound();
 
-            existing.Key = model.Key;
             existing.Name = model.Name;
             existing.Description = model.Description;
             existing.Subject = model.Subject;

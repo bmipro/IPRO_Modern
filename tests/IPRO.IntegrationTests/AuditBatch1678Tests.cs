@@ -274,6 +274,79 @@ public class AuditBatch1678Tests
         Assert.NotNull(await db.Clients.AsNoTracking().Where(c => c.Id == clientId).Select(c => c.EmailOptOutAt).SingleAsync());
     }
 
+    // 683 (W06-03): after "Resubscribe to everything" the page is drawn for a subscribed person, and Save says nothing untrue to one.
+    [Fact]
+    public async Task After_resubscribing_the_page_is_the_subscribed_one_and_saving_again_changes_and_says_nothing()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var agentId = await AgentAsync(db);
+        var clientId = await ClientAsync(db, agentId, "resub-683@example.test");
+        var token = "pref-" + Guid.NewGuid().ToString("N");
+        await db.Clients.Where(c => c.Id == clientId).ExecuteUpdateAsync(u => u.SetProperty(c => c.EmailPreferencesToken, token));
+        Task<Client> RowAsync() => db.Clients.AsNoTracking().SingleAsync(c => c.Id == clientId);
+
+        await Preferences(db).Unsubscribe(token);
+        db.ChangeTracker.Clear();
+        Assert.NotNull((await RowAsync()).EmailOptOutAt);
+
+        // Unsubscribed, keeping the greetings: the unsubscribed page, with its own answer.
+        var greetings = Preferences(db);
+        Assert.IsType<ViewResult>(await greetings.Save(token, allowGreetings: true));
+        db.ChangeTracker.Clear();
+        Assert.Equal("Saved. You'll still receive birthday and anniversary greetings, and nothing else.", greetings.ViewBag.Message as string);
+        Assert.Equal(false, greetings.ViewBag.AskToUnsubscribe as bool?);
+        Assert.NotNull((await RowAsync()).GreetingsOptInAt);
+        Assert.NotNull((await RowAsync()).EmailOptOutAt);
+
+        // Unsubscribed, no greetings either: still the unsubscribed page.
+        var nothing = Preferences(db);
+        await nothing.Save(token);
+        db.ChangeTracker.Clear();
+        Assert.Equal("Saved. You won't receive any further emails.", nothing.ViewBag.Message as string);
+        Assert.Equal(false, nothing.ViewBag.AskToUnsubscribe as bool?);
+        Assert.Null((await RowAsync()).GreetingsOptInAt);
+
+        // "Resubscribe to everything": subscribed again, told so, on the page a subscribed person sees.
+        var resubscribed = Preferences(db);
+        var page = Assert.IsType<ViewResult>(await resubscribed.Save(token, resubscribeAll: true));
+        db.ChangeTracker.Clear();
+        Assert.Equal("Index", page.ViewName);
+        Assert.Equal(true, resubscribed.ViewBag.AskToUnsubscribe as bool?);
+        Assert.StartsWith("You're subscribed again", resubscribed.ViewBag.Message as string);
+        var row = await RowAsync();
+        Assert.Null(row.EmailOptOutAt);
+        Assert.Null(row.GreetingsOptInAt);
+
+        // The old form posted again by the now-subscribed person (a second tab, the Back button): nothing changes, nothing is said.
+        var again = Preferences(db);
+        await again.Save(token);
+        db.ChangeTracker.Clear();
+        var said = again.ViewBag.Message as string;
+        Assert.True(string.IsNullOrEmpty(said), $"a subscribed person was told: {said}");
+        Assert.DoesNotContain("won't receive", said ?? string.Empty);
+        Assert.Equal(true, again.ViewBag.AskToUnsubscribe as bool?);
+        row = await RowAsync();
+        Assert.Null(row.EmailOptOutAt);
+        Assert.Null(row.GreetingsOptInAt);
+
+        // The same form with the greetings box ticked: a subscribed person has no greetings exception to set.
+        var ticked = Preferences(db);
+        await ticked.Save(token, allowGreetings: true);
+        db.ChangeTracker.Clear();
+        Assert.True(string.IsNullOrEmpty(ticked.ViewBag.Message as string));
+        Assert.Equal(true, ticked.ViewBag.AskToUnsubscribe as bool?);
+        Assert.Null((await RowAsync()).GreetingsOptInAt);
+        Assert.Null((await RowAsync()).EmailOptOutAt);
+
+        // The page shows the answer in the branch a subscribed person gets, above its question.
+        var view = Read(@"src\IPRO.Web\Views\EmailPreferences\Index.cshtml");
+        var ask = view.IndexOf("else if (askToUnsubscribe)", StringComparison.Ordinal);
+        var shown = view.IndexOf("role=\"status\">@message</div>", ask, StringComparison.Ordinal);
+        var question = view.IndexOf("Unsubscribe from these emails?", StringComparison.Ordinal);
+        Assert.True(ask >= 0 && shown > ask && shown < question, "the message is shown inside the ask branch, before its heading");
+    }
+
     [Fact]
     public void The_visitor_is_told_to_confirm_from_their_inbox()
     {

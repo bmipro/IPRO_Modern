@@ -1368,6 +1368,16 @@ public class AgentsController : Controller
                 ModelState.AddModelError("", $"Setup domain must be under {zone} (like agentname.{zone}). An agent's own domain is added on their My Website page, where they prove it is theirs.");
                 return;
             }
+            // 683 (W07-08): nor a name the platform keeps under the free-site domain (www, app, support, mail...).
+            // Asked only when the value changes, like the rule above, so an older record is not refused for an
+            // unrelated edit.
+            if (!string.Equals(current, domain, StringComparison.OrdinalIgnoreCase) &&
+                domain.EndsWith("." + zone, StringComparison.Ordinal) &&
+                IPRO.Utility.FreeAddressNames.IsReserved(domain[..^(zone.Length + 1)]))
+            {
+                ModelState.AddModelError("", "That hostname is reserved by the platform.");
+                return;
+            }
             // 675: and the two names the free-address certificate uses: the one the certificate check reads, and the
             // Azure DNS zone Let's Encrypt's record lives in (a sign-up name is letters and digits only; these have a dash).
             if (domain is "247advisers.com" or "www.247advisers.com" or "iproadvisers.com"
