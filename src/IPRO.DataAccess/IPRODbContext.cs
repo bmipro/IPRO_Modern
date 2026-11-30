@@ -60,6 +60,8 @@ public class IPRODbContext : DbContext
     public DbSet<AiAdviserDailyUsage> AiAdviserDailyUsages => Set<AiAdviserDailyUsage>();
     // 683 (W01-02, W03-01): emails of one kind sent to an adviser's account lately.
     public DbSet<AdviserSendAllowance> AdviserSendAllowances => Set<AdviserSendAllowance>();
+    // 683 (W01-03): a welcome email owed to a sign-up whose subscription has not started yet.
+    public DbSet<PendingSignupWelcome> PendingSignupWelcomes => Set<PendingSignupWelcome>();
     // 523 (slice 3): the adviser's invoice-reminder schedule, and the stages sent per invoice.
     public DbSet<ClientInvoiceReminderSettings> ClientInvoiceReminderSettings => Set<ClientInvoiceReminderSettings>();
     public DbSet<ClientInvoiceReminderSend> ClientInvoiceReminderSends => Set<ClientInvoiceReminderSend>();
@@ -612,6 +614,14 @@ public class IPRODbContext : DbContext
         {
             e.HasKey(a => new { a.AgentUserId, a.Purpose });
             e.Property(a => a.Purpose).HasMaxLength(40);
+        });
+
+        // 683 (audit 2026-11-26, W01-03): the welcome email a sign-up is owed until its subscription starts. No
+        // relationship: the row goes with the account through AgentDataEraser's map.
+        modelBuilder.Entity<PendingSignupWelcome>(e =>
+        {
+            e.HasKey(w => w.AgentUserId);
+            e.Property(w => w.AgentUserId).ValueGeneratedNever();
         });
 
         // 683 (audit 2026-11-26, W11-03): every delivery, open, bounce or complaint the email provider reports

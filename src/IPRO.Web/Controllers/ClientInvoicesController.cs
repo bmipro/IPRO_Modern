@@ -643,6 +643,9 @@ public class ClientInvoicesController : Controller
         // 515: the adviser's website logo brands the document, when they have one.
         ViewBag.LogoUrl = await _db.AgentWebsites.AsNoTracking().Where(w => w.AgentUserId == AgentId).Select(w => w.LogoUrl).FirstOrDefaultAsync();
         ViewBag.PublicUrl = BuildPublicDocumentUrl(invoice.ViewToken);
+        // 688: the pay options the client will see, so the page can say when there are none.
+        var methods = await _db.AgentPaymentMethods.AsNoTracking().Where(m => m.AgentUserId == AgentId).ToListAsync();
+        ViewBag.PayOptions = PaymentMethodLinks.OptionsFor(methods, (ViewBag.Agent as AgentUser)?.DefaultPaymentLink, invoice);
         // 452: what happened to each email this invoice generated, newest first.
         ViewBag.EmailHistory = await _db.ClientInvoiceEmails.AsNoTracking()
             .Where(e => e.ClientInvoiceId == invoice.Id)

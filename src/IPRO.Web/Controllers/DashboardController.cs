@@ -27,6 +27,7 @@ public class DashboardController : Controller
     public async Task<IActionResult> Index()
     {
         var agentId = AgentId;
+        await SignupWelcome.SendIfOwedAsync(HttpContext, agentId);   // 683 (W01-03): see BillingController.Index
         // 518: "today" is the agent's day (their time zone), not the server's UTC day (INVARIANTS rule 10).
         var agentTimeZone = await AgentTimeZoneHelper.ResolveForAgentAsync(_db, agentId);
         var today = AgentTimeZoneHelper.FromUtc(DateTime.UtcNow, agentTimeZone).Date;

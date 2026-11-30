@@ -858,6 +858,8 @@ using (var scope = app.Services.CreateScope())
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureAdviserSendAllowanceSchemaAsync", () => StartupSchemaRepair.EnsureAdviserSendAllowanceSchemaAsync(db), db, app.Logger);
     // 683 (W12-04): the websites that have a Resources section today are marked as having had it built.
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureResourcesProvisionedOnceAsync", () => StartupSchemaRepair.EnsureResourcesProvisionedOnceAsync(db), db, app.Logger);
+    // 683 (W01-03): the welcome email a sign-up is owed until its subscription starts (its own table).
+    await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsurePendingSignupWelcomeSchemaAsync", () => StartupSchemaRepair.EnsurePendingSignupWelcomeSchemaAsync(db), db, app.Logger);
     // 508: the one billing period a promotion code works with (PromotionCodePeriodLimit); after the
     // promotion code tables it points at.
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsurePromotionCodePeriodLimitSchemaAsync", () => StartupSchemaRepair.EnsurePromotionCodePeriodLimitSchemaAsync(db), db, app.Logger);

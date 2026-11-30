@@ -187,6 +187,8 @@ public static class AgentDataEraser
         ("AiAdviserDailyUsages",        "AgentUserId = @agentId"),
         // 683 (W01-02, W03-01): the emails of one kind their account was sent lately.
         ("AdviserSendAllowances",       "AgentUserId = @agentId"),
+        // 683 (W01-03): the welcome email their sign-up is still owed.
+        ("PendingSignupWelcomes",       "AgentUserId = @agentId"),
         // 646: keep my own website.
         ("AgentOwnWebsites",            "AgentUserId = @agentId"),
         // 523 (slice 3): the adviser's invoice-reminder schedule and the stages sent per invoice.

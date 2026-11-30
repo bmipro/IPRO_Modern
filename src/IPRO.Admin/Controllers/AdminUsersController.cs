@@ -62,9 +62,10 @@ public class AdminUsersController : Controller
             ModelState.AddModelError(nameof(model.FullName), "Full name is required.");
         }
 
-        if (string.IsNullOrWhiteSpace(password) || password.Length < 8)
+        // 683 (A01-04): 12, not 8. A password that exists already keeps working; a new or changed one needs 12.
+        if (string.IsNullOrWhiteSpace(password) || password.Length < MinimumPasswordLength)
         {
-            ModelState.AddModelError(nameof(password), "Password must be at least 8 characters.");
+            ModelState.AddModelError(nameof(password), $"Password must be at least {MinimumPasswordLength} characters.");
         }
 
         if (model.Role != AdminRoles.SuperAdmin && model.Role != AdminRoles.Support)
@@ -171,15 +172,17 @@ public class AdminUsersController : Controller
         return RedirectToAction(nameof(Index));
     }
 
+    public const int MinimumPasswordLength = 12;
+
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> ResetPassword(int id, string newPassword)
     {
         var user = await _uow.AdminUsers.GetByIdAsync(id);
         if (user == null) return NotFound();
 
-        if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < 8)
+        if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < MinimumPasswordLength)
         {
-            TempData["Error"] = "Password must be at least 8 characters.";
+            TempData["Error"] = $"Password must be at least {MinimumPasswordLength} characters.";
             return RedirectToAction(nameof(Edit), new { id });
         }
 

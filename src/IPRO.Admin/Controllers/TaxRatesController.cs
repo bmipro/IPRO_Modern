@@ -24,6 +24,10 @@ public class TaxRatesController : Controller
 
     public async Task<IActionResult> Index()
     {
+        // 683 (A02-06): the running subscriptions last invoiced at another rate than their address gives today.
+        ViewBag.Drift = await IPRO.Billing.SubscriptionTaxDrift.ListAsync(_uow.Context);
+        var configuration = HttpContext.RequestServices.GetService<IConfiguration>();
+        ViewBag.Zone = configuration is null ? IPRO.DataAccess.AgentLocalTime.Normalize(null) : IPRO.Admin.Infrastructure.AdminClock.Zone(configuration);
         return View(await BuildModelAsync());
     }
 
@@ -66,7 +70,11 @@ public class TaxRatesController : Controller
         await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "TaxRatesUpdate", changes.Count == 0
             ? $"Saved {model.Rates.Count} province tax rate(s); no values changed"
             : $"Changed {changes.Count} of {model.Rates.Count} province tax rate(s): {string.Join("; ", changes)}");
-        TempData["Success"] = "Tax rates updated.";
+        // 683 (A02-06): a saved rate does not reach a subscription already running; say how many are on another rate.
+        var drift = changes.Count == 0 ? 0 : (await IPRO.Billing.SubscriptionTaxDrift.ListAsync(_uow.Context)).Count;
+        TempData["Success"] = drift == 0
+            ? "Tax rates updated."
+            : $"Tax rates updated. {drift} running subscription{(drift == 1 ? " is" : "s are")} still charged and invoiced at another rate: see the list below.";
         return RedirectToAction(nameof(Index));
     }
 

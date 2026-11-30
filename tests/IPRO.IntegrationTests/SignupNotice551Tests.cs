@@ -151,10 +151,12 @@ public class SignupNotice551Tests
         register = register[..register.IndexOf("private async Task<IActionResult> RerenderRegisterAsync", StringComparison.Ordinal)];
         // After the welcome email, before PayPal: a registrant who never pays is still news.
         Assert.True(register.IndexOf("await SendSignupNoticeAsync(agent, submittedPackage, model, trialInvite);", StringComparison.Ordinal)
-                    > register.IndexOf("RegistrationWelcomeTemplate.BuildHtml(welcome)", StringComparison.Ordinal));
+                    > register.IndexOf("SignupWelcome.QueueAsync(_db, agent.Id)", StringComparison.Ordinal));   // 683 (W01-03): where the welcome is sent or left owed
         Assert.True(register.IndexOf("await SendSignupNoticeAsync(agent, submittedPackage, model, trialInvite);", StringComparison.Ordinal)
                     < register.IndexOf("await _billing.CreateSubscriptionAsync(", StringComparison.Ordinal));
-        Assert.Contains("await SignupNotice.SendAsync(_email, _configuration, _logger, SignupNotice.ForRegistration(", account);
+        // 683 (W01-03): at most ten an hour, and the tenth says so; the notice is built, then sent.
+        Assert.Contains("var notice = SignupNotice.ForRegistration(new SignupNotice.Registration(", account);
+        Assert.Contains("await SignupNotice.SendAsync(_email, _configuration, _logger, notice);", account);
 
         var billing = Read(@"src\IPRO.Billing\PayPalBillingService.cs");
         Assert.Contains("var startsSubscription551 = change?.ChangeType == SubscriptionChangeType.Subscribe;", billing);

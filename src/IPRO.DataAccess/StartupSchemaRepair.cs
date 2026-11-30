@@ -1795,6 +1795,18 @@ public static class StartupSchemaRepair
     ) CHARACTER SET=utf8mb4;");
     }
 
+    // 683 (audit 2026-11-26, W01-03): the welcome email a sign-up is owed until its subscription starts
+    // (PendingSignupWelcome). Matches the EF model. No foreign key: AgentDataEraser's map removes the row.
+    public static async Task EnsurePendingSignupWelcomeSchemaAsync(IPRODbContext db)
+    {
+        await db.Database.ExecuteSqlRawAsync(@"
+    CREATE TABLE IF NOT EXISTS `PendingSignupWelcomes` (
+        `AgentUserId` int NOT NULL,
+        `QueuedAt` datetime(6) NOT NULL,
+        PRIMARY KEY (`AgentUserId`)
+    ) CHARACTER SET=utf8mb4;");
+    }
+
     // 683 (audit 2026-11-26, W12-04): a website that has a Resources page today had the section built, so it is
     // marked as built. Without this, an adviser who re-addressed the page before ever opening Website Pages
     // again would still get a second Resources. Runs at every start and changes nothing after the first.

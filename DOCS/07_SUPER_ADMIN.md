@@ -2,8 +2,8 @@
 
 ## Sign In
 
-1. Open the Super Admin Portal.
-2. Enter an admin username and password.
+1. Open the Super Admin Portal. On the live and staging sites a **Microsoft sign-in** to iPro's own Microsoft account comes first, with its Authenticator approval; it is set on the app in Azure (Authentication), not in this portal. If that sign-in is ever switched off, Super Admin serves nothing and says "SuperAdmin is closed" until it is required again (the app setting `Admin__RequireMicrosoftSignIn` = `false` is the override, for an emergency only).
+2. Enter an admin username and password. A new or changed admin password needs at least 12 characters; one set earlier keeps working.
 3. Sign in.
 
 The original Azure-application-settings admin credential is automatically created as the first **Super Admin** account the first time the app starts. From then on, admin sign-in is checked against the **Admin Users** list (see below), not the Azure setting directly — additional admin accounts can be created from within the portal. Every login attempt (success or failure) and every admin-account change is written to an audit log.
@@ -266,7 +266,7 @@ The sender address must be verified in SendGrid. Deferred email usually indicate
 2. Update province/territory name, tax label, and percentage.
 3. Save.
 
-Tax changes apply to future invoice calculations.
+A saved rate is used from that moment for **new subscriptions** and on **every adviser's own invoices to their clients**. It does **not** change a subscription that is already running: PayPal goes on charging the price agreed at sign-up, and each renewal is invoiced at the rate it was sold at. Under the table, **Running subscriptions on another rate** lists every running, paid subscription whose last invoice was taxed at a different rate than its agent's address gives today (after a rate change, or after an agent moved province), with the rate invoiced, today's rate and the next charge. The list changes nothing; what to do about each is a decision for you and your accountant. Saving a changed rate says how many are listed.
 
 ## Company Details
 
@@ -731,7 +731,10 @@ Use the reporting screens to review:
 
 ### Revenue
 
-**Revenue** shows the selected period (3, 6 or 12 months, or your own dates and a search):
+**Revenue** shows the selected period (3, 6 or 12 months, or your own dates and a search). A period holds the
+invoices and credit notes **dated** inside it: the date printed on the document and shown on its row, which is the
+issuing adviser's own date. An invoice issued on the evening of September 30 is in September, in the totals, the
+months, the tax by region and the export alike:
 
 - **Invoiced (paid)**, **Credit notes** (a negative: refunds marked Refunded in **Refunds** and Refer a Friend rewards
   paid) and **Net revenue**; the same three for each month, in the chart and the table beneath it.

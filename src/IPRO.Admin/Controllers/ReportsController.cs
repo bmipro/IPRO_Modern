@@ -6,6 +6,7 @@ using IPRO.DataAccess.Repositories;
 using IPRO.Entities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace IPRO.Admin.Controllers;
 
@@ -207,11 +208,29 @@ public class ReportsController : Controller
         var toDate = (to ?? DateTime.UtcNow).Date;
         var endExclusive = toDate.AddDays(1);
 
-        var invoices = (await _uow.Invoices.FindAsync(i => i.IssuedAt >= fromDate && i.IssuedAt < endExclusive))
+        // 683 (audit 2026-11-26, A02-03; the owner's decision of 2026-11-29): a period holds the documents DATED
+        // inside it. The date on an invoice and on its ledger row is the issuing adviser's own (AgentLocalTime), but
+        // the period was cut by UTC day: an Ontario invoice of September 30, 9:30 in the evening, was counted in the
+        // fourth quarter and left out of the third, while its own page said September 30. A tax period then held
+        // rows dated outside it and missed rows dated inside it, at every boundary. The rows are read a day wider
+        // each side (no zone is more than 14 hours from UTC) and kept by the date they carry.
+        var wideFrom = fromDate.AddDays(-1);
+        var wideEnd = endExclusive.AddDays(1);
+        var zones = await _uow.Context.AgentUsers.AsNoTracking().Select(a => new { a.Id, a.TimeZone }).ToDictionaryAsync(a => a.Id, a => a.TimeZone);
+        bool DatedInside(DateTime issuedUtc, string? timeZone)
+        {
+            var dated = AgentLocalTime.FromUtc(issuedUtc, timeZone).Date;
+            return dated >= fromDate && dated < endExclusive;
+        }
+
+        var invoices = (await _uow.Invoices.FindAsync(i => i.IssuedAt >= wideFrom && i.IssuedAt < wideEnd))
+            .Where(i => DatedInside(i.IssuedAt, zones.TryGetValue(i.AgentUserId, out var zone) ? zone : string.Empty))
             .OrderByDescending(i => i.IssuedAt)
             .ToList();
         // 600: the credit notes issued in the same days.
-        var creditNotes = await CreditNotes.ListAsync(_uow.Context, fromDate, endExclusive);
+        var creditNotes = (await CreditNotes.ListAsync(_uow.Context, wideFrom, wideEnd))
+            .Where(c => DatedInside(c.IssuedAt, c.AdviserTimeZone))
+            .ToList();
         // 2026-08-26: QA harness charges are not revenue. The daily test packages
         // (IsHiddenTestPackage: 7/8/9) bill through PayPal's SANDBOX, so their invoices are real
         // rows recording money that never moved -- ~$500 of them from the BobyMot lifecycle run

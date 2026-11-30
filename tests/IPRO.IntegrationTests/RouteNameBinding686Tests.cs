@@ -144,7 +144,7 @@ public class RouteNameBinding686Tests
     }
 
     // The admin app's own compiled view (no layout), drawn by the real Razor engine with the values the action sets.
-    private static async Task<string> RenderAdminAsync<TModel>(string viewPath, TModel model, IDictionary<string, object?> data)
+    internal static async Task<string> RenderAdminAsync<TModel>(string viewPath, TModel model, IDictionary<string, object?> data)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {

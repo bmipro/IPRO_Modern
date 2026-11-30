@@ -172,6 +172,8 @@ var app = builder.Build();
 IPRO.Entities.BillingRule.WaiverZone = IPRO.DataAccess.AgentLocalTime.Zone(app.Configuration["Admin:TimeZone"]);
 
 app.UseForwardedHeaders();
+// 683 (A01-04): nothing is served unless the Microsoft sign-in in front of this app let the request through.
+app.UseMicrosoftFrontDoor();
 
 if (!app.Environment.IsDevelopment()) { app.UseExceptionHandler("/error/500"); app.UseHsts(); }
 
@@ -401,6 +403,8 @@ using (var scope = app.Services.CreateScope())
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureAdviserSendAllowanceSchemaAsync", () => StartupSchemaRepair.EnsureAdviserSendAllowanceSchemaAsync(db), db, app.Logger);
     // 683 (W12-04): the websites that have a Resources section today are marked as having had it built.
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureResourcesProvisionedOnceAsync", () => StartupSchemaRepair.EnsureResourcesProvisionedOnceAsync(db), db, app.Logger);
+    // 683 (W01-03): the welcome email a sign-up is owed until its subscription starts (its own table).
+    await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsurePendingSignupWelcomeSchemaAsync", () => StartupSchemaRepair.EnsurePendingSignupWelcomeSchemaAsync(db), db, app.Logger);
     // 508: the one billing period a promotion code works with (PromotionCodePeriodLimit); after the
     // promotion code tables it points at.
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsurePromotionCodePeriodLimitSchemaAsync", () => StartupSchemaRepair.EnsurePromotionCodePeriodLimitSchemaAsync(db), db, app.Logger);

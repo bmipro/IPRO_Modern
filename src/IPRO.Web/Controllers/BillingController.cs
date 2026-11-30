@@ -44,6 +44,9 @@ public class BillingController : Controller
 
     public async Task<IActionResult> Index()
     {
+        // 683 (W01-03): a subscription PayPal's own message started (the buyer never came back to this site) is
+        // welcomed when its holder next opens Billing or the Dashboard. Nothing is owed almost always: one look-up.
+        await SignupWelcome.SendIfOwedAsync(HttpContext, AgentId);
         ViewBag.Packages     = await _billing.GetPackagesAsync();
         // Unfiltered, unlike ViewBag.Packages: resolving the agent's OWN current/pending package by id
         // must never depend on whether that package is still offered for browsing (IsHiddenTestPackage,
@@ -162,6 +165,8 @@ public class BillingController : Controller
         var result = await _billing.CapturePaymentAsync(AgentId, !string.IsNullOrWhiteSpace(subscription_id) ? subscription_id : token);
         if (result.Success)
         {
+            // 683 (W01-03): the welcome email a sign-up was owed goes now that its subscription has started.
+            await SignupWelcome.SendIfOwedAsync(HttpContext, AgentId);
             TempData["Success"] = result.Message;
         }
         else

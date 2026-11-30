@@ -523,18 +523,17 @@ public class AccountController : Controller
 
         // Welcome email carries NO credentials (they chose their password on the form; C-1 stays
         // honoured because nothing secret ever travels by email).
-        var welcome = BuildWelcomeModel(agent, string.Empty);
-        welcome.KeepsOwnWebsite = model.KeepOwnWebsite;   // 646
-        welcome.PortalSignInUrl = $"{IPRO.Utility.WebAppUrlHelper.GetWebAppBaseUrl(_configuration)}/Account/Login";
-        var emailSent = await _email.SendAsync(
-            agent.Email,
-            welcome.FullName,
-            "Account Registration",
-            RegistrationWelcomeTemplate.BuildHtml(welcome),
-            RegistrationWelcomeTemplate.BuildText(welcome));
-        if (!emailSent)
+        // 683 (audit 2026-11-26, W01-03; the owner 2026-11-29): at once only for a trial invitation, which is its
+        // own proof. Any other sign-up is OWED the welcome until its subscription starts (SignupWelcome): until
+        // then nothing shows the address is the person's own, and a script could have iPro email strangers a
+        // welcome carrying whatever it typed as the name.
+        if (trialInvite != null || !await SignupWelcome.QueueAsync(_db, agent.Id))
         {
-            _logger.LogWarning("Registration welcome email was not sent to {Email}", agent.Email);
+            var emailSent = await SignupWelcome.SendAsync(_db, _email, _configuration, agent, model.KeepOwnWebsite);
+            if (!emailSent)
+            {
+                _logger.LogWarning("Registration welcome email was not sent to {Email}", agent.Email);
+            }
         }
 
         // 551: iPro hears about the sign-up -- before PayPal, so a registrant who never pays is still news.
@@ -580,6 +579,7 @@ public class AccountController : Controller
         if (checkout.Success)
         {
             // Fully-comped promotion: no PayPal step exists, the subscription is already active.
+            await SignupWelcome.SendIfOwedAsync(HttpContext, agent.Id);   // 683 (W01-03): it has started
             TempData["Success"] = checkout.Message;
             return Redirect("/portal/Dashboard");
         }
@@ -608,13 +608,33 @@ public class AccountController : Controller
             }
             var annual = string.Equals(model.BillingPeriodChoice, "Annually", StringComparison.OrdinalIgnoreCase);
             var now = DateTime.UtcNow;
-            await SignupNotice.SendAsync(_email, _configuration, _logger, SignupNotice.ForRegistration(new SignupNotice.Registration(
+            // 683 (audit 2026-11-26, W01-03): this notice stays at sign-up (551: a registrant who never pays is still
+            // news), but no more than SignupNoticesAnHour of them in an hour: scripted sign-ups could otherwise fill
+            // iPro's mailbox and use up the hourly email allowance everyone's password resets need. The last one
+            // of an hour says so; the sign-ups themselves are all under Agents in SuperAdmin.
+            if (!await AdviserSendAllowances.TryTakeAsync(_db, AdviserSendAllowances.Platform, AdviserSendAllowances.SignupNotice,
+                    TimeSpan.Zero, SignupNoticesAnHour, TimeSpan.FromHours(1), now))
+            {
+                _logger.LogWarning("Sign-up notice for agent {AgentId} was not emailed: {Most} were already sent this hour.", agent.Id, SignupNoticesAnHour);
+                return;
+            }
+            var sentThisHour = await AdviserSendAllowances.SentInWindowAsync(_db, AdviserSendAllowances.Platform, AdviserSendAllowances.SignupNotice);
+            var notice = SignupNotice.ForRegistration(new SignupNotice.Registration(
                 agent.Id, agent.FirstName, agent.LastName, agent.CompanyName, agent.BusinessType,
                 agent.Email, agent.Phone, agent.City, agent.Province,
                 package?.PackageName ?? "(unknown package)", annual ? "Annually" : "Monthly",
                 package == null ? 0m : (annual ? package.AnnualPrice : package.MonthlyPrice),
                 package?.EffectiveSetupFee(now) ?? 0m, codeText,
-                trialInvite?.Code, agent.TrialEndsAt, SignupNotice.CameFrom(origin), now), _configuration));
+                trialInvite?.Code, agent.TrialEndsAt, SignupNotice.CameFrom(origin), now), _configuration);
+            if (sentThisHour >= SignupNoticesAnHour)
+            {
+                notice = notice with
+                {
+                    Html = notice.Html + $"<p style=\"font-family:Arial,sans-serif;color:#9a4a1e\"><strong>{SignupNoticesLastText}</strong></p>",
+                    Text = notice.Text + "\n\n" + SignupNoticesLastText
+                };
+            }
+            await SignupNotice.SendAsync(_email, _configuration, _logger, notice);
         }
         catch (Exception ex)
         {
@@ -1355,7 +1375,12 @@ public class AccountController : Controller
 
     private static string GenerateTemporaryPassword() => EncryptionService.GenerateToken(12);
 
-    private static RegistrationWelcomeModel BuildWelcomeModel(AgentUser model, string temporaryPassword) => new()
+    public const int SignupNoticesAnHour = 10;
+    public static readonly string SignupNoticesLastText =
+        $"This is sign-up notice number {SignupNoticesAnHour} in one hour. Any further sign-up in this hour is not emailed " +
+        "(so that scripted sign-ups cannot fill this mailbox or use up the email allowance); every sign-up is listed under Agents in SuperAdmin.";
+
+    internal static RegistrationWelcomeModel BuildWelcomeModel(AgentUser model, string temporaryPassword) => new()
     {
         FullName = $"{model.FirstName} {model.LastName}".Trim(),
         Email = model.Email,

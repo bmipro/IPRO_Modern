@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using MySqlConnector;
@@ -18,6 +19,10 @@ public static class AdviserSendAllowances
 {
     public const string PasswordReset = "password-reset";
     public const string ClientPortalNotice = "client-portal-notice";
+    // 683 (W01-03): iPro's own "someone has registered" email, counted for the platform as a whole. It is kept
+    // on the row of adviser 0, who does not exist: no adviser's erasure ever touches it.
+    public const string SignupNotice = "signup-notice";
+    public const int Platform = 0;
 
     public static async Task<bool> TryTakeAsync(IPRODbContext db, int agentUserId, string purpose,
         TimeSpan atMostEvery, int mostInWindow, TimeSpan window, DateTime now)
@@ -43,6 +48,21 @@ public static class AdviserSendAllowances
         catch (MySqlException ex) when (ex.ErrorCode == MySqlErrorCode.NoSuchTable)
         {
             return true;
+        }
+    }
+
+    // How many were sent in the window the row is in now. 0 without a row, and without the table.
+    public static async Task<int> SentInWindowAsync(IPRODbContext db, int agentUserId, string purpose)
+    {
+        try
+        {
+            return await db.AdviserSendAllowances.AsNoTracking()
+                .Where(a => a.AgentUserId == agentUserId && a.Purpose == purpose)
+                .Select(a => a.SentInWindow).FirstOrDefaultAsync();
+        }
+        catch (MySqlException ex) when (ex.ErrorCode == MySqlErrorCode.NoSuchTable)
+        {
+            return 0;
         }
     }
 }

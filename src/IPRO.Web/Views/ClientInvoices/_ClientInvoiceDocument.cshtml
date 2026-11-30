@@ -53,6 +53,18 @@
         <div class="page-notice page-notice-@kind" role="@(kind == "ok" ? "status" : "alert")">@said</div>
       }
     }
+    @* 688 (the owner, 2026-11-29): with no payment method saved the client's page shows no Pay button, and
+       nothing told the adviser. Said here, on an invoice still to be paid, until a method is saved. *@
+    if (Model.DocumentType == IPRO.Entities.ClientInvoiceDocumentType.Invoice
+        && Model.Status is (IPRO.Entities.ClientInvoiceStatus.Draft or IPRO.Entities.ClientInvoiceStatus.Sent)
+        && payOptions.Count == 0)
+    {
+      <div class="page-notice page-notice-warn" role="status">
+        Your client will see no Pay button on this invoice, only how to reach you. To give them one, add how you are paid
+        (PayPal, card, Square, Interac e-Transfer or another payment link) under
+        <a href="/portal/Payments">Client Invoices &rarr; Payments</a>@(IPRO.Web.Infrastructure.OwnerOnlyAreas.IsTeamMember(User) ? " (the account owner's page)" : string.Empty).
+      </div>
+    }
   }
 
   @if (!isPublicView)
@@ -199,6 +211,20 @@
         {
           <div class="pay-instruction"><strong>@option.Label:</strong> @option.Instruction @option.Note</div>
         }
+      </div>
+    </div>
+  }
+  @* 688 (the owner, 2026-11-29): an adviser with no payment method saved. The client used to see "Awaiting
+     payment" and nothing else: the sentence that says to contact the business was inside the panel above. *@
+  else if (Model.DocumentType == IPRO.Entities.ClientInvoiceDocumentType.Invoice && Model.Status == IPRO.Entities.ClientInvoiceStatus.Sent)
+  {
+    <div class="action-panel">
+      <div class="action-card">
+        <div class="muted">
+          To pay this invoice, contact @companyName@if (!string.IsNullOrWhiteSpace(view.SupplierPhone))
+          {<text> at <a href="tel:@view.SupplierPhone">@view.SupplierPhone</a></text>}@if (!string.IsNullOrWhiteSpace(view.SupplierEmail))
+          {<text>@(string.IsNullOrWhiteSpace(view.SupplierPhone) ? " at " : " or ")<a href="mailto:@view.SupplierEmail">@view.SupplierEmail</a></text>}.
+        </div>
       </div>
     </div>
   }

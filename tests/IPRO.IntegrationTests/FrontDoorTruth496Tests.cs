@@ -59,7 +59,8 @@ public class FrontDoorTruth496Tests
         var account = File.ReadAllText(FindRepoFile(@"src\IPRO.Web\Controllers\AccountController.cs"));
         var register = account[account.IndexOf("public async Task<IActionResult> Register(AgentRegistrationViewModel model", StringComparison.Ordinal)..];
         var provision = register.IndexOf("WebsiteProvisioning.EnsurePublishedAsync(", StringComparison.Ordinal);
-        var welcome = register.IndexOf("RegistrationWelcomeTemplate.BuildHtml(welcome)", StringComparison.Ordinal);
+        // 683 (W01-03): the welcome is sent, or left owed until the subscription starts, by SignupWelcome.
+        var welcome = register.IndexOf("SignupWelcome.QueueAsync(_db, agent.Id)", StringComparison.Ordinal);
         Assert.True(provision > 0 && welcome > provision, "the site must exist before the email that links to it is sent");
         // A provisioning failure must never cost a sign-up: it is caught and logged.
         var around = register[(provision - 400)..(provision + 600)];

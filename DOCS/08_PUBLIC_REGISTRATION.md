@@ -57,7 +57,8 @@ When the form is accepted, IPRO:
    site answers "not found" until billing is active.
 7. Records "I already have a website", when chosen: iPro's address then points to the adviser's own site, and the
    checkout charges no setup fee (646).
-8. Sends the welcome email (below) and tells iPro about the sign-up (further below).
+8. Tells iPro about the sign-up (further below). The welcome email (below) goes at once for an invited trial;
+   for any other sign-up it waits until the subscription starts.
 9. Signs the registrant in, then: an invited trial opens the Dashboard; a paid plan goes straight to PayPal to
    approve the subscription; a code that covers the whole price activates at once and opens the Dashboard; if PayPal
    cannot be reached, the account still exists and the Billing page says to pick the plan there to finish.
@@ -71,6 +72,12 @@ An email already associated with an agent cannot be registered again. The regist
 The welcome email carries the account's details, the website address and a sign-in link, and **no password**
 (nothing secret travels by email). If it cannot be delivered, the account is still created and the registrant is
 already signed in.
+
+**When it is sent.** A sign-up with a trial invitation is welcomed at once. Any other sign-up is welcomed when its
+subscription starts: on the return from PayPal, when a no-cost code activates it, or, if the buyer paid and never
+came back to the site, the next time they open the Dashboard or Billing. A registrant who stops before paying gets
+no welcome email: until then nothing shows the address is theirs, and a script could otherwise have iPro email
+strangers a welcome carrying whatever it typed as the name. One welcome per account.
 
 Super Admin can correct the email and reset the password later.
 
@@ -88,6 +95,10 @@ Two emails go to iPro's own mailbox (551, 2026-10-05):
   finds nothing left to start.
 
 A first email with no second one means the registrant stopped before paying -- a phone call may finish the sale.
+
+At most ten **New sign-up** emails go out in an hour. The tenth says it is the last of that hour; further sign-ups
+in the hour are not emailed (scripted sign-ups cannot fill the mailbox or use up the email allowance) and are all
+listed under **Agents** in SuperAdmin. The next hour starts again.
 
 The address is `Signups:NotificationEmail` when it is set in the Web app's settings (`Signups__NotificationEmail`
 in Azure), otherwise `Support:NotificationEmail` -- `support@iproadvisers.com`, where the support-ticket notices
