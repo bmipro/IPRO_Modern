@@ -74,6 +74,8 @@ public class MortgageCategories500Tests
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
         Assert.Equal(7, await db.WebsiteStarterArticles.CountAsync(a => a.BusinessType == Mortgage && a.Category == "Buying a Home"));
+        // 683 batch 12 (D02-03): the rename runs once and is recorded; production as 499 left it had no record of it.
+        await db.SeededItems.Where(s => s.Kind == SeedLedger.FixUps).ExecuteDeleteAsync();
 
         await WebsiteStarterArticleSeeder.SeedAsync(db);   // the next start-up
         db.ChangeTracker.Clear();

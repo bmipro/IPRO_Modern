@@ -16,6 +16,11 @@ public class EmailSignupConfirmation
     public string Kind { get; set; } = EmailSignupKinds.Newsletter;
     // SHA-256 of the token in the email, hex. The token itself is never stored.
     public string TokenHash { get; set; } = string.Empty;
+
+    // 683 (audit 2026-11-26, EML-3): the address the confirmation email was sent to, as a SHA-256 (hex) of the
+    // address trimmed and in lower case (SignupConfirmations.AddressKey); never the address itself. A click proves
+    // that inbox and no other. Null on rows made before this rule: such a row proves nothing for any address.
+    public string? SentToHash { get; set; }
     // The website the form was on, for the email's wording.
     public string SourceDomain { get; set; } = string.Empty;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

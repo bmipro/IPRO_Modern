@@ -65,6 +65,24 @@
         <a href="/portal/Payments">Client Invoices &rarr; Payments</a>@(IPRO.Web.Infrastructure.OwnerOnlyAreas.IsTeamMember(User) ? " (the account owner's page)" : string.Empty).
       </div>
     }
+    @* 683 (audit 2026-11-26, L01-03): a draft (one the recurring schedule made with nobody looking, too) whose
+       client has a country iPro cannot read and a Canadian province: the province decided the tax, and the
+       adviser is told before sending. Only on a draft: an issued document is a record. Never on the client's page. *@
+    if (Model.Status == IPRO.Entities.ClientInvoiceStatus.Draft && Model.Client != null
+        && IPRO.Business.Services.ClientInvoiceTaxRules.CountryProblem(Model.Client) is { } countryProblem)
+    {
+      @* The review of 2026-12-01: a draft keeps the tax it was saved with. One saved while the country still
+         switched the tax off carries none, and this page said the province's tax "is charged": the adviser would
+         have sent it untaxed. A draft with a line ticked for tax and no tax on it says so, and how to put it right. *@
+      if (Model.TaxRate <= 0 && Model.LineItems.Any(taxedLine => taxedLine.IsTaxable))
+      {
+        <div class="page-notice page-notice-warn" role="status">@IPRO.Business.Services.ClientInvoiceTaxRules.UntaxedDraftProblem(Model.Client) <a href="/portal/ClientInvoices/Edit/@Model.Id">Edit this draft</a> &middot; <a href="/portal/Clients/Edit/@Model.ClientId">Edit client</a></div>
+      }
+      else
+      {
+        <div class="page-notice page-notice-warn" role="status">@countryProblem <a href="/portal/Clients/Edit/@Model.ClientId">Edit client</a></div>
+      }
+    }
   }
 
   @if (!isPublicView)

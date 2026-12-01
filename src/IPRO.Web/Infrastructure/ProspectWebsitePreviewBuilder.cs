@@ -412,13 +412,8 @@ public static class ProspectWebsitePreviewBuilder
         var meetingBlock = meetingPage?.Blocks.FirstOrDefault(b => b.BlockType == WebsiteBlockTypes.ContactForm);
         if (meetingBlock != null)
         {
-            var meetingTemplate = (await db.WebsiteStarterForms
-                    .AsNoTracking()
-                    .Where(f => f.IsActive && f.Title == WebsiteStarterFormSeeder.MeetingFormTitle &&
-                                (f.BusinessType == prospect.BusinessType || f.BusinessType == "All"))
-                    .ToListAsync())
-                .OrderByDescending(f => f.BusinessType == prospect.BusinessType)
-                .FirstOrDefault();
+            // 683 (audit 2026-11-26, A03-06): by its key, as sign-up finds it, no longer by the title "Request a Meeting".
+            var meetingTemplate = await WebsiteStarterPagesHelper.MeetingFormAsync(db, prospect.BusinessType);
             if (meetingTemplate != null)
             {
                 var templateFields = await db.WebsiteStarterFormFields.AsNoTracking()

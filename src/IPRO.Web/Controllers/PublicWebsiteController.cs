@@ -32,9 +32,14 @@ public class PublicWebsiteController : Controller
     private readonly IBlobStorageService _blob;
     private readonly Microsoft.Extensions.Caching.Memory.IMemoryCache _cache;
     private readonly IPRO.Business.Services.IEmailConsentService _consent;
+    // 683 (W07-06): where a page view goes to be written after the page has been served (PageViewWriter). None
+    // given (a controller made without the app's services): the view is written before the page, as it always was.
+    private readonly IPRO.Web.Infrastructure.IPageViewQueue? _pageViews;
 
-    public PublicWebsiteController(IPRODbContext db, IPackageEntitlementService entitlements, IEmailService email, ILogger<PublicWebsiteController> logger, IConfiguration configuration, IDataProtectionProvider dataProtectionProvider, IBlobStorageService blob, Microsoft.Extensions.Caching.Memory.IMemoryCache cache, IPRO.Business.Services.IEmailConsentService consent)
+    public PublicWebsiteController(IPRODbContext db, IPackageEntitlementService entitlements, IEmailService email, ILogger<PublicWebsiteController> logger, IConfiguration configuration, IDataProtectionProvider dataProtectionProvider, IBlobStorageService blob, Microsoft.Extensions.Caching.Memory.IMemoryCache cache, IPRO.Business.Services.IEmailConsentService consent,
+        IPRO.Web.Infrastructure.IPageViewQueue? pageViews = null)
     {
+        _pageViews = pageViews;
         _db = db;
         _entitlements = entitlements;
         _email = email;
@@ -294,6 +299,18 @@ public class PublicWebsiteController : Controller
             if (submissionType == WebsiteLeadTypes.DidYouKnow)
             {
                 var known = await _db.Clients.FirstOrDefaultAsync(c => c.AgentUserId == website.AgentUserId && c.Email == model.Email);
+                // 683 (audit 2026-11-26, W07-03): a repeat is answered before the visitor allowance below is asked.
+                // From an address whose day's confirmations are used up, this queued held articles for a contact
+                // not yet confirmed and told the page they were on their way, while the confirmation email was
+                // refused further down. Nothing is queued for such an address here either, and the form says the
+                // same "try again tomorrow". A contact already confirmed needs no email and is served as before.
+                if (known != null && VisitorConfirmationsUsedUp() && await WouldSendConfirmationAsync(submissionType, known))
+                {
+                    _logger.LogWarning(
+                        "Public {Type} sign-up on {Domain} turned down: visitor address {Visitor} has caused {Limit} sign-up confirmation emails today. Nothing was created.",
+                        submissionType, NormalizeHost(Request.Host.Host), RateLimitVisitor.Key(HttpContext), ConfirmationsPerVisitorAddressADay);
+                    return KeepForRetry(returnPath, LeadRetry(model, TryAgainTomorrowMessage));
+                }
                 var queuedAgain = known == null ? 0 : await QueueDidYouKnowArticleEmailsAsync(website, model.DidYouKnowBlockId, known);
                 if (queuedAgain > 0)
                 {
@@ -309,6 +326,21 @@ public class PublicWebsiteController : Controller
         // ab+1@gmail.com each became a contact of their own, each with its own confirmation a day and none of the
         // first one's opt-out. The contact that mailbox already has is the one this submission belongs to.
         client ??= await SameMailboxAsync(website.AgentUserId, model.Email);
+
+        // 683 (audit 2026-11-26, W07-03): the security sum is plain text in the page, so a script can read it, and
+        // each accepted sign-up with a fresh address cost the adviser a contact and a confirmation email to a
+        // stranger. One visitor address now causes at most ConfirmationsPerVisitorAddressADay confirmation emails a
+        // day, on all the advisers' websites together. Past that, a sign-up that would send one is turned down
+        // here, before anything is made: no contact, no lead, no notice to the adviser. A message that sends no
+        // confirmation (the contact form, a download, someone already subscribed) is not affected.
+        if (VisitorConfirmationsUsedUp() && await WouldSendConfirmationAsync(submissionType, client))
+        {
+            _logger.LogWarning(
+                "Public {Type} sign-up on {Domain} turned down: visitor address {Visitor} has caused {Limit} sign-up confirmation emails today. Nothing was created.",
+                submissionType, NormalizeHost(Request.Host.Host), RateLimitVisitor.Key(HttpContext), ConfirmationsPerVisitorAddressADay);
+            return KeepForRetry(returnPath, LeadRetry(model, TryAgainTomorrowMessage));
+        }
+
         var processingNote = string.Empty;
         if (client == null)
         {
@@ -362,17 +394,16 @@ public class PublicWebsiteController : Controller
                         "Client {ClientId} is opted out of all email; a public newsletter form post on {Host} did NOT lift it.",
                         client.Id, Request.Host.Host);
                 }
-                else if (await IPRO.Business.Services.SignupConfirmations.AlreadyConfirmedAsync(_db, client))
-                {
-                    // 678 (audit D-4): their address is proven by an earlier click with this adviser.
-                    client.IsNewsletterSubscribed = true;
-                }
-                // 678 (audit D-4): otherwise the confirmation email below subscribes them, by their own click.
+                // 683 (audit 2026-11-26, EML-3): no shortcut here for a contact who confirmed once before. One click
+                // counted for ever, so a client who had since turned the newsletter off was put back on the list,
+                // with no email and no click, by anyone who typed their address into this form. Whoever is not
+                // subscribed now gets the confirmation email below, and only their own click subscribes them
+                // (678, audit D-4).
             }
             client.UpdatedAt = DateTime.UtcNow;
         }
 
-        // 678 (audit D-4): a newsletter sign-up waits for the person's click unless already subscribed and proven.
+        // 678 (audit D-4): a newsletter sign-up waits for the person's click unless they are subscribed now.
         var newsletterNeedsConfirmation = submissionType == WebsiteLeadTypes.Newsletter && client != null
             && !(client.IsNewsletterSubscribed && !client.EmailOptOutAt.HasValue);
 
@@ -594,6 +625,39 @@ public class PublicWebsiteController : Controller
     // limited number an hour per adviser (SignupConfirmations); a failed send is logged, the sign-up stays waiting.
     internal const int ConfirmationsPerAddressADay = 3;
 
+    // 683 (audit 2026-11-26, W07-03; the owner 2026-12-01): how many sign-up confirmation emails one VISITOR address
+    // (RateLimitVisitor.Key: the connection's address, an IPv6 visitor by their /64) may cause in a day, on every
+    // adviser's website together. 50, so a seminar room signing up on one Wi-Fi fits. Counted like the mailbox's
+    // three above: in memory (it starts again when the app does), and only when a confirmation is really issued.
+    internal const int ConfirmationsPerVisitorAddressADay = 50;
+
+    private string VisitorConfirmationsKey => "signup-confirmations-visitor:" + RateLimitVisitor.Key(HttpContext);
+
+    private bool VisitorConfirmationsUsedUp() =>
+        _cache.TryGetValue(VisitorConfirmationsKey, out int[]? caused) && caused != null
+        && System.Threading.Volatile.Read(ref caused[0]) >= ConfirmationsPerVisitorAddressADay;
+
+    // Whether this submission would send a confirmation email: a newsletter sign-up by someone who is not
+    // subscribed now, or a Did You Know request by someone whose address is not proven yet. Never for a contact who
+    // gets none (a complaint, a bounce; for Did You Know anyone opted out), nor for any other kind of form.
+    // A person who is not a contact yet counts as "would": their contact would be made and then asked.
+    private async Task<bool> WouldSendConfirmationAsync(string submissionType, Client? client)
+    {
+        if (submissionType == WebsiteLeadTypes.Newsletter)
+        {
+            return client == null
+                || (!(client.IsNewsletterSubscribed && !client.EmailOptOutAt.HasValue)
+                    && !IPRO.Business.Services.SignupConfirmations.MustGetNothing(client, EmailSignupKinds.Newsletter));
+        }
+        if (submissionType == WebsiteLeadTypes.DidYouKnow)
+        {
+            return client == null
+                || (!IPRO.Business.Services.SignupConfirmations.MustGetNothing(client, EmailSignupKinds.DidYouKnow)
+                    && !await IPRO.Business.Services.SignupConfirmations.AlreadyConfirmedAsync(_db, client));
+        }
+        return false;
+    }
+
     // 683 (EML-4): this adviser's contact with the same Gmail mailbox under another spelling, or null. One small
     // read, only for a Gmail address that no contact has as typed.
     private async Task<Client?> SameMailboxAsync(int agentUserId, string email)
@@ -626,6 +690,19 @@ public class PublicWebsiteController : Controller
                 _logger.LogInformation("Sign-up confirmation ({Kind}) for client {ClientId} not sent: that address has had {Count} today.", kind, client.Id, ConfirmationsPerAddressADay);
                 return;
             }
+            // 683 (W07-03): and a visitor address causes ConfirmationsPerVisitorAddressADay of them a day. SubmitLead
+            // turns the sign-up down before it comes here; this is the same count for the ways round it (a repeat
+            // inside five minutes, two posts at the same moment).
+            var causedToday = _cache.GetOrCreate(VisitorConfirmationsKey, entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(24);
+                return new int[1];
+            })!;
+            if (System.Threading.Volatile.Read(ref causedToday[0]) >= ConfirmationsPerVisitorAddressADay)
+            {
+                _logger.LogWarning("Sign-up confirmation ({Kind}) for client {ClientId} not sent: visitor address {Visitor} has caused {Count} today.", kind, client.Id, RateLimitVisitor.Key(HttpContext), ConfirmationsPerVisitorAddressADay);
+                return;
+            }
             var token = await IPRO.Business.Services.SignupConfirmations.RequestAsync(_db, client, kind, sourceDomain, DateTime.UtcNow);
             if (token == null)
             {
@@ -633,6 +710,7 @@ public class PublicWebsiteController : Controller
                 return;
             }
             System.Threading.Interlocked.Increment(ref sentToday[0]);
+            System.Threading.Interlocked.Increment(ref causedToday[0]);
             var agent = await _db.AgentUsers.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentUserId);
             if (agent == null) return;
             var url = IPRO.Business.Services.SignupConfirmations.ConfirmUrl(IPRO.Utility.WebAppUrlHelper.GetWebAppBaseUrl(_configuration), token);
@@ -1562,6 +1640,9 @@ public class PublicWebsiteController : Controller
         return included ? bar : null;
     }
 
+    // 683 (W07-06): how long a view of a page stands for the same visitor's repeats of it.
+    internal static readonly TimeSpan PageViewRepeatWindow = TimeSpan.FromMinutes(5);
+
     private async Task TrackPageViewAsync(AgentWebsite website, WebsitePage? page)
     {
         try
@@ -1585,16 +1666,35 @@ public class PublicWebsiteController : Controller
                 referrerHost = NormalizeHost(referrer.Host);
             }
 
-            _db.WebsitePageViews.Add(new WebsitePageView
+            var path = page == null || page.IsHomePage ? "/" : $"/{page.Slug.Trim('/')}";
+
+            // 683 (audit 2026-11-26, W07-06): the same page by the same visitor again within PageViewRepeatWindow is
+            // one view, not one row per reload (a browser left refreshing, or a script asking for one page all day,
+            // wrote a row every time). Remembered in memory, five minutes at a time, from the view that was counted.
+            var repeatKey = $"page-view:{visitorHash}:{path}";
+            if (_cache.TryGetValue(repeatKey, out _)) return;
+            _cache.Set(repeatKey, true, PageViewRepeatWindow);
+
+            var view = new WebsitePageView
             {
                 AgentWebsiteId = website.Id,
                 WebsitePageId = page?.Id,
                 SourceDomain = Truncate(NormalizeHost(Request.Host.Host), 255),
-                Path = page == null || page.IsHomePage ? "/" : $"/{page.Slug.Trim('/')}",
+                Path = path,
                 ReferrerHost = Truncate(referrerHost, 255),
                 VisitorHash = visitorHash,
                 CreatedAt = DateTime.UtcNow
-            });
+            };
+
+            // 683 (W07-06): the page no longer waits for the insert. The row is handed to PageViewWriter, which
+            // writes it after the answer with a database context of its own (this request's is gone by then); a
+            // failed or dropped write costs one count and never the page.
+            if (_pageViews != null)
+            {
+                _pageViews.TryQueue(view);
+                return;
+            }
+            _db.WebsitePageViews.Add(view);
             await _db.SaveChangesAsync();
         }
         catch (Exception ex)
@@ -1823,6 +1923,8 @@ public class PublicWebsiteController : Controller
     private const string SecurityAnswerMessage = "Nothing was sent yet: the answer to the security question was not right. Your details are still here; please answer the new question and send again.";
     private const string SecurityAnswerProblem = "Answer the new question.";
     private const string FixAndSendMessage = "Nothing was sent yet. Please fix the following and send again:";
+    // 683 (W07-03): the day's sign-up confirmations for this visitor address are used up.
+    internal const string TryAgainTomorrowMessage = "Nothing was sent. Too many sign-ups have come from your internet connection today. Please try again tomorrow.";
 
     private IActionResult KeepForRetry(string returnPath, PublicFormRetry retry)
     {

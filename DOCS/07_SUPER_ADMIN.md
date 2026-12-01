@@ -37,6 +37,15 @@ iPro's mailbox gets an email for every self-registration, and a second when that
 in SuperAdmin** button to the adviser's page. They go to `Support:NotificationEmail` unless
 `Signups:NotificationEmail` is set in the Web app's Azure App Settings (`Signups__NotificationEmail`).
 
+**Sign-ups that never pay.** Once a day, a self-registration that is more than 30 days old and never paid (no
+subscription ever started, no trial, no paid invoice, no payment, nobody signed in for 30 days) is removed
+automatically, as Delete would: the account and its user name go, and each removal is a line in the audit log
+(action `UnpaidSignupRemoved`, by "system (unpaid sign-ups)"). A PayPal checkout that was started and never
+finished does not keep the account; its unpaid invoice stays in the records, as after any Delete. At most 20 a
+day; an account there is any doubt about is left alone and named in the log. Accounts created before November 30,
+2026 are never removed this way. If a removal fails, nothing is deleted, the account stays as it was, the audit
+log says so (`UnpaidSignupRemovalFailed`) and that night's run stops there.
+
 ## Find an Agent
 
 1. Select **All Agents**.
@@ -64,7 +73,7 @@ A temporary password also unlocks a sign-in locked by wrong passwords.
 
 ## See and Clear a Sign-In Lock
 
-Every sign-in (advisers, their team members, their clients, admins) locks for 15 minutes after 5 wrong passwords in a row; a sign-in that works starts the count again. The person whose sign-in it is gets one email when it locks (no more than one a day); admins get none, having no email address.
+Every sign-in (advisers, their team members, their clients, admins) locks for 15 minutes after 5 wrong passwords in a row; a sign-in that works starts the count again. The person whose sign-in it is gets one email when it locks (no more than one a day); admins get none, having no email address. An adviser, team member or client can still sign in during a lock from a browser they signed in with in the last 90 days (5 tries of its own per 15 minutes); the lock stays in force for every other browser, and this page still shows it. Admin sign-ins have no such exception.
 
 - **An agent:** the agent record's **Profile** card has a **Sign-in** line: "Locked until ..." with **Unlock**, or "Not locked" and how many wrong passwords since the last sign-in.
 - **Their team members and clients:** a **Locked sign-ins** card under the Profile card lists each one locked right now, with **Unlock**.
@@ -145,6 +154,8 @@ Only active packages appear during registration and billing.
 
 Package feature changes control Agent Portal access and upgrade messages.
 
+**The four packages iPro comes with keep their names.** IPro Silver, IPro Gold, IPro Platinum and Broker Package are found by those exact names by billing, by upgrades and by a check made at every start, so the Edit page refuses to rename one and says why (since 2026-12). Everything else about them can be changed: description, prices, limits and features. A package you created yourself can be renamed as before.
+
 ## Create or Replace PayPal Plans
 
 **When a package's price changes, replace its PayPal plans straight away.** A PayPal plan keeps the price it was made with, so a changed monthly or annual price no longer matches it, and checkout on that package is **paused** until the plans are replaced: nobody can subscribe to it (existing subscribers are not affected). Saving such a price keeps you on the Edit page with a red notice that says so, and the **Packages** list shows **Checkout paused: replace its PayPal plans** beside the package until it is done (since 2026-11-28).
@@ -212,7 +223,8 @@ tax back once the friend stays. It ships **OFF**.
    automatically (voided, "automatic").
 5. **Void** any referral that is not paid, with a reason (audit-logged). It earns nothing; the adviser's page reads
    "Not earned" and says nothing more about the friend.
-6. **Paying a reward:** when the friend has stayed (their second monthly payment, or 30 days into a yearly plan) the
+6. **Paying a reward:** when the friend has stayed (their second monthly payment, or 30 days into a yearly plan; a
+   regular payment on a plan they changed to counts, an upgrade's one-time charge and a setup fee never do) the
    reward appears under **Refunds -> Referral rewards to refund**, already worked out: $50 plus tax at the rate the
    adviser pays, against their own PayPal payments, newest first, split across two when one payment is smaller (PayPal
    refunds no more than a payment was). Refund each amount at PayPal against the transaction shown, then enter the
@@ -327,6 +339,16 @@ groups them by business type and category.
   on one page.
 - Articles reach agents provisioned after you add them; agents who already have a Resources page keep
   what they have (see Rebuild an Agent's Resources Section below).
+- **What you delete stays deleted, and what you rename stays renamed** (since 2026-12). iPro puts each
+  starter article, starter form and website template it ships into the library once. Before, a
+  deleted one came back at the next release, and a retitled one got its original back beside it.
+  No button brings a deleted one back: create it again by hand. A new item that a later release
+  ships still arrives by itself. Anything deleted before 2026-12 has already come back once and must
+  be deleted once more.
+- **Starter Forms: the meeting form.** The form marked **Meeting form for new sites** is the one a new
+  website's Request Meeting page gets (one per business type, and a shared one under All). You can
+  rename and edit it freely. If you delete it, new websites of that business type get the shared one
+  instead, or a plain contact form when there is none; the question you confirm says so.
 
 ### A Did You Know block that arrives filled
 
@@ -377,6 +399,12 @@ The agent's custom domains go with the account: their addresses are removed from
 and the background domain check keeps asking Azure until Azure confirms (592), so a removal that does not
 go through at once is not forgotten. An address another agent's domain still uses is left alone.
 
+An agent's Stripe connection (card payments on their invoices) is ended at Stripe too: the account's id is written
+down inside the deletion and a background job asks Stripe to disconnect iPro until Stripe confirms. Only iPro's
+access ends; their Stripe account is untouched. It is skipped while another agent is still connected to the same
+Stripe account. If Stripe keeps refusing for a day the log names the account, to be removed by hand in Stripe's
+Connect dashboard.
+
 Deletion requires **Super Admin**. After deleting, re-open the preview for the same agent id to confirm
 it reports zero.
 
@@ -385,7 +413,9 @@ emails) find no rows and stop on their own.
 
 ## AI Usage and the Daily Draft Limit
 
-**AI Usage** (SuperAdmin) shows the estimated Anthropic spend, the top-ups you have recorded and the reminder threshold. It also sets **AI drafts per account a day**: how many times each account may press **Draft with AI** in a day (newsletters, articles and social posts together; one that fails is not counted). One number for every account, counted from midnight in each account's own time zone; it starts at 40, and a change applies at once and is written to the audit log. Under it, **Drafts by account** lists the accounts that drafted in the last 30 days: today's count, the 30-day total and the tokens used.
+**AI Usage** (SuperAdmin) shows the estimated Anthropic spend, the top-ups you have recorded and the reminder threshold. It also sets **AI drafts per account a day**: how many times each account may press **Draft with AI** in a day (newsletters, articles and social posts together; the first 3 that fail in a day are not counted, and after that a failure the AI service may have billed is). One number for every account, counted from midnight in each account's own time zone; it starts at 40, and a change applies at once and is written to the audit log. Under it, **Drafts by account** lists the accounts that drafted in the last 30 days: today's count, the 30-day total and the tokens used.
+
+**AI off for one account.** On the adviser's page, the **AI features** card has the box **AI off for this account** (Super Admin only; each change is written to the audit log). While it is ticked nothing of that account's is sent to the AI service: **Draft with AI** answers "AI features are switched off for this account. Contact iPro to turn them back on.", and the nightly Dashboard suggestion still appears, without its AI sentence. Untick it to turn AI back on, as the package allows.
 
 ## Database Backups
 

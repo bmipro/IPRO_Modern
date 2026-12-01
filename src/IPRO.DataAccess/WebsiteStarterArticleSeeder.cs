@@ -24,22 +24,36 @@ public static class WebsiteStarterArticleSeeder
             // uncategorized article takes its slug first, as /buying-a-home-2 on every new site. Renamed
             // the same evening; the rows 499 had already written are renamed here, once (afterwards
             // nothing matches), together with anything the owner filed beside them. Mortgage only.
-            foreach (var (from, to) in RenamedMortgageCategories)
+            // 683 (audit 2026-11-26, D02-03): this correction and the next one say "once", and ran at every start
+            // of either app: a category or a line SuperAdmin typed back in was changed again at the next release.
+            // Each is recorded when it has run (SeedLedger) and never runs again.
+            var fixUpsDone = await SeedLedger.RecordedAsync(db, SeedLedger.FixUps);
+            if (!fixUpsDone.Contains(MortgageCategoriesFixUp))
             {
-                await db.WebsiteStarterArticles
-                    .Where(a => a.BusinessType == "Mortgage" && a.Category == from)
-                    .ExecuteUpdateAsync(u => u.SetProperty(a => a.Category, to));
+                foreach (var (from, to) in RenamedMortgageCategories)
+                {
+                    await db.WebsiteStarterArticles
+                        .Where(a => a.BusinessType == "Mortgage" && a.Category == from)
+                        .ExecuteUpdateAsync(u => u.SetProperty(a => a.Category, to));
+                }
+                SeedLedger.Record(db, SeedLedger.FixUps, new[] { MortgageCategoriesFixUp });
             }
 
             // 626 (truth sweep item 6): a US term, two federal credits that ended in 2017, and a calculator an
             // accountant's site does not get. The library's rows are corrected here, once (afterwards nothing
             // matches); a copy already on an adviser's site is theirs to edit.
-            foreach (var (from, to) in CorrectedAccountantsLines)
+            if (!fixUpsDone.Contains(AccountantsLinesFixUp))
             {
-                await db.WebsiteStarterArticles
-                    .Where(a => a.BusinessType == "Accountants" && a.Content.Contains(from))
-                    .ExecuteUpdateAsync(u => u.SetProperty(a => a.Content, a => a.Content.Replace(from, to)));
+                foreach (var (from, to) in CorrectedAccountantsLines)
+                {
+                    await db.WebsiteStarterArticles
+                        .Where(a => a.BusinessType == "Accountants" && a.Content.Contains(from))
+                        .ExecuteUpdateAsync(u => u.SetProperty(a => a.Content, a => a.Content.Replace(from, to)));
+                }
+                SeedLedger.Record(db, SeedLedger.FixUps, new[] { AccountantsLinesFixUp });
             }
+            // Written now, on their own: a correction that ran stays recorded whatever happens below.
+            await db.SaveChangesAsync();
 
             var existingKeys = (await db.WebsiteStarterArticles
                     .Select(a => new { a.BusinessType, a.Title })
@@ -318,10 +332,20 @@ public static class WebsiteStarterArticleSeeder
             .Concat(EditionStarterArticles.Mortgage.Select((a, i) => Article("Mortgage", a.Title, a.Summary, a.Content, 10 + i, a.Category)))
             .ToArray();
 
-            var missing = desired.Where(a => !existingKeys.Contains((a.BusinessType, a.Title))).ToList();
-            if (missing.Count == 0) return;
+            // 683 (audit 2026-11-26, A03-02, D02-03): an article was put back whenever its title was not in the
+            // table, at every start of either app. One SuperAdmin had deleted returned at the next release, and one
+            // it had retitled (or moved to another business type) got its original back beside it. Each shipped
+            // article is now put in ONCE and recorded (SeedLedger): a recorded article is left alone, there or not.
+            // One that is not recorded yet is recorded as it stands when it is already there, and put in and
+            // recorded when it is missing. That is every shipped article at the first start after this was built,
+            // and afterwards only an article a later release adds.
+            var recorded = await SeedLedger.RecordedAsync(db, SeedLedger.Articles);
+            var unrecorded = desired.Where(a => !recorded.Contains(SeedLedger.Key(a.BusinessType, a.Title))).ToList();
+            if (unrecorded.Count == 0) return;
 
+            var missing = unrecorded.Where(a => !existingKeys.Contains((a.BusinessType, a.Title))).ToList();
             db.WebsiteStarterArticles.AddRange(missing);
+            SeedLedger.Record(db, SeedLedger.Articles, unrecorded.Select(a => SeedLedger.Key(a.BusinessType, a.Title)));
 
             // 499: an edition's older articles were seeded without a category, which would leave them
             // loose in a new site's Resources menu beside the library's two category entries. File them
@@ -340,6 +364,10 @@ public static class WebsiteStarterArticleSeeder
 
             await db.SaveChangesAsync();
         });
+
+    // 683 (D02-03): the names the two one-time corrections are recorded under (SeedLedger.FixUps).
+    private const string MortgageCategoriesFixUp = "500-mortgage-categories";
+    private const string AccountantsLinesFixUp = "626-accountants-lines";
 
     private static readonly (string From, string To)[] RenamedMortgageCategories =
     {

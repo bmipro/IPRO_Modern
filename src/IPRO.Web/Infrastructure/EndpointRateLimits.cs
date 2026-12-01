@@ -23,6 +23,10 @@ namespace IPRO.Web.Infrastructure;
 // and the testimonial form keep separate allowances as before, and every address of one action
 // shares one. The numbers are the ones the rules had. appsettings.json keeps only the library's
 // general rule; a rule naming an address there would bring the weakness back (RateLimitByAction582Tests).
+//
+// 683 (audit 2026-11-26, W10-05): neither these nor the library's rule (120 a minute per address AND page) slowed a
+// visitor asking for a different page every time. The allowance for everything together, 300 pages a minute per
+// visitor or signed-in account, is OverallPageLimit, which runs right after this limiter.
 public static class EndpointRateLimits
 {
     public const string SignIn = "sign-in";

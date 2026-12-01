@@ -67,10 +67,18 @@ public class AnthropicAiSuggestionService : IAiSuggestionService
         var result = await CallAnthropicAsync(BlogPostSystemPrompt(businessType), $"Topic: {topic}", 1400, cancellationToken);
         if (string.IsNullOrWhiteSpace(result.Reason))
         {
-            return new AiBlogPostDraftResult(null, null, null, result.InputTokens, result.OutputTokens);
+            return new AiBlogPostDraftResult(null, null, null, result.InputTokens, result.OutputTokens) { Failure = FailureOf(result, null) };
         }
-        return ParseBlogDraft(result.Reason, result.InputTokens, result.OutputTokens);
+        var draft = ParseBlogDraft(result.Reason, result.InputTokens, result.OutputTokens);
+        return draft with { Failure = FailureOf(result, draft.BodyHtml) };
     }
+
+    // 683 (audit 2026-11-26, DAT-4): what the call itself said, or, when an answer came back with nothing in it to
+    // use, an answer that could not be read (Anthropic ran it).
+    private static AiFailure FailureOf(AiActionReasonResult call, string? usable) =>
+        call.Failure != AiFailure.None ? call.Failure
+        : string.IsNullOrWhiteSpace(usable) ? AiFailure.MayBeBilled
+        : AiFailure.None;
 
     // Internal for tests: the HTTP client above has no seam, so the parse -- the part that can
     // actually be wrong in interesting ways -- is proven directly. This is its only call site.
@@ -107,7 +115,7 @@ public class AnthropicAiSuggestionService : IAiSuggestionService
         var result = await CallAnthropicAsync(NewsletterSystemPrompt(businessType), $"Topic: {topic}", 900, cancellationToken);
         if (string.IsNullOrWhiteSpace(result.Reason))
         {
-            return new AiNewsletterDraftResult(null, null, result.InputTokens, result.OutputTokens);
+            return new AiNewsletterDraftResult(null, null, result.InputTokens, result.OutputTokens) { Failure = FailureOf(result, null) };
         }
 
         var text = result.Reason;
@@ -124,16 +132,23 @@ public class AnthropicAiSuggestionService : IAiSuggestionService
             : subjectPart.Trim();
         var body = text[(bodyIndex + "BODY:".Length)..].Trim();
 
-        return new AiNewsletterDraftResult(subject, body, result.InputTokens, result.OutputTokens);
+        return new AiNewsletterDraftResult(subject, body, result.InputTokens, result.OutputTokens) { Failure = FailureOf(result, body) };
     }
 
+    // 683 (audit 2026-11-26, DAT-4): every way this ends with nothing to use now says which kind it was (AiFailure).
+    // Never ran, nothing charged: no key; no connection (the name was not found, the connection or its encryption
+    // could not be made); Anthropic answered with an error status (it bills for answers, not for errors: 429 and
+    // 529 overloaded, 5xx unavailable, 4xx refused). May have been billed: the 15-second wait ran out or the
+    // connection broke after the request was on its way (Anthropic may still finish it), or a good answer came
+    // back that could not be read.
     private async Task<AiActionReasonResult> CallAnthropicAsync(string systemPrompt, string userMessage, int maxTokens, CancellationToken cancellationToken)
     {
         if (!IsConfigured())
         {
-            return AiActionReasonResult.Empty;
+            return AiActionReasonResult.Empty with { Failure = AiFailure.NotRun };
         }
 
+        var answered = false;
         try
         {
             var payload = new
@@ -152,22 +167,39 @@ public class AnthropicAiSuggestionService : IAiSuggestionService
             using var response = await Http.SendAsync(request, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
-                var errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
+                // The status is the answer; a body that cannot be read changes nothing about it.
+                var errorBody = string.Empty;
+                try { errorBody = await response.Content.ReadAsStringAsync(cancellationToken); } catch (Exception) { }
                 _logger.LogWarning("Anthropic API returned {StatusCode}: {Body}", response.StatusCode, errorBody);
-                return AiActionReasonResult.Empty;
+                return AiActionReasonResult.Empty with { Failure = AiFailure.NotRun };
             }
 
+            answered = true;
             var json = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
-            var text = json.GetProperty("content")[0].GetProperty("text").GetString();
+            // The use is read first, so an answer whose text cannot be read still records what it cost.
             var inputTokens = json.TryGetProperty("usage", out var usage) && usage.TryGetProperty("input_tokens", out var inTok) ? inTok.GetInt32() : 0;
             var outputTokens = json.TryGetProperty("usage", out usage) && usage.TryGetProperty("output_tokens", out var outTok) ? outTok.GetInt32() : 0;
+            string? text = null;
+            try
+            {
+                text = json.GetProperty("content")[0].GetProperty("text").GetString();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Anthropic API answered, but the answer held no text that could be read.");
+            }
             var reason = string.IsNullOrWhiteSpace(text) ? null : text.Trim();
-            return new AiActionReasonResult(reason, inputTokens, outputTokens);
+            return new AiActionReasonResult(reason, inputTokens, outputTokens) { Failure = reason == null ? AiFailure.MayBeBilled : AiFailure.None };
+        }
+        catch (HttpRequestException ex) when (!answered && ex.HttpRequestError is HttpRequestError.NameResolutionError or HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError)
+        {
+            _logger.LogWarning(ex, "Anthropic API could not be reached; the request never left.");
+            return AiActionReasonResult.Empty with { Failure = AiFailure.NotRun };
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Anthropic API call failed.");
-            return AiActionReasonResult.Empty;
+            return AiActionReasonResult.Empty with { Failure = AiFailure.MayBeBilled };
         }
     }
 

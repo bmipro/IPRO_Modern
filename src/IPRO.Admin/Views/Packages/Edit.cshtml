@@ -17,7 +17,13 @@
   <input type="hidden" asp-for="Id"/>
   <div asp-validation-summary="All" class="text-danger mb-3"></div>
   <div class="row g-3 mb-3">
-    <div class="col-lg-6"><label class="form-label fw-semibold">Package Name <span class="text-danger">*</span></label><input asp-for="PackageName" class="form-control" required/></div>
+    <div class="col-lg-6"><label class="form-label fw-semibold">Package Name <span class="text-danger">*</span></label><input asp-for="PackageName" class="form-control" required/>
+      @* 683 (audit 2026-11-26, A02-08): one of the four packages iPro ships keeps its name; the page says so before a save is refused. *@
+      @if (ViewBag.FixedPackageName is string fixedPackageName)
+      {
+        <div class="form-text">This is one of the four packages iPro comes with (<strong>@fixedPackageName</strong>). Its name cannot be changed to anything else: billing and upgrades find it by that name. Everything else on this page can be changed.</div>
+      }
+    </div>
     <div class="col-lg-6"><label class="form-label fw-semibold">Description</label><input asp-for="Description" class="form-control"/></div>
   </div>
   <div class="row g-3 mb-3">

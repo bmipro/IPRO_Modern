@@ -23,6 +23,7 @@ public class IPRODbContext : DbContext
     public DbSet<WebsiteBuilderSession> WebsiteBuilderSessions => Set<WebsiteBuilderSession>();
     public DbSet<BuilderTenantErasure> BuilderTenantErasures => Set<BuilderTenantErasure>();
     public DbSet<GoogleRevocation> GoogleRevocations => Set<GoogleRevocation>();
+    public DbSet<StripeDeauthorization> StripeDeauthorizations => Set<StripeDeauthorization>();
     public DbSet<ContactEmailSuppression> ContactEmailSuppressions => Set<ContactEmailSuppression>();
     public DbSet<WebsiteStarterPage> WebsiteStarterPages => Set<WebsiteStarterPage>();
     public DbSet<WebsiteStarterBlock> WebsiteStarterBlocks => Set<WebsiteStarterBlock>();
@@ -141,6 +142,7 @@ public class IPRODbContext : DbContext
     public DbSet<WebsiteFormFieldOption> WebsiteFormFieldOptions => Set<WebsiteFormFieldOption>();
     public DbSet<WebsiteFormSubmissionAnswer> WebsiteFormSubmissionAnswers => Set<WebsiteFormSubmissionAnswer>();
     public DbSet<WebsiteStarterForm> WebsiteStarterForms => Set<WebsiteStarterForm>();
+    public DbSet<SeededItem> SeededItems => Set<SeededItem>();
     public DbSet<WebsiteStarterFormField> WebsiteStarterFormFields => Set<WebsiteStarterFormField>();
     public DbSet<WebsiteStarterFormFieldOption> WebsiteStarterFormFieldOptions => Set<WebsiteStarterFormFieldOption>();
 
@@ -662,11 +664,24 @@ public class IPRODbContext : DbContext
             e.HasIndex(r => r.ArticleId);
         });
 
+        // 683 (audit 2026-11-26, A03-02, D02-03, A03-06): what iPro ships and has already put into the library
+        // (SeedLedger). One row per kind and key.
+        modelBuilder.Entity<SeededItem>(e =>
+        {
+            e.Property(s => s.Kind).HasMaxLength(40).IsRequired();
+            e.Property(s => s.SeedKey).HasMaxLength(SeedLedger.KeyMaxLength).IsRequired();
+            e.HasIndex(s => new { s.Kind, s.SeedKey }).IsUnique();
+        });
+
+        // 683 (A03-06): the key of the form a new site's Request Meeting page gets.
+        modelBuilder.Entity<WebsiteStarterForm>(e => e.Property(f => f.SystemKey).HasMaxLength(40));
+
         // 678 (audit D-4): a website sign-up waits for the person's own click (double opt-in).
         modelBuilder.Entity<EmailSignupConfirmation>(e =>
         {
             e.Property(r => r.Kind).HasMaxLength(20).IsRequired();
             e.Property(r => r.TokenHash).HasMaxLength(EmailSignupConfirmation.TokenHashLength).IsRequired();
+            e.Property(r => r.SentToHash).HasMaxLength(EmailSignupConfirmation.TokenHashLength);   // 683 (EML-3)
             e.Property(r => r.SourceDomain).HasMaxLength(255).IsRequired();
             e.HasIndex(r => r.TokenHash).IsUnique();
             e.HasIndex(r => new { r.ClientId, r.Kind, r.CreatedAt });
@@ -715,6 +730,12 @@ public class IPRODbContext : DbContext
             e.Property(c => c.EncryptedTokens).HasMaxLength(4000);
             e.HasIndex(c => new { c.AgentUserId, c.Provider }).IsUnique();
             e.HasOne(c => c.AgentUser).WithMany().HasForeignKey(c => c.AgentUserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        // 683 (audit 2026-11-26, D01-02): a Stripe account iPro is owed a disconnect from, after its adviser was
+        // deleted. No relationship and no AgentUserId: it outlives the account it came from (like GoogleRevocation).
+        modelBuilder.Entity<StripeDeauthorization>(e =>
+        {
+            e.Property(d => d.ExternalAccountId).HasMaxLength(StripeDeauthorization.ExternalAccountIdLength);
         });
         // 527 (2026-09-28): the adviser's payment methods by link or code -- one row per adviser and method.
         modelBuilder.Entity<AgentPaymentMethod>(e =>
@@ -846,6 +867,10 @@ public class IPRODbContext : DbContext
             e.Property(u => u.FailedSignInCount).Metadata.SetAfterSaveBehavior(Microsoft.EntityFrameworkCore.Metadata.PropertySaveBehavior.Ignore);
             e.Property(u => u.SignInLockedUntil).Metadata.SetAfterSaveBehavior(Microsoft.EntityFrameworkCore.Metadata.PropertySaveBehavior.Ignore);
             e.Property(u => u.SignInLockNoticeAt).Metadata.SetAfterSaveBehavior(Microsoft.EntityFrameworkCore.Metadata.PropertySaveBehavior.Ignore);
+            // 683 (audit 2026-11-26, L01-06; TODO 702 item 6): SuperAdmin's "AI off" switch is written only by its own
+            // statement (AgentsController.SetAiOff). A whole-row save of an adviser loaded before the switch was
+            // set would put the old value back and turn AI on again.
+            e.Property(u => u.AiDisabled).Metadata.SetAfterSaveBehavior(Microsoft.EntityFrameworkCore.Metadata.PropertySaveBehavior.Ignore);
         });
         modelBuilder.Entity<TeamMember>(e =>
         {

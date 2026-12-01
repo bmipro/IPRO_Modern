@@ -148,6 +148,13 @@ public class EmailConsentService : IEmailConsentService
         // an explicit act by the agent, and a testimonial request goes to one named client. None of
         // those is a broadcast, and none of them has ever consulted this flag.
         //
+        // 683 (audit 2026-11-26, W05-08): "picked one at a time" was not true of two GROUP actions: Enroll Group
+        // on a campaign, and Select all on the e-letter page, reached everyone in the group who had not opted
+        // out, a website lead who never ticked the newsletter box included. The owner's decision (2026-12-01,
+        // entry 2): those two actions leave non-subscribers out unless the adviser includes them, and e-cards
+        // are left alone. That default lives in the group actions (GroupSendAudience, below this class), NOT
+        // here: this method's answer for one person picked by hand, and at send time, is unchanged.
+        //
         // This rule used to live in PollDispatcher's SQL as well. It was removed from there on
         // 2026-08-17 -- correctly, because a second copy of a consent rule is exactly what this
         // file exists to prevent -- but the rule has to arrive HERE in the same change or the
@@ -408,4 +415,45 @@ public class EmailConsentService : IEmailConsentService
     // link in mail already delivered is worse than a slightly less branded one.
     public string BuildPreferencesUrl(string token) =>
         $"{IPRO.Utility.WebAppUrlHelper.GetWebAppBaseUrl(_configuration)}/email-preferences?token={Uri.EscapeDataString(token)}";
+}
+
+// 683 (audit 2026-11-26, W05-08): who a GROUP action reaches, and the words the adviser reads about it.
+//
+// Enroll Group on a campaign, and Select all on the e-letter page, reached every member who had not opted out of
+// all email, including contacts who never subscribed to the adviser's mailings (a website lead who did not tick
+// the newsletter box). The owner's decision (2026-12-01, entry 2): a group action leaves the non-subscribers
+// out, says how many, and lets the adviser include them, because the adviser knows which are their own clients.
+//
+// What this does NOT change: IsSuppressed above (one person picked by hand is reached as before, and the send
+// itself asks the same question it always did), e-cards (a greeting is not a marketing mailing: their page is
+// untouched), and the opt-out: someone who opted out of all email is never reached, included or not. That part
+// is IsSuppressed's, at enrolment and again at every send.
+//
+// It sits in this file because it reads the two consent fields; the wording is here, once, because the words
+// that let an adviser include non-subscribers may be reviewed by the owner's lawyer.
+public static class GroupSendAudience
+{
+    // Opted out of all email. Never reached by a group action, whatever the adviser chooses.
+    public static bool HasOptedOut(Client client) => client.EmailOptOutAt.HasValue;
+
+    // Left out of a group action unless the adviser includes them: has an email address, has not opted out of all
+    // email, and is not subscribed to the adviser's mailings. The flag's default is false, so this is "never
+    // subscribed" as much as "said no": the adviser is the one who knows which.
+    public static bool IsNotSubscribed(Client client) =>
+        !string.IsNullOrWhiteSpace(client.Email) && !HasOptedOut(client) && !client.IsNewsletterSubscribed;
+
+    // "14 of these 40 have not subscribed to your mailings" -- {0} left out, {1} the people the action could reach.
+    // Two forms so that a page's script can fill the numbers in itself (the e-letter page counts as boxes are ticked).
+    public const string NotSubscribedOne = "{0} of these {1} has not subscribed to your mailings";
+    public const string NotSubscribedMany = "{0} of these {1} have not subscribed to your mailings";
+
+    public static string NotSubscribedSentence(int notSubscribed, int total) =>
+        string.Format(notSubscribed == 1 ? NotSubscribedOne : NotSubscribedMany, notSubscribed, total);
+
+    // Beside the button that includes them. The judgement is the adviser's.
+    public const string IncludeAdvice = "You know your own contacts: include them only if they agreed to receive your emails.";
+
+    // The one way to include them, on each page.
+    public const string EnrollThemToo = "Enroll them too";
+    public const string SelectThemToo = "Select them too";
 }

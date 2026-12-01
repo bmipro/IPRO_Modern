@@ -71,7 +71,10 @@ public class ClientPortalAccountController : Controller
         var attempt = await SignInLockout.TryAsync(_db, SignInDoor.ClientPortal, ClientPortalSignInScope.LockName(scope, normalizedEmail),
             candidates.Select(c => new SignInCandidate(new SignInAccount(SignInAccountKind.Client, c.Id),
                 () => !string.IsNullOrEmpty(password) && _hasher.VerifyHashedPassword(c, c.PortalPasswordHash!, password) != PasswordVerificationResult.Failed)).ToList(),
-            DateTime.UtcNow);
+            DateTime.UtcNow,
+            // 683 (audit 2026-11-26, D02-04): a browser that has signed in to this client's portal before may still
+            // try the password while the sign-in is locked, on five tries of its own (KnownBrowsers).
+            KnownBrowsers.Marks(HttpContext, candidates.Select(c => (new SignInAccount(SignInAccountKind.Client, c.Id), c.PortalPasswordHash))));
         SignInLockout.LogLocks(_logger, attempt, SignInDoor.ClientPortal, IPRO.Utility.RateLimitVisitor.Key(HttpContext));
         foreach (var account in attempt.LockedNow) _lockNotices.Queue(account);
         var matches = candidates.Where(c => attempt.Matched.Contains(new SignInAccount(SignInAccountKind.Client, c.Id))).ToList();
@@ -221,6 +224,9 @@ public class ClientPortalAccountController : Controller
             "ClientPortal",
             new ClaimsPrincipal(new ClaimsIdentity(claims, "ClientPortal")),
             new AuthenticationProperties { IsPersistent = false, ExpiresUtc = DateTimeOffset.UtcNow.AddHours(8) });
+        // 683 (D02-04): signed in (the password, or the password just chosen from an invitation): this browser is
+        // known for this client's sign-in from now on.
+        KnownBrowsers.Remember(HttpContext, new SignInAccount(SignInAccountKind.Client, client.Id), client.PortalPasswordHash);
     }
 }
 

@@ -114,6 +114,8 @@ public class EditionLibraries499Tests
         await db.WebsiteStarterArticles.Where(a => a.Title == "RRSP or TFSA: Which Should You Prioritize?")
             .ExecuteUpdateAsync(u => u.SetProperty(a => a.Category, "The owner's own"));
         Assert.Equal(2, await db.WebsiteStarterArticles.CountAsync(a => a.BusinessType == Mortgage));
+        // 683 batch 12 (A03-02, D02-03): a shipped item is put in once and recorded; production before this deploy had no record of the libraries.
+        await db.SeededItems.Where(s => s.Kind == SeedLedger.Articles).ExecuteDeleteAsync();
 
         await WebsiteStarterArticleSeeder.SeedAsync(db);   // the next start-up
         db.ChangeTracker.Clear();

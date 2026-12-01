@@ -147,6 +147,8 @@ Each campaign's **Performance** section shows sent, delivered, opened, and click
 4. Review enrollment and step progress.
 5. Click **Stop** beside an enrollment under **Recent Enrollments** if the client should stop receiving the sequence. The enrollment then reads **Cancelled** and its remaining steps are not sent.
 
+**Enroll Group** enrolls the people in the group who subscribed to your mailings. When it leaves others out, the page says how many, for example "14 of these 40 have not subscribed to your mailings", and **Enroll them too** enrolls those as well: include them only if they agreed to receive your emails. Someone who unsubscribed from all your email is never enrolled. Enrolling one client by name works for anyone who has not unsubscribed.
+
 A client has one running enrollment in a campaign at a time. Enrolling a group again adds only the clients who are not already running in it, and pressing Enroll twice does not enroll anyone twice. **Resume failed** restarts a failed enrollment from the step that never went out; if you have meanwhile enrolled that client again, the failed one is left as it is and the page says how many were not resumed, so nobody receives the remaining steps twice.
 
 Campaign access is controlled by package features.

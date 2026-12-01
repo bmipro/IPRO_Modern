@@ -565,9 +565,13 @@ textarea:focus{box-shadow:none;}
   var timeZoneSelect = document.getElementById('TimeZone');
   if (!provinceSelect || !timeZoneSelect) return;
 
+  // 683 (audit 2026-11-26, D01-06): Saskatchewan, Yukon and British Columbia do not change their clocks, and each
+  // has a zone of its own now (they were filed under Central, Mountain and Pacific, an hour wrong for part of
+  // every year). The three labels must be, letter for letter, AgentLocalTime's SaskatchewanTimeZone, YukonTimeZone
+  // and BritishColumbiaTimeZone: a label the server does not know is read as Eastern.
   var provinceTimeZones = {
     'Alberta': '(GMT-07:00) Mountain Time (US & Canada)',
-    'British Columbia': '(GMT-08:00) Pacific Time (US & Canada)',
+    'British Columbia': '(GMT-07:00) British Columbia (no clock change)',
     'Manitoba': '(GMT-06:00) Central Time (US & Canada)',
     'New Brunswick': '(GMT-04:00) Atlantic Time (Canada)',
     'Newfoundland': '(GMT-03:30) Newfoundland',
@@ -577,8 +581,8 @@ textarea:focus{box-shadow:none;}
     'Ontario': '(GMT-05:00) Eastern Time (US & Canada)',
     'Prince Edward Island': '(GMT-04:00) Atlantic Time (Canada)',
     'Quebec': '(GMT-05:00) Eastern Time (US & Canada)',
-    'Saskatchewan': '(GMT-06:00) Central Time (US & Canada)',
-    'Yukon Territory': '(GMT-07:00) Mountain Time (US & Canada)'
+    'Saskatchewan': '(GMT-06:00) Saskatchewan (no clock change)',
+    'Yukon Territory': '(GMT-07:00) Yukon (no clock change)'
   };
 
   // TimeZone is a hidden field now (derived, not asked): keep it in step with the province both

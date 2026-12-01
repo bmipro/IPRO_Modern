@@ -26,22 +26,44 @@ public static class WebsiteTemplateSeeder
     private static async Task SeedCoreAsync(IPRODbContext db)
     {
         var templates = await db.WebsiteTemplates.ToListAsync();
-        if (!templates.Any(t => t.TemplateKey == DefaultTemplateKey || t.Name == DefaultTemplateName))
+        // 683 (audit 2026-11-26, D02-03): each of the three templates iPro ships was put back whenever its key was
+        // not in the table, at every start of either app. One SuperAdmin had deleted returned at the next release,
+        // and one whose key it had changed got the original back beside it. Each is now put in ONCE and recorded
+        // (SeedLedger): a recorded template is left alone, there or not. One not recorded yet is recorded as it
+        // stands when it is already there, and put in and recorded when it is missing (all three at the first start
+        // after this was built; afterwards only a template a later release adds).
+        var recorded = await SeedLedger.RecordedAsync(db, SeedLedger.Templates);
+        var putIn = new System.Collections.Generic.List<string>();
+        if (!recorded.Contains(DefaultTemplateKey))
         {
-            var defaultTemplate = CreateDefaultTemplate();
-            defaultTemplate.IsDefault = !templates.Any(t => t.IsDefault);
-            db.WebsiteTemplates.Add(defaultTemplate);
+            if (!templates.Any(t => t.TemplateKey == DefaultTemplateKey || t.Name == DefaultTemplateName))
+            {
+                var defaultTemplate = CreateDefaultTemplate();
+                defaultTemplate.IsDefault = !templates.Any(t => t.IsDefault);
+                db.WebsiteTemplates.Add(defaultTemplate);
+            }
+            putIn.Add(DefaultTemplateKey);
         }
 
-        if (!templates.Any(t => t.TemplateKey == ClassicSidebarTemplateKey))
+        if (!recorded.Contains(ClassicSidebarTemplateKey))
         {
-            db.WebsiteTemplates.Add(CreateClassicSidebarTemplate());
+            if (!templates.Any(t => t.TemplateKey == ClassicSidebarTemplateKey))
+            {
+                db.WebsiteTemplates.Add(CreateClassicSidebarTemplate());
+            }
+            putIn.Add(ClassicSidebarTemplateKey);
         }
 
-        if (!templates.Any(t => t.TemplateKey == EditorialVisualTemplateKey))
+        if (!recorded.Contains(EditorialVisualTemplateKey))
         {
-            db.WebsiteTemplates.Add(CreateEditorialVisualTemplate());
+            if (!templates.Any(t => t.TemplateKey == EditorialVisualTemplateKey))
+            {
+                db.WebsiteTemplates.Add(CreateEditorialVisualTemplate());
+            }
+            putIn.Add(EditorialVisualTemplateKey);
         }
+        // Written by the save at the end of this step, together with the templates themselves.
+        SeedLedger.Record(db, SeedLedger.Templates, putIn);
 
         foreach (var template in templates.Where(t => string.IsNullOrWhiteSpace(t.TemplateKey)))
         {

@@ -24,6 +24,11 @@ public static class AdminClock
         "(GMT-08:00) Pacific Time (US & Canada)" => "PT",
         "(GMT-04:00) Atlantic Time (Canada)" => "AT",
         "(GMT-03:30) Newfoundland" => "NT",
+        // 683 (audit 2026-11-26, D01-06): the three zones with no clock change. Without these lines they would
+        // be labelled "ET" beside a time that is not Eastern.
+        AgentLocalTime.SaskatchewanTimeZone => "CST",
+        AgentLocalTime.YukonTimeZone => "MST",
+        AgentLocalTime.BritishColumbiaTimeZone => "PT (BC)",
         _ => "ET"
     };
 }

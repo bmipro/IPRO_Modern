@@ -87,7 +87,19 @@
       </select>
     </div>
     <div class="col-md-4"><label asp-for="PostalCode" class="form-label fw-semibold">Postal Code</label><input asp-for="PostalCode" class="form-control" maxlength="20"/></div>
-    <div class="col-md-4"><label asp-for="Country" class="form-label fw-semibold">Country</label><input asp-for="Country" class="form-control" maxlength="80"/></div>
+    <div class="col-md-4">
+      <label asp-for="Country" class="form-label fw-semibold">Country</label>
+      @* 683 (audit 2026-11-26, L01-03): a pick-list, no longer a text box (the partial says why). *@
+      <partial name="~/Views/Clients/_CountrySelect.cshtml" model="(Model.Country ?? string.Empty)" />
+    </div>
+    @if (IPRO.Business.Services.ClientInvoiceTaxRules.CountryProblem(Model) is { } countryProblem)
+    {
+      @* 683 (L01-03): the country on file is not one iPro can read and the province is Canadian, so the
+         province decides the tax on this client's invoices. Said here, where the country is corrected. *@
+      <div class="col-12">
+        <div class="alert alert-warning mb-0" role="status"><i class="fas fa-circle-info me-1"></i>@countryProblem</div>
+      </div>
+    }
   </div>
 
   <h6 class="fw-bold text-muted text-uppercase mb-3" style="font-size:.75rem;letter-spacing:.08em">Preferences</h6>

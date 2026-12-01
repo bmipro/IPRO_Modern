@@ -20,6 +20,7 @@ After 5 wrong passwords in a row, signing in with that name is locked for 15 min
 - **Forgot password?** unlocks it at once, and the reset signs you straight in (with two-step sign-in on, after your code).
 - You get one email when it locks ("Your iPro sign-in was locked for 15 minutes"), and no more than one a day however often it locks again. If it was not you, reset your password.
 - **Change Password** checks your current password the same way: 5 wrong in a row lock your sign-in too.
+- **A browser you have signed in with before can still sign in during the lock.** If someone else's wrong guesses locked your sign-in, use a computer or phone where you signed in to iPro in the last 90 days (same browser, since your last password change): it still takes your password, with 5 tries of its own every 15 minutes. A new device, a private window, or a browser whose data was cleared is locked like anyone else: wait 15 minutes or use **Forgot password?**. The same holds for your team members.
 - Super Admin can see and clear a lock on your record.
 - A name that is not an account gets the same answers, so the lock does not tell anyone which names exist.
 
@@ -100,7 +101,7 @@ If iPro requires two-step sign-in for your account (Super Admin can require it),
 2. The **My Profile** page opens.
 3. Update the required contact or business information.
 4. Confirm the email address is correct and lowercase.
-5. Select the correct time zone. Scheduled newsletters and displayed times use this setting.
+5. Select the correct time zone. Scheduled newsletters and displayed times use this setting. Saskatchewan, Yukon and British Columbia have entries of their own, marked **no clock change**: choose yours if you are there and your profile still shows Central, Mountain or Pacific time (an account opened before December 2026 was given one of those, and its times are an hour off for part of the year). The East Kootenays and Lloydminster do change their clocks: choose Mountain Time there.
 6. Click **Save Profile**.
 
 Profile data is also used on the public website, invoices, lead notifications, and billing tax calculations.
@@ -167,7 +168,10 @@ need -- gets $50 off when they sign up with your link, and you get $50 back once
    checkout; when the setup fee is less (or waived), the rest comes off their first month, then their second. One
    code per sign-up: a different promotion code typed instead means no gift.
 3. **When they join,** we email you to say so, and when your reward is earned: at their **second monthly payment**,
-   or **30 days after their first payment** on a yearly plan, if they are still subscribed.
+   or **30 days after their first payment** on a yearly plan, if they are still subscribed. A friend who changes
+   plan still counts: their regular payments on the new plan count too (a one-time upgrade charge and a setup fee
+   are not payments for this), and a friend who moves to a yearly plan earns it 30 days after their first yearly
+   payment.
 4. **When it is earned,** your $50 plus its tax is refunded to the card or PayPal account you pay iPro with, and we
    email you the day it goes. PayPal shows it right away; a card can take a few business days. Each reward has a
    **credit note** on the Refer a Friend page, to keep with your invoices.

@@ -648,6 +648,11 @@ public class PollsController : Controller
         "(GMT-08:00) Pacific Time (US & Canada)" => "Pacific",
         "(GMT-04:00) Atlantic Time (Canada)" => "Atlantic",
         "(GMT-03:30) Newfoundland" => "Newfoundland",
+        // 683 (audit 2026-11-26, D01-06): the three zones with no clock change; without these lines a send
+        // scheduled in one of them was said to be at an "Eastern" time.
+        AgentLocalTime.SaskatchewanTimeZone => "Saskatchewan time",
+        AgentLocalTime.YukonTimeZone => "Yukon time",
+        AgentLocalTime.BritishColumbiaTimeZone => "British Columbia time",
         _ => "Eastern"
     };
 

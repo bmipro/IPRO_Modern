@@ -8,6 +8,16 @@ Since 583 (2026-10-16), 5 wrong passwords in a row lock a sign-in for 15 minutes
 - Super Admin can unlock it straight away: the agent record (the agent, their team members, their clients) or **Admin Users -> Edit** (see the Super Admin manual, **See and Clear a Sign-In Lock**).
 - The container log keeps a warning for each lock and each unlock; the lock line says which account and the last visitor address. Many locks of many names from one address are someone guessing, not a customer.
 - If the same account locks again and again, someone keeps guessing its password: the person should choose a new, strong password. They get one email a day at most about it.
+- Since 2026-12 (683, D02-04) the lock does not keep the person out of a browser they have signed in with before: for 90 days after a sign-in (and until the password changes) that browser may still try the password during a lock, 5 tries per 15 minutes of its own. A marked browser's wrong password reads "Invalid username or password", not the lock sentence, until its own 5 are used. Advisers, team members and clients; not Super Admin. The container log says "Signed in while the sign-in was locked, from a browser that had signed in to it before" when it happens.
+
+## "Too many requests. Please try again in a minute."
+
+Since 2026-12 (683, W10-05) one visitor may ask for 300 pages a minute in all, whatever the addresses; past that every page answers with that sentence (status 429) until the minute is over. It is not an outage, and a person browsing never reaches it.
+
+- Someone who is not signed in is counted by their internet address; a signed-in adviser, team member or client is counted on their own account, so an office behind one address does not share one allowance.
+- Pictures, style sheets and scripts do not count. Nor do the Template Builder's own calls, the email and payment providers' reports, email pictures and links, or the health checks.
+- A crawler that asks faster than that is told to slow down and comes back; search engines do this by themselves.
+- The older limits are still there underneath: 120 a minute for one address and one page, and the limits on sign-in and the public forms.
 
 
 ## Someone Cannot Get Past the Code Page (Two-Step Sign-In)

@@ -177,9 +177,18 @@ public class WebsiteStarterFormsController : Controller
         _db.WebsiteStarterFormFields.RemoveRange(fields);
         _db.WebsiteStarterForms.Remove(form);
         await _db.SaveChangesAsync();
+        // 683 (audit 2026-11-26, A03-06, D02-03): a deleted starter form used to come back at the next start, so
+        // this sentence was untrue by the next release. It stays deleted now (SeedLedger), and for the form a new
+        // site's Request Meeting page gets, the screen says what new sites get without it.
+        var wasMeetingForm = form.SystemKey == WebsiteStarterForm.MeetingKey;
         await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "StarterFormDelete",
-            $"Starter form '{form.Title}' ({form.BusinessType}) permanently deleted");
-        TempData["Success"] = $"{form.Title} was deleted. Agents who already adopted a copy are unaffected.";
+            $"Starter form '{form.Title}' ({form.BusinessType}) permanently deleted{(wasMeetingForm ? " (it was the meeting form for new sites)" : "")}");
+        TempData["Success"] = $"{form.Title} was deleted. Agents who already adopted a copy are unaffected."
+            + (wasMeetingForm
+                ? (form.BusinessType == "All"
+                    ? " It was the shared meeting form: a new website whose business type has no meeting form of its own now gets a plain contact form on its Request Meeting page."
+                    : $" It was the meeting form for {form.BusinessType}: new {form.BusinessType} websites now get the shared (All) meeting form on their Request Meeting page, or a plain contact form if there is none.")
+                : string.Empty);
         return RedirectToAction(nameof(Index));
     }
 

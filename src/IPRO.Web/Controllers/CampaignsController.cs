@@ -462,8 +462,12 @@ public class CampaignsController : Controller
         return RedirectToAction(nameof(Details), new { id });
     }
 
+    // TempData keys of the notice the campaign's page shows after Enroll Group left non-subscribers out (683, W05-08).
+    public const string LeftOutNoticeKey = "EnrollLeftOut";
+    public const string LeftOutGroupKey = "EnrollLeftOutGroupId";
+
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> EnrollGroup(int id, int clientCategoryId)
+    public async Task<IActionResult> EnrollGroup(int id, int clientCategoryId, bool includeNotSubscribed = false)
     {
         var gate = await RequireCampaignAccessAsync();
         if (gate != null) return gate;
@@ -478,13 +482,47 @@ public class CampaignsController : Controller
                         c.Categories.Any(cat => cat.Id == clientCategoryId))
             .ToListAsync();
 
+        // 683 (audit 2026-11-26, W05-08): a group enrolment reached every member who had not opted out of all
+        // email, including contacts who never subscribed to the adviser's mailings (a website lead who did not
+        // tick the newsletter box). The owner's rule (2026-12-01): the group action enrols the subscribers,
+        // says how many others it left out, and offers one way to enrol those too (this action again, with
+        // includeNotSubscribed). Someone who opted out is never enrolled either way: EnrollClientsAsync asks
+        // IsSuppressed, as before, and says how many. Enrolling one client by name (EnrollClient) is unchanged.
+        var reachable = clients.Count(c => !GroupSendAudience.HasOptedOut(c));
+        var notSubscribed = includeNotSubscribed ? new List<Client>() : clients.Where(GroupSendAudience.IsNotSubscribed).ToList();
+        if (notSubscribed.Count > 0) clients = clients.Except(notSubscribed).ToList();
+
         var enrolled = await EnrollClientsAsync(campaign, clients, clientCategoryId);
+
+        // Left out now: the non-subscribers who are not already running in this campaign (enrolled by name
+        // earlier, say), so the number is the number "Enroll them too" would add.
+        var leftOut = 0;
+        if (notSubscribed.Count > 0 && !TempData.ContainsKey("Error"))
+        {
+            var notSubscribedIds = notSubscribed.Select(c => c.Id).ToList();
+            var alreadyRunning = await _db.DripCampaignEnrollments
+                .Where(e => e.DripCampaignId == campaign.Id && e.AgentUserId == AgentId &&
+                            e.Status == DripCampaignEnrollmentStatus.Active &&
+                            notSubscribedIds.Contains(e.ClientId))
+                .Select(e => e.ClientId)
+                .Distinct()
+                .CountAsync();
+            leftOut = notSubscribedIds.Count - alreadyRunning;
+        }
+
         if (!TempData.ContainsKey("Error"))
         {
             if (enrolled > 0)
                 TempData["Success"] = $"{enrolled} client{(enrolled == 1 ? "" : "s")} enrolled in {campaign.Name}.";
             else if (!TempData.ContainsKey("Warning"))
-                TempData["Warning"] = "No new clients were enrolled. They may already be active in this campaign.";
+                TempData["Warning"] = leftOut > 0
+                    ? "No new clients were enrolled."
+                    : "No new clients were enrolled. They may already be active in this campaign.";
+            if (leftOut > 0)
+            {
+                TempData[LeftOutNoticeKey] = GroupSendAudience.NotSubscribedSentence(leftOut, reachable) + ", so they were not enrolled.";
+                TempData[LeftOutGroupKey] = clientCategoryId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
         }
         return RedirectToAction(nameof(Details), new { id });
     }

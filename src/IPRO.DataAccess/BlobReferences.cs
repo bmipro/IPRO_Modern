@@ -48,7 +48,12 @@ public static class BlobReferences
         // newsletter's own article rows, picture address included, and the email is built from those rows when it
         // is sent. Nothing here looked at them, so replacing the article's cover or deleting the article deleted
         // a picture a scheduled or delivered newsletter still showed.
-        ("NewsLetterArticles",     "ImageUrl")
+        ("NewsLetterArticles",     "ImageUrl"),
+        // 683 (audit 2026-11-26, W08-09, review of batch 12): a section's own picture. A section of a website was
+        // read for its settings only (below), and its picture field takes any http(s) address: a gallery photo's
+        // address pasted in as another section's picture was "used by nothing", so deleting the gallery (which
+        // now deletes its photos) would have taken that section's picture with it.
+        ("WebsiteContentBlocks",   "ImageUrl")
     };
 
     // Stored HTML/JSON that can EMBED a blob URL: newsletter and drip bodies (image tags), article
@@ -61,6 +66,8 @@ public static class BlobReferences
         ("Articles",             "Content"),
         ("ELetters",             "Body"),
         ("WebsiteContentBlocks", "SettingsJson"),
+        // 683 (W08-09, review of batch 12): and a section's text, where an address can be typed or pasted.
+        ("WebsiteContentBlocks", "Body"),
         // 572: the site as it was before a Template Builder package replaced it, kept so it can be
         // put back. A picture only that copy still names must outlive a tidy-up of the media library,
         // or putting the site back would bring back dead pictures. The copy is cleared once used.

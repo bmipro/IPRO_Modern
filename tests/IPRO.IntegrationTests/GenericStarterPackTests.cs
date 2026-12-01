@@ -89,6 +89,8 @@ public class GenericStarterPackTests
         var genericFormIds = await db.WebsiteStarterForms.Where(f => f.BusinessType == StarterBusinessTypes.Generic).Select(f => f.Id).ToListAsync();
         db.WebsiteStarterForms.RemoveRange(await db.WebsiteStarterForms.Where(f => genericFormIds.Contains(f.Id)).ToListAsync());
         await db.SaveChangesAsync();
+        // 683 batch 12 (A03-02, D02-03): a shipped item is put in once and recorded; a database from before this pack has no record of it.
+        await db.SeededItems.Where(s => s.Kind == SeedLedger.Articles || s.Kind == SeedLedger.Forms).ExecuteDeleteAsync();
         db.ChangeTracker.Clear();
         await WebsiteStarterArticleSeeder.SeedAsync(db);
         await WebsiteStarterFormSeeder.SeedAsync(db);

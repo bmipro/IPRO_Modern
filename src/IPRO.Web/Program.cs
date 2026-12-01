@@ -253,6 +253,10 @@ builder.Services.AddScoped<IPRO.Web.Infrastructure.AgentCookieRevalidator>();
 builder.Services.AddScoped<IPRO.Web.Infrastructure.ClientPortalCookieRevalidator>();
 builder.Services.AddAuthorization();
 builder.Services.AddMemoryCache();
+// 683 (W07-06): a public page's view is written after the page is served, by one background writer (PageViewWriter).
+builder.Services.AddSingleton<IPRO.Web.Infrastructure.PageViewWriter>();
+builder.Services.AddSingleton<IPRO.Web.Infrastructure.IPageViewQueue>(sp => sp.GetRequiredService<IPRO.Web.Infrastructure.PageViewWriter>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<IPRO.Web.Infrastructure.PageViewWriter>());
 builder.Services.Configure<IpRateLimitOptions>(builder.Configuration.GetSection("IpRateLimiting"));
 // AspNetCoreRateLimit's IpRateLimitOptions.RealIpHeader defaults to "X-Real-IP" INSIDE THE LIBRARY
 // ITSELF - removing the appsettings.json key that used to override it does NOT clear this, since
@@ -453,6 +457,8 @@ app.Use(async (context, next) =>
 });
 app.UseRouting();
 app.UseRateLimiter();
+// 683 (W10-05, the owner 2026-12-01): 300 pages a minute per visitor or signed-in account, whatever the address (OverallPageLimit).
+app.UseOverallPageLimit();
 app.UseSession();
 app.UseAuthentication();
 app.UseAuthorization();
@@ -635,7 +641,7 @@ if (recurringJobsDisabled)
 }
 else
 {
-app.Logger.LogInformation("This instance owns the recurring schedule: Hangfire server active, {Count} recurring jobs registered.", 24);
+app.Logger.LogInformation("This instance owns the recurring schedule: Hangfire server active, {Count} recurring jobs registered.", 27);
 RecurringJob.AddOrUpdate<NewsLetterDispatchJob>("dispatch-newsletters", job => job.RunAsync(), Cron.Minutely);
 RecurringJob.AddOrUpdate<PollDispatchJob>("dispatch-polls", job => job.RunAsync(), Cron.Minutely);
 RecurringJob.AddOrUpdate<DidYouKnowEmailDispatchJob>("dispatch-did-you-know-emails", job => job.RunAsync(), Cron.Minutely);
@@ -672,6 +678,8 @@ RecurringJob.AddOrUpdate<CertificateExpiryJob>("certificate-expiry", job => job.
 // 675 (2026-11-23): 06:30 UTC, half an hour before that check, renews the free-address wildcard certificate from
 // Let's Encrypt when it is within 30 days of expiry. Does nothing unless FreeAddressCertificate__Mode is Test or On.
 RecurringJob.AddOrUpdate<FreeAddressCertificateJob>("free-address-certificate", job => job.RunAsync(), "30 6 * * *");
+// 683 (W07-06, the owner 2026-12-01): page views older than 13 months are removed, a little at a time.
+RecurringJob.AddOrUpdate<PageViewRetentionJob>("page-view-retention", job => job.RunAsync(), "45 7 * * *");
 // 474 (2026-09-11): a gzipped SQL dump of the whole database to the private db-backups container,
 // 30-day retention. 06:15 UTC is 02:15 Eastern, the quietest hour.
 RecurringJob.AddOrUpdate<DatabaseDumpJob>("database-dump", job => job.RunAsync(), "15 6 * * *");
@@ -684,6 +692,12 @@ RecurringJob.AddOrUpdate<HeldLeadNotificationJob>("held-lead-notifications", job
 // 632 B-1 (2026-11-24): a scheduled send that has sent nothing for an hour -- one email to iPro's mailbox,
 // then one a day while it stays stuck, and a red row here.
 RecurringJob.AddOrUpdate<StuckSendWatchJob>("stuck-send-watch", job => job.RunAsync(), "25 * * * *");
+// 683 (audit 2026-11-26, D01-02): a deleted adviser's Stripe connection is ended at Stripe too; asked again every
+// half hour until Stripe confirms (StripeDeauthorizationJob).
+RecurringJob.AddOrUpdate<StripeDeauthorizationJob>("stripe-deauthorizations", job => job.RunAsync(), "10,40 * * * *");
+// TODO 689 (2026-12-01): sign-ups that never paid are removed after 30 days, at most 20 a day. 08:45 UTC is
+// 3:45 a.m. Eastern, after the database dump of 06:15, so the day's backup holds what is removed.
+RecurringJob.AddOrUpdate<UnpaidSignupRemovalJob>("unpaid-signup-removal", job => job.RunAsync(), "45 8 * * *");
 }
 
 using (var scope = app.Services.CreateScope())
@@ -887,6 +901,8 @@ using (var scope = app.Services.CreateScope())
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsurePaymentConnectionSchemaAsync", () => StartupSchemaRepair.EnsurePaymentConnectionSchemaAsync(db), db, app.Logger);
     // 532: Refer a Friend (ReferralProgramSettings, ReferralCodes, Referrals, ReferralPayPalPlans).
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureReferralSchemaAsync", () => StartupSchemaRepair.EnsureReferralSchemaAsync(db), db, app.Logger);
+    // 683 (L01-03, the owner 2026-12-01): stored client countries that clearly mean Canada ("CAN", "CDN", "canada.") become "Canada"; "CA" and "Ontario, Canada" stay as typed.
+    await StartupGuard.RunStepAsync("StartupSchemaRepair.CorrectClientCountriesThatMeanCanadaAsync", () => StartupSchemaRepair.CorrectClientCountriesThatMeanCanadaAsync(db), db, app.Logger);
     // 481: after both send tables exist -- marks recipient rows left Queued under a finished letter or card.
     await StartupGuard.RunStepAsync("StartupSchemaRepair.RepairRecipientsStrandedUnderFinishedSendsAsync", () => StartupSchemaRepair.RepairRecipientsStrandedUnderFinishedSendsAsync(db), db, app.Logger);
     // Must run AFTER the three CREATE TABLE passes above (E-Card, E-Letter, Poll) -- it adds the

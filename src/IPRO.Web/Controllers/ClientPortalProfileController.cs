@@ -131,7 +131,7 @@ public class ClientPortalProfileController : Controller
         client.City = model.City?.Trim() ?? string.Empty;
         client.Province = model.Province?.Trim() ?? string.Empty;
         client.PostalCode = model.PostalCode?.Trim() ?? string.Empty;
-        client.Country = model.Country?.Trim() ?? string.Empty;
+        client.Country = IPRO.Entities.ClientCountries.Normalize(model.Country);   // 683 (L01-03): "CAN" is stored as Canada here too
         client.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
 
@@ -153,7 +153,8 @@ public class ClientPortalProfileController : Controller
                 new(account, () => !string.IsNullOrEmpty(password) && !string.IsNullOrEmpty(client.PortalPasswordHash)
                     && _hasher.VerifyHashedPassword(client, client.PortalPasswordHash!, password!) != Microsoft.AspNetCore.Identity.PasswordVerificationResult.Failed)
             },
-            DateTime.UtcNow);
+            // 683 (D02-04): a browser that signed in to this account before may still prove the password during a lock.
+            DateTime.UtcNow, IPRO.Web.Infrastructure.KnownBrowsers.Marks(HttpContext, account, client.PortalPasswordHash));
         return attempt.Matched.Contains(account);
     }
 

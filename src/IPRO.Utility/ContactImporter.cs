@@ -76,9 +76,16 @@ public class ContactImporter : IContactImporter
                     Address      = GetField(csv, "Address", "Business Street", "Home Street") ?? "",
                     UnitNumber   = GetField(csv, "Unit", "Unit Number", "Apt", "Suite") ?? "",
                     City         = GetField(csv, "City", "Business City", "Home City") ?? "",
-                    Province     = GetField(csv, "Province", "State", "Business State") ?? "",
+                    // 683 (L01-03, the review of 2026-12-01): a row with no province whose country is "Ontario, Canada"
+                    // keeps the province (ON) before the country becomes "Canada" below; those words were the only
+                    // place that named it, and without it the tax would be the adviser's own province's. A province
+                    // given in the file is never changed (ClientCountries.ProvinceFor).
+                    Province     = ClientCountries.ProvinceFor(GetField(csv, "Province", "State", "Business State") ?? "", GetField(csv, "Country", "Business Country")),
                     PostalCode   = GetField(csv, "PostalCode", "Postal Code", "ZIP", "Business Postal Code") ?? "",
-                    Country      = GetField(csv, "Country", "Business Country") ?? "Canada",
+                    // 683 (audit 2026-11-26, L01-03): "CAN", "CDN", "canada." or "Ontario, Canada" in the file is
+                    // stored as "Canada" (ClientCountries): the tax on this client's invoices reads the country,
+                    // and those spellings used to switch it off. Any other value is kept as it is in the file.
+                    Country      = ClientCountries.Normalize(GetField(csv, "Country", "Business Country") ?? "Canada"),
                     CreatedAt    = DateTime.UtcNow,
                     UpdatedAt    = DateTime.UtcNow
                 });

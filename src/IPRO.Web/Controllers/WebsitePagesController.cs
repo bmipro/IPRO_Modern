@@ -1006,7 +1006,15 @@ public class WebsitePagesController : Controller
             }
             keepsReservedAddress = true;
         }
-        if (await _db.WebsitePages.AnyAsync(p => p.AgentWebsiteId == website.Id && p.Slug == slug && p.Id != id))
+        // 683 (audit 2026-11-26, W08-07): "Use as home page" on another page was refused right here. The home page
+        // takes the address "home", the page that is the home page today already has it, so the check below
+        // answered "Another page already uses that URL slug"; and deleting the home page pointed the adviser
+        // back at this same refused step. The page that is the home page today (or still holds "home" after
+        // being unticked) is no rival now: it steps aside further down, in the same save.
+        var formerHomes = isHomePage
+            ? await _db.WebsitePages.Where(p => p.AgentWebsiteId == website.Id && p.Id != id && (p.IsHomePage || p.Slug == "home")).ToListAsync()
+            : new List<WebsitePage>();
+        if (!isHomePage && await _db.WebsitePages.AnyAsync(p => p.AgentWebsiteId == website.Id && p.Slug == slug && p.Id != id))
         {
             TempData["Error"] = "Another page already uses that URL slug.";
             return id == 0 ? RedirectToAction(nameof(Create)) : RedirectToAction(nameof(Edit), new { id });
@@ -1017,7 +1025,19 @@ public class WebsitePagesController : Controller
         // page always wins and the first listing wins -- so it is left out and the adviser is told which.
         var keptOldAddresses = new List<string>();
         var droppedOldAddresses = new List<string>();
-        if (!string.IsNullOrWhiteSpace(oldAddresses))
+        // 683 (W08-07), the owner's decision of 2026-12-01: a page that BECOMES the home page here gives up its
+        // own address (/services) and answers at the front page, so saved links, buttons and search results
+        // naming that address would find nothing. The address is added to this page's own old addresses (553),
+        // which the public site already forwards to the page that lists them: here, the front page. Only that one
+        // address; only for an existing page that was not the home page; never "home" (the home page answers
+        // there) or an address iPro keeps for itself. The adviser sees it under "Old addresses" and can remove it.
+        var addressBefore = page?.Slug;
+        var becomesHome = isHomePage && page != null && !page.IsHomePage;
+        var addressToForward = becomesHome ? IPRO.Web.Infrastructure.OldAddresses.Normalize(addressBefore) : string.Empty;
+        if (addressToForward == "home" || IPRO.DataAccess.ReservedPageAddresses.IsReserved(addressToForward)) addressToForward = string.Empty;
+        string? forwardedAddress = null;    // the address, once it is on this page's list
+        string? forwardNotKept = null;      // or why it could not be put there
+        if (!string.IsNullOrWhiteSpace(oldAddresses) || addressToForward.Length > 0)
         {
             var otherPages = await _db.WebsitePages.AsNoTracking()
                 .Where(p => p.AgentWebsiteId == website.Id && p.Id != id)
@@ -1039,6 +1059,31 @@ public class WebsitePagesController : Controller
                 if (liveAt != null) droppedOldAddresses.Add($"/{address} is where your {liveAt.Title} page lives now");
                 else if (listedOn != null) droppedOldAddresses.Add($"/{address} is already listed on your {listedOn.Title} page");
                 else keptOldAddresses.Add(address);
+            }
+
+            // 683 (W08-07): the address this page had until now joins the list, under the list's own rules: the
+            // first listing wins, and a page answers to at most OldAddresses.MaxEntries. When it cannot be kept
+            // the adviser is told why; no other entry is dropped to make room.
+            if (addressToForward.Length > 0)
+            {
+                var alreadyListedOn = otherPages.FirstOrDefault(p => IPRO.Web.Infrastructure.OldAddresses.Parse(p.OldAddresses).Contains(addressToForward));
+                if (keptOldAddresses.Contains(addressToForward))
+                {
+                    forwardedAddress = addressToForward;
+                }
+                else if (alreadyListedOn != null)
+                {
+                    forwardNotKept = $"it is already listed as an old address of your {alreadyListedOn.Title} page, so it leads there";
+                }
+                else if (keptOldAddresses.Count >= IPRO.Web.Infrastructure.OldAddresses.MaxEntries)
+                {
+                    forwardNotKept = $"this page already lists {IPRO.Web.Infrastructure.OldAddresses.MaxEntries} old addresses, the most a page can have. To keep it, remove one under Old addresses and add {addressToForward} there";
+                }
+                else
+                {
+                    keptOldAddresses.Add(addressToForward);
+                    forwardedAddress = addressToForward;
+                }
             }
         }
 
@@ -1062,6 +1107,33 @@ public class WebsitePagesController : Controller
             var unreachable = IPRO.DataAccess.ReservedPageAddresses.StillThere(slug);
             TempData["Warning"] = TempData["Warning"] is string before ? before + " " + unreachable : unreachable;
         }
+
+        // 683 (W08-07), continued: the page that was the home page becomes an ordinary page. It loses the flag
+        // and, when it holds "home", takes a free address made from its title (/welcome; /home-2 when it is
+        // called Home), which the adviser can change afterwards. Each address belongs to one page of a site
+        // (a unique index), so the old home page gives "home" up FIRST, in its own save, and the chosen page
+        // takes it in the save below; both inside one transaction, so the site is never left without a home
+        // page or with two. Nothing else is changed in this request yet, so that first save writes only this.
+        var steppedAside = new List<string>();
+        await using var homeMove = formerHomes.Count > 0 ? await _db.Database.BeginTransactionAsync() : null;
+        foreach (var former in formerHomes)
+        {
+            former.IsHomePage = false;
+            former.UpdatedAt = DateTime.UtcNow;
+            if (string.Equals(former.Slug, "home", StringComparison.OrdinalIgnoreCase))
+            {
+                var fromTitle = NormalizeSlug(former.Title);
+                if (fromTitle.Length > 100) fromTitle = fromTitle[..100].Trim('-');   // the address column holds 120
+                if (IPRO.DataAccess.ReservedPageAddresses.IsReserved(fromTitle)) fromTitle += "-page";
+                former.Slug = await UniqueSlugAsync(website.Id, fromTitle);
+                // The 553 rule for a page's own address ("nothing to remember"): if the page lists the address it
+                // now lives at among its old addresses (it was the home page once before), that entry goes.
+                var ownOld = IPRO.Web.Infrastructure.OldAddresses.Parse(former.OldAddresses);
+                if (ownOld.Remove(former.Slug)) former.OldAddresses = IPRO.Web.Infrastructure.OldAddresses.Store(ownOld);
+            }
+            steppedAside.Add($"Your previous home page, {former.Title}, is now an ordinary page at /{former.Slug}.");
+        }
+        if (formerHomes.Count > 0) await _db.SaveChangesAsync();
 
         if (page == null)
         {
@@ -1088,13 +1160,8 @@ public class WebsitePagesController : Controller
         page.IsHomePage = isHomePage;
         page.UpdatedAt = DateTime.UtcNow;
 
-        if (isHomePage)
-        {
-            var otherHomes = await _db.WebsitePages.Where(p => p.AgentWebsiteId == website.Id && p.Id != page.Id && p.IsHomePage).ToListAsync();
-            foreach (var other in otherHomes) other.IsHomePage = false;
-        }
-
         await _db.SaveChangesAsync();
+        if (homeMove != null) await homeMove.CommitAsync();
         if (isNewPage)
         {
             var starterBlockTypes = GetStarterBlockTypes(starterPreset, isHomePage);
@@ -1111,7 +1178,12 @@ public class WebsitePagesController : Controller
             await _db.SaveChangesAsync();
         }
 
-        TempData["Success"] = id == 0 ? "Page created." : "Page settings saved.";
+        var saved = id == 0 ? "Page created." : "Page settings saved.";
+        // 683 (W08-07): what moving the home page did to the two addresses, said in the same message.
+        if (steppedAside.Count > 0) saved += " " + string.Join(" ", steppedAside);
+        if (forwardedAddress != null) saved += $" This page's old address, /{forwardedAddress}, now forwards to your home page: it is listed under Old addresses on this page, where you can remove it.";
+        else if (forwardNotKept != null) saved += $" This page's old address, /{addressToForward}, could not be kept as a forward: {forwardNotKept}.";
+        TempData["Success"] = saved;
         return RedirectToAction(nameof(Edit), new { id = page.Id });
     }
 
@@ -1191,11 +1263,20 @@ public class WebsitePagesController : Controller
             orphan.UpdatedAt = DateTime.UtcNow;
         }
 
+        // 683 (audit 2026-11-26, W08-09): a deleted page took its sections with it and left every photo of its
+        // galleries in public storage, still reachable by its address and no longer counted against the storage
+        // limit. The files are noted here, before the rows go, and deleted below once the page is gone.
+        var galleryFiles = GalleryFiles(await _db.WebsiteContentBlocks.AsNoTracking()
+            .Where(b => b.WebsitePageId == page.Id && b.BlockType == WebsiteBlockTypes.Gallery)
+            .Select(b => b.SettingsJson)
+            .ToListAsync());
+
         _db.WebsitePages.Remove(page);
         await _db.SaveChangesAsync();
-        TempData["Success"] = orphans.Count == 0
+        var photos = await DeleteGalleryFilesAsync(galleryFiles);
+        TempData["Success"] = (orphans.Count == 0
             ? "Page deleted."
-            : $"Page deleted. {orphans.Count} page{(orphans.Count == 1 ? "" : "s")} that sat under it moved up one level.";
+            : $"Page deleted. {orphans.Count} page{(orphans.Count == 1 ? "" : "s")} that sat under it moved up one level.") + photos;
         return RedirectToAction(nameof(Index));
     }
 
@@ -1530,10 +1611,97 @@ public class WebsitePagesController : Controller
             .FirstOrDefaultAsync(b => b.Id == id && b.WebsitePage.AgentWebsite.AgentUserId == AgentId);
         if (block == null) return NotFound();
         var pageId = block.WebsitePageId;
+        // 683 (audit 2026-11-26, W08-09): removing a Photo Gallery section removed only the section. Its photos
+        // stayed in public storage, reachable by their address, and stopped counting against the storage limit.
+        // The owner's decision of 2026-12-01: the photos go with the gallery. Noted before the row goes, deleted
+        // after the save, as removing a single photo does (DeleteGalleryImage).
+        var galleryFiles = block.BlockType == WebsiteBlockTypes.Gallery
+            ? GalleryFiles(new[] { block.SettingsJson })
+            : new List<string>();
         _db.WebsiteContentBlocks.Remove(block);
         await _db.SaveChangesAsync();
-        TempData["Success"] = "Content block removed.";
+        var photos = await DeleteGalleryFilesAsync(galleryFiles);
+        TempData["Success"] = "Content block removed." + photos;
         return RedirectToAction(nameof(Edit), new { id = pageId });
+    }
+
+    // 683 (W08-09): the stored files of the galleries in these sections' settings: each photo's full view and
+    // its small copy, each once.
+    private static List<string> GalleryFiles(IEnumerable<string?> settingsJsons) =>
+        settingsJsons
+            .SelectMany(json => WebsiteGallerySettings.FromJson(json).Images ?? new List<WebsiteGalleryImage>())
+            .Where(image => image != null)
+            .SelectMany(image => new[] { image.Url, image.ThumbUrl })
+            .Where(file => !string.IsNullOrWhiteSpace(file))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+    // 683 (W08-09): deletes the files of a gallery whose section (or page) has just been deleted, and says
+    // what happened in a sentence for the adviser (empty when there were no photos).
+    //   - Called AFTER the rows are gone, so the question "does anything still use this file?" no longer counts
+    //     the deleted gallery itself. A file something still names is KEPT: a copy of the gallery on a
+    //     duplicated page, the kept copy of the site from before a Template Builder package or a "start again",
+    //     a hand-over's locked boxes, a newsletter or article that shows the photo (BlobReferences).
+    //   - The section is already deleted and stays deleted whatever happens here. A file that could not be
+    //     deleted is logged with its address, so it can be removed by hand: no row names it any more.
+    // Final by the owner's decision: there is no undo for a deleted section or page, so the photos cannot be
+    // brought back.
+    private async Task<string> DeleteGalleryFilesAsync(List<string> files)
+    {
+        if (files.Count == 0) return string.Empty;
+        var logger = HttpContext?.RequestServices?.GetService<ILogger<WebsitePagesController>>();
+        IReadOnlyList<string> unused;
+        try
+        {
+            unused = await IPRO.DataAccess.BlobReferences.UnreferencedAsync(_db, files);
+        }
+        catch (Exception ex)
+        {
+            logger?.LogError(ex, "A gallery was deleted for adviser {AgentId}, but whether its {Count} files are still used could not be checked, so none was deleted. Files: {Files}",
+                AgentId, files.Count, string.Join(" ", files));
+            return " The gallery's photos could not be deleted from storage just now; iPro support can remove them.";
+        }
+
+        var failed = new List<string>();
+        var notConfirmed = new List<string>();
+        foreach (var file in unused)
+        {
+            try
+            {
+                // False means "not confirmed": the storage service answers it for a file that was already gone,
+                // and ALSO when it refused or failed (it catches its own errors and answers false). The two
+                // cannot be told apart here, so neither is reported as deleted (below).
+                if (!await _blob.DeleteAsync(file)) notConfirmed.Add(file);
+            }
+            catch (Exception ex)
+            {
+                failed.Add(file);
+                logger?.LogError(ex, "Deleting gallery file {File} failed", file);
+            }
+        }
+        if (failed.Count > 0)
+        {
+            logger?.LogError("A gallery was deleted for adviser {AgentId}, but {Count} of its files were not deleted from storage and no row names them any more. Files: {Files}",
+                AgentId, failed.Count, string.Join(" ", failed));
+        }
+        if (notConfirmed.Count > 0)
+        {
+            // 683 (W08-09, review of batch 12): at Error, because it needs acting on. With the real storage service a
+            // failed delete arrives here (it answers false), and the photos are then still public with no row naming
+            // them; the addresses below are the only way to find them.
+            logger?.LogError("A gallery was deleted for adviser {AgentId}, but storage did not confirm deleting {Count} of its files (a failure, or already gone: see the storage service's own line) and no row names them any more. Files: {Files}",
+                AgentId, notConfirmed.Count, string.Join(" ", notConfirmed));
+        }
+
+        var kept = files.Count - unused.Count;
+        if (failed.Count > 0) return " Some of the gallery's photos could not be deleted from storage just now; iPro support can remove them.";
+        // 683 (W08-09, review of batch 12): never "deleted too" for a file storage did not confirm. A file that was
+        // simply gone already reads the same; that is the honest side to err on.
+        if (notConfirmed.Count > 0) return " Some of the gallery's photos could not be confirmed as deleted from storage; iPro support can check them.";
+        if (kept == 0) return " The gallery's photos were deleted too.";
+        return unused.Count == 0
+            ? " The gallery's photos were kept: they are still used elsewhere in your account."
+            : " The gallery's photos were deleted too, except those still used elsewhere in your account.";
     }
 
     [HttpPost, ValidateAntiForgeryToken]

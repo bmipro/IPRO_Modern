@@ -85,6 +85,9 @@ public class TwoStepController : Controller
             await PortalSignIn.AdviserAsync(HttpContext, signIn.Person.Agent, props, signIn.Row.Stamp);
             await _agents.UpdateLastLoginAsync(signIn.Person.Agent.Id);
         }
+        // 683 (audit 2026-11-26, D02-04): both steps passed, so this browser is known for the account: it may still
+        // try the password while the account is locked (KnownBrowsers). Two-step itself is unchanged.
+        KnownBrowsers.Remember(HttpContext, signIn.Person.SignIn, signIn.Person.PasswordHash);
 
         if (result == TwoStepGate.CodeResult.RightRecoveryCode)
         {
@@ -310,6 +313,10 @@ public class TwoStepController : Controller
         public string Email => Member?.Email ?? Agent.Email;
         // The name 583 counts a wrong password against (the sign-in page's name for this account).
         public string SignInName => Member?.Email ?? Agent.UserName;
+        // The account 583 locks, and 683 (D02-04) marks a browser for.
+        public SignInAccount SignIn => Member is { } member
+            ? new SignInAccount(SignInAccountKind.TeamMember, member.Id)
+            : new SignInAccount(SignInAccountKind.Adviser, Agent.Id);
     }
 
     private sealed record PendingSignIn(TwoStepGate.PendingSignIn Pending, Person Person, TwoStepSignIn Row);
@@ -409,7 +416,9 @@ public class TwoStepController : Controller
             ? new SignInCandidate(new SignInAccount(SignInAccountKind.TeamMember, member.Id),
                 () => _teamHasher.VerifyHashedPassword(member, member.PasswordHash, password) != PasswordVerificationResult.Failed)
             : new SignInCandidate(new SignInAccount(SignInAccountKind.Adviser, person.Agent.Id), () => _agents.PasswordMatches(person.Agent, password));
-        var attempt = await SignInLockout.TryAsync(_db, SignInDoor.Portal, person.SignInName, new[] { candidate }, DateTime.UtcNow);
+        // 683 (D02-04): from a browser known for the account, checked even while the account is locked.
+        var attempt = await SignInLockout.TryAsync(_db, SignInDoor.Portal, person.SignInName, new[] { candidate }, DateTime.UtcNow,
+            KnownBrowsers.Marks(HttpContext, person.SignIn, person.PasswordHash));
         SignInLockout.LogLocks(_logger, attempt, SignInDoor.Portal, RateLimitVisitor.Key(HttpContext));
         foreach (var locked in attempt.LockedNow) _lockNotices.Queue(locked);
         if (attempt.Succeeded) return PasswordResult.Right;

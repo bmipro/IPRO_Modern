@@ -17,6 +17,19 @@ public static class WebsiteStarterFormSeeder
             // Per-template, not "table has any rows" -- see WebsiteStarterArticleSeeder for why a
             // blanket AnyAsync() guard would silently block any future template additions once this
             // table is non-empty.
+            // 683 (audit 2026-11-26, A03-06): the meeting forms already in the library get their key, once. They
+            // were found by the title "Request a Meeting"; from now on they are found by the key, so the title can
+            // be changed. Recorded (SeedLedger) so that a form given that title later is not taken for one.
+            var fixUpsDone = await SeedLedger.RecordedAsync(db, SeedLedger.FixUps);
+            if (!fixUpsDone.Contains(MeetingKeyFixUp))
+            {
+                await db.WebsiteStarterForms
+                    .Where(f => f.Title == MeetingFormTitle && f.SystemKey == "")
+                    .ExecuteUpdateAsync(u => u.SetProperty(f => f.SystemKey, WebsiteStarterForm.MeetingKey));
+                SeedLedger.Record(db, SeedLedger.FixUps, new[] { MeetingKeyFixUp });
+                await db.SaveChangesAsync();
+            }
+
             var existingKeys = (await db.WebsiteStarterForms
                     .Select(f => new { f.BusinessType, f.Title })
                     .ToListAsync())
@@ -88,9 +101,9 @@ public static class WebsiteStarterFormSeeder
 
                 // "Request a Meeting" family, one per vertical -- adapted from the owner's reference
                 // designs (2026-08-15). These are what provisioning wires onto every new agent's
-                // /request-meeting page (WebsiteStarterPagesHelper matches on this exact title), so
-                // renaming one here without updating the helper downgrades new signups to the plain
-                // contact block. Name/email/phone are NOT fields: the public renderer already builds
+                // /request-meeting page. 683 (A03-06): found by their key (WebsiteStarterForm.MeetingKey,
+                // set by MeetingTemplate below), no longer by this title, so SuperAdmin may rename one.
+                // Name/email/phone are NOT fields: the public renderer already builds
                 // those in. The Insurance and Financial reference forms are deliberately merged --
                 // Insurance / Financial is one vertical in this product.
                 MeetingTemplate("All",
@@ -144,14 +157,24 @@ public static class WebsiteStarterFormSeeder
                     Field(WebsiteFormFieldTypes.Dropdown, "Best time to reach you", options: new[] { "Morning", "Afternoon", "Evening", "Any time" })),
             };
 
-            var missing = desired.Where(t => !existingKeys.Contains((t.BusinessType, t.Title))).ToList();
-            if (missing.Count == 0) return;
+            // 683 (audit 2026-11-26, D02-03, A03-06): a form was put back whenever its title was not in the table, at
+            // every start of either app, so one SuperAdmin had deleted returned and one it had retitled got its
+            // original back beside it. Each shipped form is now put in ONCE and recorded (SeedLedger): a recorded
+            // form is left alone, there or not. One not recorded yet is recorded as it stands when it is already
+            // there, and put in and recorded when it is missing (every shipped form at the first start after this
+            // was built; afterwards only a form a later release adds).
+            var recorded = await SeedLedger.RecordedAsync(db, SeedLedger.Forms);
+            var unrecorded = desired.Where(t => !recorded.Contains(SeedLedger.Key(t.BusinessType, t.Title))).ToList();
+            if (unrecorded.Count == 0) return;
+
+            var missing = unrecorded.Where(t => !existingKeys.Contains((t.BusinessType, t.Title))).ToList();
 
             foreach (var template in missing)
             {
                 var form = new WebsiteStarterForm
                 {
                     BusinessType = template.BusinessType,
+                    SystemKey = template.SystemKey,
                     Title = template.Title,
                     Description = template.Description,
                     SubmitButtonText = template.SubmitButtonText,
@@ -193,6 +216,12 @@ public static class WebsiteStarterFormSeeder
                     await db.SaveChangesAsync();
                 }
             }
+
+            // Recorded last, once every missing form is in with its fields: a start that stops part-way records
+            // nothing, and the next one goes through the list again (a form it finds there is left as it is, as
+            // it always was).
+            SeedLedger.Record(db, SeedLedger.Forms, unrecorded.Select(t => SeedLedger.Key(t.BusinessType, t.Title)));
+            await db.SaveChangesAsync();
         });
 
     private static FormTemplate Template(string businessType, string title, string description, int sortOrder, params FieldSeed[] fields) =>
@@ -212,17 +241,24 @@ public static class WebsiteStarterFormSeeder
                     placeholder: "Timelines, specific concerns, or anything you would like us to prepare for..."),
             }).ToArray())
         {
+            SystemKey = WebsiteStarterForm.MeetingKey,
             SubmitButtonText = "Request my meeting",
             SuccessMessage = "Thank you - your meeting request is in. We will confirm the details by email within one business day."
         };
 
+    // The title the meeting forms are shipped with. 683 (A03-06): no longer how one is found (that is
+    // WebsiteStarterForm.MeetingKey, see WebsiteStarterPagesHelper.MeetingFormAsync); SuperAdmin may change it.
     public const string MeetingFormTitle = "Request a Meeting";
+
+    // 683 (A03-06): the name the one-time step that gives the existing meeting forms their key is recorded under.
+    private const string MeetingKeyFixUp = "683-meeting-form-key";
 
     private static FieldSeed Field(string fieldType, string label, string placeholder = "", string helpText = "", bool required = false, string[]? options = null) =>
         new(fieldType, label, placeholder, helpText, required, options ?? System.Array.Empty<string>());
 
     private record FormTemplate(string BusinessType, string Title, string Description, int SortOrder, FieldSeed[] Fields)
     {
+        public string SystemKey { get; init; } = string.Empty;
         public string SubmitButtonText { get; init; } = "Submit";
         public string SuccessMessage { get; init; } = "Thank you. Your response was sent.";
     }

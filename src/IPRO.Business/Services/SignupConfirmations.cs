@@ -13,12 +13,17 @@ namespace IPRO.Business.Services;
 // (POST), never the link itself, so the mail gateways that open every link in an email cannot confirm for anyone.
 //
 // Rules:
-//   - one confirmation email per contact and kind a day; a repeat sign-up in that day sends nothing more;
+//   - one confirmation email per contact, kind and address a day; a repeat sign-up in that day sends nothing more;
 //   - at most MaxPerAdviserPerHour confirmation emails an hour per adviser, so one site cannot be used to mail
 //     strangers in bulk;
 //   - a link works for LinkDays days;
-//   - a contact who has confirmed once with this adviser (either kind) is not asked again, unless they have
-//     opted out since: an opt-out is their later word, and only a new click undoes it.
+//   - a click belongs to the ADDRESS its email was sent to (683, EML-3): it proves that inbox and no other. A
+//     contact whose address has changed since confirms again for the new one;
+//   - a NEWSLETTER sign-up for someone who is not subscribed now always waits for a new click, whatever they
+//     confirmed before (683, EML-3: they may have turned the newsletter off since);
+//   - the articles of a Did You Know request go without a new click to a contact who has confirmed at the
+//     address they have now (either kind), unless they have opted out since: an opt-out is their later word,
+//     and only a new click undoes it.
 public static class SignupConfirmations
 {
     public const int LinkDays = 7;
@@ -27,6 +32,12 @@ public static class SignupConfirmations
     public static string HashToken(string token) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token))).ToLowerInvariant();
 
+    // 683 (audit 2026-11-26, EML-3): the address a confirmation email went to, as its row keeps it
+    // (EmailSignupConfirmation.SentToHash): a SHA-256 of the address, trimmed and in lower case, never the address
+    // itself. The row held the contact only, so one click counted for whatever address the contact had later: one
+    // the adviser typed in, or one the client changed in their portal, was "confirmed" without its owner's word.
+    public static string AddressKey(string? email) => HashToken((email ?? string.Empty).Trim().ToLowerInvariant());
+
     public static string NewToken() =>
         Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).Replace("+", "-").Replace("/", "_").TrimEnd('=');
 
@@ -34,12 +45,18 @@ public static class SignupConfirmations
         client.EmailOptOutAt.HasValue
         && (kind == EmailSignupKinds.DidYouKnow || EmailOptOut.ReasonOf(client) != EmailOptOutReason.Unsubscribed);
 
-    // True when this contact's word is already proven: a confirmed click with this adviser and no opt-out since.
+    // True when this contact's word is already proven: a confirmed click with this adviser, made from the address
+    // the contact has now, and no opt-out since.
+    //
+    // 683 (audit 2026-11-26, EML-3): "from the address the contact has now". A click made before the address was
+    // changed proves nothing for the new one. A row from before this rule has no address on it and proves nothing
+    // either: that contact is asked once more.
     public static async Task<bool> AlreadyConfirmedAsync(IPRODbContext db, Client client)
     {
         if (client.EmailOptOutAt.HasValue) return false;
+        var address = AddressKey(client.Email);
         return await db.EmailSignupConfirmations.AsNoTracking()
-            .AnyAsync(c => c.ClientId == client.Id && c.AgentUserId == client.AgentUserId && c.ConfirmedAt != null);
+            .AnyAsync(c => c.ClientId == client.Id && c.AgentUserId == client.AgentUserId && c.ConfirmedAt != null && c.SentToHash == address);
     }
 
     // A new confirmation to email, or null when one went to this contact for this kind within the day (or the
@@ -54,7 +71,10 @@ public static class SignupConfirmations
     {
         if (MustGetNothing(client, kind)) return null;
         var dayAgo = now.AddDays(-1);
-        if (await db.EmailSignupConfirmations.AnyAsync(c => c.ClientId == client.Id && c.Kind == kind && c.CreatedAt > dayAgo && c.ConfirmedAt == null))
+        // 683 (EML-3): "one is already waiting" means one sent to the address the contact has now. An unpressed
+        // email in the inbox of an address they no longer have must not keep the new address from being asked.
+        var address = AddressKey(client.Email);
+        if (await db.EmailSignupConfirmations.AnyAsync(c => c.ClientId == client.Id && c.Kind == kind && c.CreatedAt > dayAgo && c.ConfirmedAt == null && c.SentToHash == address))
             return null;
         var hourAgo = now.AddHours(-1);
         if (await db.EmailSignupConfirmations.CountAsync(c => c.AgentUserId == client.AgentUserId && c.CreatedAt > hourAgo) >= MaxPerAdviserPerHour)
@@ -67,6 +87,7 @@ public static class SignupConfirmations
             ClientId = client.Id,
             Kind = kind,
             TokenHash = HashToken(token),
+            SentToHash = address,
             SourceDomain = (sourceDomain ?? string.Empty).Length > 255 ? sourceDomain![..255] : sourceDomain ?? string.Empty,
             CreatedAt = now,
             ExpiresAt = now.AddDays(LinkDays)
@@ -93,6 +114,14 @@ public static class SignupConfirmations
         if (row.ConfirmedAt != null) return Outcome.AlreadyConfirmed;
         var client = await db.Clients.FirstOrDefaultAsync(c => c.Id == row.ClientId && c.AgentUserId == row.AgentUserId);
         if (client == null) return Outcome.Gone;
+
+        // 683 (audit 2026-11-26, EML-3): the email went to one address and the contact now has another (the adviser
+        // or the client changed it while the link was unpressed). A press from the OLD inbox subscribed the NEW
+        // address. The link is spent for nobody: it simply no longer works, and the form on the website sends a
+        // new one to the address the contact has now. A link sent before this rule (no address on its row) works
+        // for its seven days, as it did.
+        if (row.SentToHash != null && !string.Equals(row.SentToHash, AddressKey(client.Email), StringComparison.Ordinal))
+            return Outcome.Gone;
 
         // Claimed by a conditional update, so a double press confirms once.
         var claimed = await db.EmailSignupConfirmations

@@ -372,6 +372,21 @@ public static class AgentDataEraser
                 new object[] { agentId }, ct);
         }
 
+        // 683 (audit 2026-11-26, D01-02; the owner's decision of 2026-12-01): deleting an adviser removed iPro's
+        // record of their Stripe connection and left iPro authorised on their Stripe account, with nothing left
+        // that knew the account's id. Each active Stripe connection's account id is written down here, with the
+        // shred, before the connection's row is deleted; the web app (which has the Stripe keys) asks Stripe to
+        // disconnect until Stripe confirms (StripeDeauthorizations, StripeDeauthorizationJob). Whether another
+        // adviser still uses the same Stripe account is asked there, at the moment of the call.
+        if (execute && await TableExistsAsync(db, "AgentPaymentConnections", ct) && await TableExistsAsync(db, "StripeDeauthorizations", ct))
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                "INSERT INTO `StripeDeauthorizations` (`ExternalAccountId`, `CreatedAt`, `Attempts`) " +
+                "SELECT `ExternalAccountId`, UTC_TIMESTAMP(6), 0 FROM `AgentPaymentConnections` " +
+                "WHERE `AgentUserId` = {0} AND `Provider` = 'stripe' AND `IsActive` = 1 AND `ExternalAccountId` <> ''",
+                new object[] { agentId }, ct);
+        }
+
         foreach (var (table, where) in toDelete)
         {
             if (!await TableExistsAsync(db, table, ct)) continue;

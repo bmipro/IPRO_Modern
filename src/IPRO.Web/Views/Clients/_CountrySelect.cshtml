@@ -1,0 +1,23 @@
+@model string
+@{
+    // 683 (audit 2026-11-26, L01-03): the client's Country is a pick-list, as Province is. It was a text box, and
+    // the tax on the adviser's invoices read whatever was typed: "CAN" or "Ontario, Canada" switched the tax off.
+    // The list is ClientCountries.All (Canada, the United States, then the rest). A country stored before the
+    // list existed that is not on it is offered first, as it was typed, and stays chosen: saving the page
+    // without touching the box keeps it. A spelling that clearly means Canada shows as Canada.
+    // The visible label is the calling page's own, tied to this box by its id ("Country"); the aria-label says
+    // the same word, so the box has a name wherever this file is read on its own.
+    var stored = ClientCountries.Normalize(Model);
+    if (stored.Length == 0) { stored = ClientCountries.Canada; }
+    var listed = ClientCountries.Listed(stored);
+}
+<select name="Country" id="Country" class="form-select" aria-label="Country">
+  @if (listed == null)
+  {
+    <option value="@stored" selected="selected">@stored (as typed)</option>
+  }
+  @foreach (var country in ClientCountries.All)
+  {
+    <option value="@country" selected="@(country == listed)">@country</option>
+  }
+</select>

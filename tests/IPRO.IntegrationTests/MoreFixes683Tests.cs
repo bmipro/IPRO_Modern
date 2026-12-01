@@ -217,9 +217,18 @@ public class MoreFixes683Tests
         foreach (var view in new[] { Read(@"src\IPRO.Web\Views\Clients\Create.cshtml"), Read(@"src\IPRO.Web\Views\Clients\Edit.cshtml") })
         {
             Assert.Contains("<input asp-for=\"Phone\" class=\"form-control\"", view);
-            foreach (var (field, _, max, _) in ClientFieldLimits.Fields.Where(f => f.Field != nameof(Client.Province)))
+            // 683 batch 12 (L01-03): Country is a pick-list now, as Province is, so it is no longer a text box with a maxlength.
+            foreach (var (field, _, max, _) in ClientFieldLimits.Fields.Where(f => f.Field != nameof(Client.Province) && f.Field != nameof(Client.Country)))
                 Assert.Matches("<input asp-for=\"" + field + "\"[^>]* maxlength=\"" + max + "\"", view);
+            Assert.Contains("<partial name=\"~/Views/Clients/_CountrySelect.cshtml\" model=\"(Model.Country ?? string.Empty)\" />", view);
+            Assert.DoesNotContain("<input asp-for=\"Country\"", view);
         }
+        // The server still limits Country to its column: the list still names it, and a longer posted value is still refused.
+        Assert.Contains(ClientFieldLimits.Fields, f => f.Field == nameof(Client.Country) && f.Max == 80);
+        Assert.Equal(new[] { "Country can be at most 80 characters. This one has 81." },
+            ClientFieldLimits.Problems(new Client { FirstName = "Ava", LastName = "Chen", Email = "ava@example.test", Country = new string('x', 81) }).ToArray());
+        Assert.Empty(ClientFieldLimits.Problems(new Client { FirstName = "Ava", LastName = "Chen", Email = "ava@example.test", Country = new string('x', 80) }));
+        Assert.True(ClientCountries.All.All(country => country.Length <= 80));
         var controller = Read(@"src\IPRO.Web\Controllers\ClientsController.cs");
         Assert.Contains("if (ClientFieldLimits.Problems(client).FirstOrDefault() is { } problem)", controller);
         Assert.Contains("left out because a value is too long for its field", controller);

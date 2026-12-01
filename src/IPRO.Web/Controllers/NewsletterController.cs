@@ -124,8 +124,15 @@ public class NewsletterController : Controller
         }
 
         var result = await _aiSuggestions.DraftNewsletterAsync(topic.Trim(), await _db.AgentUsers.AsNoTracking().Where(a => a.Id == AgentId).Select(a => a.BusinessType).FirstOrDefaultAsync());
+        // 683 (audit 2026-11-26, DAT-4): a failed draft was always given back, the ones the AI service ran and billed
+        // included. After the day's first few, one that may have been billed uses a draft, and the adviser is told so.
+        var failedDraft = string.IsNullOrWhiteSpace(result.BodyHtml);
+        if (failedDraft && await IPRO.Business.Services.AiDraftAllowance.FailedAsync(_db, AgentId, result.Failure, result.InputTokens, result.OutputTokens, DateTime.UtcNow))
+        {
+            return Json(new { success = false, error = IPRO.Business.Services.AiDraftAllowance.CountedFailureMessage("newsletter") });
+        }
         // 678 (audit F-4): recorded for the adviser and for the platform; 679: a call nothing answered gives its draft back.
-        await IPRO.Business.Services.AiDraftAllowance.FinishAsync(_db, AgentId, result.InputTokens, result.OutputTokens, DateTime.UtcNow);
+        if (!failedDraft) await IPRO.Business.Services.AiDraftAllowance.FinishAsync(_db, AgentId, result.InputTokens, result.OutputTokens, DateTime.UtcNow);
 
         if (string.IsNullOrWhiteSpace(result.BodyHtml))
         {
@@ -1068,6 +1075,11 @@ public class NewsletterController : Controller
         "(GMT-08:00) Pacific Time (US & Canada)" => "Pacific",
         "(GMT-04:00) Atlantic Time (Canada)" => "Atlantic",
         "(GMT-03:30) Newfoundland" => "Newfoundland",
+        // 683 (audit 2026-11-26, D01-06): the three zones with no clock change; without these lines a send
+        // scheduled in one of them was said to be at an "Eastern" time.
+        AgentLocalTime.SaskatchewanTimeZone => "Saskatchewan time",
+        AgentLocalTime.YukonTimeZone => "Yukon time",
+        AgentLocalTime.BritishColumbiaTimeZone => "British Columbia time",
         _ => "Eastern"
     };
 }

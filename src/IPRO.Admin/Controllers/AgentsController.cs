@@ -270,6 +270,31 @@ public class AgentsController : Controller
         return RedirectToAction(nameof(Details), new { id });
     }
 
+    // 683 (audit 2026-11-26, L01-06; TODO 702 item 6): the "AI off" switch for one account. The privacy page offers
+    // "ask us to disable them on your account" and nothing in the code could. When it is on, nothing of the account's
+    // goes to the AI service: no "Draft with AI" (AiDraftAllowance.TryTakeAsync refuses, and the adviser is told AI
+    // is switched off for the account) and no nightly "why" sentence (AiDailyDigestJob). SuperAdmin only, written by
+    // its own statement and only when the value changes, and each change is in the audit log.
+    [Authorize(Policy = "SuperAdmin")]
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> SetAiOff(int id, bool off = false)
+    {
+        var agent = await _agents.GetByIdAsync(id);
+        if (agent == null) return NotFound();
+        var changed = await _db.Database.ExecuteSqlRawAsync(
+            "UPDATE `AgentUsers` SET `AiDisabled` = {0} WHERE `Id` = {1} AND `AiDisabled` <> {0}", off ? 1 : 0, id) > 0;
+        if (changed)
+            await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, off ? "AgentAiOff" : "AgentAiOn",
+                off ? $"Switched AI features off for agent '{agent.UserName}' (id {id}): nothing of this account's is sent to the AI service."
+                    : $"Switched AI features back on for agent '{agent.UserName}' (id {id}), as their package allows.");
+        TempData["Success"] = !changed
+            ? (off ? "AI features were already off for this account." : "AI features were already on for this account.")
+            : off
+                ? "AI features are off for this account: nothing of theirs is sent to the AI service, and they are told so when they try to draft with AI."
+                : "AI features are back on for this account, as their package allows.";
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
     // 593: someone lost their phone and their recovery codes. Their two-step sign-in is turned off (every
     // session of theirs ends at the next page), the reset is in the audit log, and they are emailed. The
     // account must be this agent's, as for UnlockSignIn.
@@ -448,17 +473,16 @@ public class AgentsController : Controller
             return RedirectToAction(nameof(Details), new { id });
         }
 
-        var meetingTitle = IPRO.DataAccess.WebsiteStarterFormSeeder.MeetingFormTitle;
-        var template = (await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
-                .ToListAsync(_db.WebsiteStarterForms.Where(f => f.IsActive && f.Title == meetingTitle &&
-                    (f.BusinessType == agent.BusinessType || f.BusinessType == "All"))))
-            .OrderByDescending(f => f.BusinessType == agent.BusinessType)
-            .FirstOrDefault();
+        // 683 (audit 2026-11-26, A03-06): the starter meeting form is found by its key, as sign-up finds it, no
+        // longer by the title "Request a Meeting": SuperAdmin may rename it.
+        var template = await IPRO.DataAccess.WebsiteStarterPagesHelper.MeetingFormAsync(_db, agent.BusinessType);
         if (template == null)
         {
-            TempData["Error"] = $"No active \"{meetingTitle}\" starter form exists for this agent's business type (or \"All\") -- check Starter Forms.";
+            TempData["Error"] = "No active meeting form exists in Starter Forms for this agent's business type (or \"All\"): it is the one marked \"Meeting form for new sites\".";
             return RedirectToAction(nameof(Details), new { id });
         }
+        var meetingTitle = template.Title;
+        var shippedMeetingTitle = IPRO.DataAccess.WebsiteStarterFormSeeder.MeetingFormTitle;
 
         // 584: the form the page's Form section already shows comes first. After "Start the website
         // again" an adviser can own two forms of that title (the old business type's and the new one's);
@@ -472,7 +496,7 @@ public class AgentsController : Controller
                 .Select(json => WebsiteFormSettings.FromJson(json).WebsiteFormId)
                 .ToList();
         var form = (await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
-                .ToListAsync(_db.WebsiteForms.Where(f => f.AgentUserId == id && f.IsActive && f.Title == meetingTitle)))
+                .ToListAsync(_db.WebsiteForms.Where(f => f.AgentUserId == id && f.IsActive && (f.Title == meetingTitle || f.Title == shippedMeetingTitle))))
             .OrderByDescending(f => shownFormIds.Contains(f.Id))
             .ThenBy(f => f.Id)
             .FirstOrDefault();

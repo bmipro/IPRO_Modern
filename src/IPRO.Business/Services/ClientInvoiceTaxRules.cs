@@ -12,6 +12,10 @@ namespace IPRO.Business.Services;
 public sealed record ClientInvoiceTaxRule(decimal Rate, string Region, string Source, string Note)
 {
     public bool Charges => Rate > 0;
+
+    // 683 (L01-03): true when the client's country could not be read and their Canadian province decided the tax.
+    // The Note then says so, for the invoice editor.
+    public bool CountryNeedsCorrecting { get; init; }
 }
 
 public static class ClientInvoiceTaxRules
@@ -27,23 +31,38 @@ public static class ClientInvoiceTaxRules
             code.Length == 0 ? null : active.FirstOrDefault(r => string.Equals(r.ProvinceCode?.Trim(), code, StringComparison.OrdinalIgnoreCase));
 
         var country = (client.Country ?? string.Empty).Trim();
-        if (IsUnitedStates(country))
+        if (ClientCountries.IsUnitedStates(country))
         {
             return new ClientInvoiceTaxRule(0, "US", None, "Clients in the United States are not charged Canadian tax.");
         }
-        if (country.Length > 0 && !IsCanada(country))
-        {
-            return new ClientInvoiceTaxRule(0, country, None, "Clients outside Canada are not charged tax.");
-        }
 
         var province = NormalizeProvince(client.Province);
+
+        // 683 (audit 2026-11-26, L01-03): the country was read as free text, and anything not exactly "Canada" or
+        // "CA" was outside Canada: "CAN", "CDN" or "Ontario, Canada" made an untaxed invoice, a recurring one with
+        // nobody looking, and the adviser owed tax they had not collected. The owner's rule (2026-12-01): the
+        // spellings that clearly mean Canada are Canada (ClientCountries); a country iPro knows is outside Canada
+        // and untaxed, as before; and a country it cannot read, on a client whose province is a Canadian one, no
+        // longer switches the tax off: the province wins, its tax is charged, and the note says the country needs
+        // correcting. A country it cannot read with no Canadian province is untaxed, as before.
+        var countryNote = string.Empty;
+        if (country.Length > 0 && !ClientCountries.MeansCanada(country))
+        {
+            if (ClientCountries.IsKnownOther(country) || !IsCanadianProvince(province))
+            {
+                return new ClientInvoiceTaxRule(0, country, None, "Clients outside Canada are not charged tax.");
+            }
+            countryNote = CountryProblem(client) ?? string.Empty;
+        }
+
         if (province.Length > 0)
         {
             var rate = RateFor(province);
             return rate != null
-                ? new ClientInvoiceTaxRule(rate.Rate, Region(rate), FromClient, string.Empty)
+                ? new ClientInvoiceTaxRule(rate.Rate, Region(rate), FromClient, countryNote) { CountryNeedsCorrecting = countryNote.Length > 0 }
                 : new ClientInvoiceTaxRule(0, province, None,
-                    $"There is no tax rate for the province on this client's record (\"{client.Province.Trim()}\"), so no tax is charged. Use the two-letter code, for example ON.");
+                    ($"There is no tax rate for the province on this client's record (\"{client.Province.Trim()}\"), so no tax is charged. Use the two-letter code, for example ON. " + countryNote).Trim())
+                    { CountryNeedsCorrecting = countryNote.Length > 0 };
         }
 
         var businessCountry = (business?.Country ?? string.Empty).Trim();
@@ -67,40 +86,42 @@ public static class ClientInvoiceTaxRules
 
     private static string Region(ProvinceTaxRate rate) => $"{rate.ProvinceCode} {rate.TaxLabel}".Trim();
 
+    // The BUSINESS's own country (the adviser's Profile), read as it always was. The client's country is read by
+    // ClientCountries since 683 (L01-03).
     private static bool IsCanada(string country) =>
         country.Equals("Canada", StringComparison.OrdinalIgnoreCase) || country.Equals("CA", StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsUnitedStates(string country) =>
-        country.Equals("US", StringComparison.OrdinalIgnoreCase) ||
-        country.Equals("USA", StringComparison.OrdinalIgnoreCase) ||
-        country.Equals("United States", StringComparison.OrdinalIgnoreCase) ||
-        country.Equals("United States of America", StringComparison.OrdinalIgnoreCase);
+    // 683 (L01-03): one of the thirteen provinces and territories, by code or by name (CanadianProvinces).
+    public static bool IsCanadianProvince(string? province) => CanadianProvinces.IsOne(province);
 
-    public static string NormalizeProvince(string? province)
+    // 683 (L01-03): a country iPro cannot read (not Canada, not a country it knows) on a client whose province is
+    // a Canadian one. The province then decides the tax, and the adviser is asked to correct the country.
+    public static bool CountryNeedsCorrecting(string? country, string? province)
     {
-        var value = (province ?? string.Empty).Trim().ToUpperInvariant();
-        return ProvinceAliases.TryGetValue(value, out var alias) ? alias : value;
+        var typed = (country ?? string.Empty).Trim();
+        return typed.Length > 0 && !ClientCountries.IsRecognised(typed) && IsCanadianProvince(province);
     }
 
-    private static readonly Dictionary<string, string> ProvinceAliases = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["ALBERTA"] = "AB",
-        ["BRITISH COLUMBIA"] = "BC",
-        ["MANITOBA"] = "MB",
-        ["NEW BRUNSWICK"] = "NB",
-        ["NEWFOUNDLAND"] = "NL",
-        ["NEWFOUNDLAND AND LABRADOR"] = "NL",
-        ["NORTHWEST TERRITORIES"] = "NT",
-        ["NOVA SCOTIA"] = "NS",
-        ["NUNAVUT"] = "NU",
-        ["ONTARIO"] = "ON",
-        ["PRINCE EDWARD ISLAND"] = "PE",
-        ["QUEBEC"] = "QC",
-        ["QU" + (char)0xC9 + "BEC"] = "QC",   // with the accent
-        ["SASKATCHEWAN"] = "SK",
-        ["YUKON"] = "YT",
-        // 625: what the sign-up and profile forms actually store. iPro's own billing had this gap closed in
-        // August (PayPalBillingService, F3); this list was written later from the bare names.
-        ["YUKON TERRITORY"] = "YT"
-    };
+    // The sentence the adviser reads on the client's page and in the invoice editor, or null when there is nothing
+    // to correct. One wording, kept here.
+    // (The review of 2026-12-01: it said the province's tax "is charged". On the client's page no invoice is in
+    // view, and beside a province whose rate is switched off it followed "no tax is charged". It says what is
+    // true in every case: the province decides.)
+    public static string? CountryProblem(Client client) =>
+        CountryNeedsCorrecting(client.Country, client.Province)
+            ? $"The country on this client's record (\"{client.Country.Trim()}\") is not one iPro recognises, so the province on the record ({NormalizeProvince(client.Province)}) decides the tax on their invoices. To correct it, edit the client and choose the country: Canada keeps the province's tax, a country outside Canada ends it."
+            : null;
+
+    // 683 (L01-03, the review of 2026-12-01): for a DRAFT that carries no tax although a line is ticked for it. A
+    // draft keeps the tax it was saved with: one saved while the country still switched the tax off (before this
+    // rule, or by the recurring schedule) holds none, and nothing works it out again but Edit and Save. Its page
+    // must not say the province's tax is on it. Null when the client's country is fine.
+    public static string? UntaxedDraftProblem(Client client) =>
+        CountryNeedsCorrecting(client.Country, client.Province)
+            ? $"This draft was saved without tax. The country on this client's record (\"{client.Country.Trim()}\") is not one iPro recognises, so the province on the record ({NormalizeProvince(client.Province)}) now decides the tax. Open Edit and save the draft to work the tax out again before you send it."
+            : null;
+
+    // 683 (L01-03, the review of 2026-12-01): the reading itself lives in CanadianProvinces (IPRO.Entities), so the
+    // contact importer reads a province the same way. The answers are the ones this method always gave.
+    public static string NormalizeProvince(string? province) => CanadianProvinces.Normalize(province);
 }

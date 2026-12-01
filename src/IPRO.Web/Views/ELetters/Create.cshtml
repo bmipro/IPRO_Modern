@@ -93,11 +93,25 @@
               <button type="button" id="selectAllClients" class="btn btn-sm btn-link p-0">Select all</button>
               <button type="button" id="clearAllClients" class="btn btn-sm btn-link p-0">Clear all</button>
             </div>
+            @* 683 (audit 2026-11-26, W05-08): Select all ticks the people who subscribed to the adviser's mailings.
+               It used to tick everyone listed, a website lead who never asked for mail included. The page then
+               says how many it left out and offers the one way to tick them too; ticking people one at a time
+               works as it always did. The words are GroupSendAudience's (one place); the script fills in the numbers. *@
+            <div id="leftOutNote" class="alert alert-warning py-2 px-3 mb-2" role="status" hidden
+                 data-one="@(IPRO.Business.Services.GroupSendAudience.NotSubscribedOne), so they were not selected."
+                 data-many="@(IPRO.Business.Services.GroupSendAudience.NotSubscribedMany), so they were not selected.">
+              <div id="leftOutText" class="small fw-semibold"></div>
+              <div class="small">@IPRO.Business.Services.GroupSendAudience.IncludeAdvice</div>
+              <button type="button" id="selectNotSubscribed" class="btn btn-sm btn-outline-dark mt-2">@IPRO.Business.Services.GroupSendAudience.SelectThemToo</button>
+            </div>
             <div class="client-checklist border rounded-3 p-2">
               @foreach (var client in clients)
               {
                 var name = $"{client.FirstName} {client.LastName}".Trim();
-                <div class="form-check client-row" data-search="@($"{name} {client.Email}".ToLowerInvariant())">
+                // 683 (W05-08): which group buttons tick this row. Opted out of all email: neither (a letter never reaches them).
+                var audience = IPRO.Business.Services.GroupSendAudience.HasOptedOut(client) ? "opted-out"
+                    : IPRO.Business.Services.GroupSendAudience.IsNotSubscribed(client) ? "not-subscribed" : "subscribed";
+                <div class="form-check client-row" data-search="@($"{name} {client.Email}".ToLowerInvariant())" data-audience="@audience">
                   <input class="form-check-input client-check" type="checkbox" name="clientIds" value="@client.Id" id="client_@client.Id" data-name="@name" checked="@(posted?.ClientIds.Contains(client.Id) == true ? "checked" : null)" />
                   <label class="form-check-label" for="client_@client.Id">@name <span class="text-muted small">@client.Email</span></label>
                 </div>
@@ -247,13 +261,44 @@
   }
   var selectAll = document.getElementById('selectAllClients');
   var clearAll = document.getElementById('clearAllClients');
+  // 683 (audit 2026-11-26, W05-08): Select all ticks the subscribers among the rows the search shows, and the
+  // note says how many others it left out; "Select them too" ticks those. A row whose client opted out of all
+  // email is ticked by neither. Each row says which it is (data-audience, set by the server).
+  var leftOutNote = document.getElementById('leftOutNote');
+  var leftOutText = document.getElementById('leftOutText');
+  var selectNotSubscribed = document.getElementById('selectNotSubscribed');
+  function shownRows(audience) {
+    return Array.prototype.slice.call(document.querySelectorAll('.client-row:not([style*="none"])'))
+      .filter(function (row) { return row.getAttribute('data-audience') === audience; });
+  }
+  function box(row) { return row.querySelector('input[type=checkbox]'); }
+  function tellLeftOut() {
+    if (!leftOutNote) return;
+    var others = shownRows('not-subscribed');
+    var leftOut = others.filter(function (row) { return !box(row).checked; }).length;
+    leftOutNote.hidden = leftOut === 0;
+    if (leftOut === 0) return;
+    var words = leftOutNote.getAttribute(leftOut === 1 ? 'data-one' : 'data-many');
+    leftOutText.textContent = words.replace('{0}', leftOut).replace('{1}', shownRows('subscribed').length + others.length);
+  }
   if (selectAll) selectAll.addEventListener('click', function () {
-    document.querySelectorAll('.client-row:not([style*="none"]) input[type=checkbox]').forEach(function (cb) { cb.checked = true; });
+    shownRows('subscribed').forEach(function (row) { box(row).checked = true; });
+    tellLeftOut();
+    debouncedRefresh();
+  });
+  if (selectNotSubscribed) selectNotSubscribed.addEventListener('click', function () {
+    shownRows('not-subscribed').forEach(function (row) { box(row).checked = true; });
+    tellLeftOut();
     debouncedRefresh();
   });
   if (clearAll) clearAll.addEventListener('click', function () {
     document.querySelectorAll('.client-checklist input[type=checkbox]').forEach(function (cb) { cb.checked = false; });
+    if (leftOutNote) leftOutNote.hidden = true;
     debouncedRefresh();
+  });
+  // A box ticked or unticked by hand while the note is showing keeps its number right.
+  document.querySelectorAll('.client-check').forEach(function (cb) {
+    cb.addEventListener('change', function () { if (leftOutNote && !leftOutNote.hidden) tellLeftOut(); });
   });
 
   refreshPreview();

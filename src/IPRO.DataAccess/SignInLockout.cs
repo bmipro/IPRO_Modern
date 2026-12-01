@@ -29,6 +29,15 @@ namespace IPRO.DataAccess;
 // which names exist. The sign-in pages also answer every refusal no sooner than PadFailure after the
 // request began, so the work an existing account costs (a password hash, a few more statements) does
 // not show in the time either.
+//
+// 683 (audit 2026-11-26, D02-04; the owner 2026-12-01). The lock is the account's, whoever typed the wrong
+// passwords, so anyone who knew a sign-in name could keep its holder out without end: five wrong passwords every
+// 15 minutes. A browser that has signed in to the account before (the sign-in pages set a signed mark in it, see
+// KnownBrowsers in IPRO.Web) may now still try the password while the account is locked, under an allowance of its
+// own: the same five in a row, then 15 minutes, counted against THAT mark in SignInNameLocks (key "known:" and
+// the mark's random id), never against the account. A right password signs the person in and leaves the account's
+// lock to run out, so the stranger gains nothing; a wrong one costs only that browser's own tries. Every other
+// browser is locked out exactly as before. The count is a database row: a restart changes nothing.
 public static class SignInLockout
 {
     public const int WrongPasswordsBeforeLock = 5;
@@ -47,8 +56,12 @@ public static class SignInLockout
     // `candidates` are the accounts the name finds on this sign-in page (usually one; a client with two
     // advisers has a row at each); none means the name is no account. A locked account's password is
     // never checked: during a lock the right password and a wrong one get the same answer.
+    //
+    // 683 (D02-04): except from a browser known for that account. `knownBrowser` holds, for each account this
+    // browser has signed in to before, the id of its mark; none given, or no mark for a locked account, and the
+    // lock answers as it always did.
     public static async Task<SignInAttempt> TryAsync(IPRODbContext db, SignInDoor door, string? name,
-        IReadOnlyList<SignInCandidate> candidates, DateTime now)
+        IReadOnlyList<SignInCandidate> candidates, DateTime now, IReadOnlyDictionary<SignInAccount, string>? knownBrowser = null)
     {
         if (candidates.Count == 0)
         {
@@ -63,10 +76,13 @@ public static class SignInLockout
         }
 
         var open = new List<SignInCandidate>();
+        // 683 (D02-04): locked accounts whose password is checked all the same, on a known browser's own count.
+        var throughLock = new List<(SignInCandidate Candidate, string MarkKey)>();
         var anyLocked = false;
         foreach (var candidate in candidates)
         {
             if (await BeginAsync(db, Target.Of(candidate.Account), now)) open.Add(candidate);
+            else if (KnownKey(knownBrowser, candidate.Account) is { } markKey && await BeginKnownAsync(db, markKey, now)) throughLock.Add((candidate, markKey));
             else anyLocked = true;
         }
 
@@ -83,9 +99,51 @@ public static class SignInLockout
         foreach (var c in open.Except(matched))
             if (await FailedAsync(db, Target.Of(c.Account), now)) newlyLocked.Add(c.Account);
 
-        return matched.Count > 0
-            ? SignInAttempt.Allowed(matched.Select(c => c.Account).ToList(), newlyLocked, ended)
+        // 683 (D02-04): the known browser's tries. Right: signed in; the mark's count is forgotten and the account's
+        // own count and lock are left exactly as they are (clearing them would hand whoever locked the account five
+        // new guesses each time its holder signs in). Wrong: counted against the mark alone; its fifth locks the
+        // mark for 15 minutes, and only then does this browser read the lock sentence too.
+        var signedInThroughLock = new List<SignInAccount>();
+        foreach (var (known, ownCount) in throughLock)
+        {
+            if (known.PasswordMatches())
+            {
+                await db.Database.ExecuteSqlRawAsync("DELETE FROM `SignInNameLocks` WHERE `NameKey` = {0}", ownCount);
+                signedInThroughLock.Add(known.Account);
+            }
+            else if (await FailedAsync(db, Target.Name(ownCount), now))
+            {
+                anyLocked = true;
+            }
+        }
+
+        var all = matched.Select(c => c.Account).Concat(signedInThroughLock).ToList();
+        return all.Count > 0
+            ? SignInAttempt.Allowed(all, newlyLocked, ended, signedInThroughLock)
             : SignInAttempt.Refused(newlyLocked, unknownLockedNow: false, locked: anyLocked || newlyLocked.Count > 0);
+    }
+
+    // 683 (D02-04): the SignInNameLocks key of a known browser's own count, or null when this browser has no mark
+    // for the account. The id is the random one inside the signed mark (32 letters and digits); anything else is
+    // no mark.
+    public const string KnownKeyPrefix = "known:";
+
+    private static string? KnownKey(IReadOnlyDictionary<SignInAccount, string>? knownBrowser, SignInAccount account)
+    {
+        if (knownBrowser == null || !knownBrowser.TryGetValue(account, out var markId)) return null;
+        if (string.IsNullOrEmpty(markId) || markId.Length > 64 || !markId.All(char.IsAsciiLetterOrDigit)) return null;
+        return KnownKeyPrefix + markId;
+    }
+
+    // Takes one of a known browser's own attempts during a lock: counted like a name that is no account (the same
+    // table and the same two statements), so its fifth wrong password locks the mark, not the account.
+    private static async Task<bool> BeginKnownAsync(IPRODbContext db, string markKey, DateTime now)
+    {
+        await ForgetOldNamesAsync(db, now);
+        await db.Database.ExecuteSqlRawAsync(
+            "INSERT INTO `SignInNameLocks` (`NameKey`, `FailedSignInCount`, `SignInLockedUntil`, `LastFailedAt`) " +
+            "VALUES ({0}, 0, NULL, {1}) ON DUPLICATE KEY UPDATE `NameKey` = `NameKey`", markKey, now);
+        return await BeginAsync(db, Target.Name(markKey), now);
     }
 
     // The name as an account is found by it: trimmed, and the same letters whatever their case -- compared
@@ -169,6 +227,10 @@ public static class SignInLockout
                 account.Kind, account.Id, door, visitor ?? "unknown");
         foreach (var account in attempt.LockEndedNow)
             LogCleared(logger, account, "the right password, checked at the same moment as the wrong one that locked it");
+        // 683 (D02-04): the lock stays in force for everyone else; this says its holder got in all the same.
+        foreach (var account in attempt.SignedInThroughLock)
+            logger.LogWarning("Signed in while the sign-in was locked, from a browser that had signed in to it before: {Kind} {Id} on the {Door} sign-in, from {Visitor}",
+                account.Kind, account.Id, door, visitor ?? "unknown");
         if (attempt.UnknownNameLockedNow)
             logger.LogWarning("Sign-in locked for 15 minutes after 5 wrong passwords in a row: a name that is no account, on the {Door} sign-in, last try from {Visitor}",
                 door, visitor ?? "unknown");
@@ -265,14 +327,18 @@ public sealed class SignInAttempt
     public IReadOnlyList<SignInAccount> LockEndedNow { get; private init; } = Array.Empty<SignInAccount>();
     // This attempt locked a name that is no account (logged, nobody to email).
     public bool UnknownNameLockedNow { get; private init; }
+    // 683 (D02-04): the accounts among Matched whose sign-in was locked and whose password was checked all the
+    // same, because this browser had signed in to them before (logged). Their lock is still in force.
+    public IReadOnlyList<SignInAccount> SignedInThroughLock { get; private init; } = Array.Empty<SignInAccount>();
 
     public bool Succeeded => Matched.Count > 0;
 
     // `lockedNow`: another account of the same name that this password missed, and locked. `lockEnded`:
-    // a lock this right password ended (SucceededAsync).
+    // a lock this right password ended (SucceededAsync). `throughLock`: see SignedInThroughLock.
     public static SignInAttempt Allowed(IReadOnlyList<SignInAccount> matched, IReadOnlyList<SignInAccount>? lockedNow = null,
-        IReadOnlyList<SignInAccount>? lockEnded = null) =>
-        new() { Matched = matched, LockedNow = lockedNow ?? Array.Empty<SignInAccount>(), LockEndedNow = lockEnded ?? Array.Empty<SignInAccount>() };
+        IReadOnlyList<SignInAccount>? lockEnded = null, IReadOnlyList<SignInAccount>? throughLock = null) =>
+        new() { Matched = matched, LockedNow = lockedNow ?? Array.Empty<SignInAccount>(), LockEndedNow = lockEnded ?? Array.Empty<SignInAccount>(),
+            SignedInThroughLock = throughLock ?? Array.Empty<SignInAccount>() };
 
     public static SignInAttempt Refused(IReadOnlyList<SignInAccount> lockedNow, bool unknownLockedNow, bool locked = true) =>
         new() { LockedNow = lockedNow, UnknownNameLockedNow = unknownLockedNow, Locked = locked };

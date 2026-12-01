@@ -48,6 +48,11 @@ public class AgentUser
     public DateTime? SuspendedAt { get; set; }
     public DateTime? DataReviewDueAt { get; set; }
     public DateTime? DataReviewNoticeSentAt { get; set; }
+    // 683 (audit 2026-11-26, L01-06; TODO 702 item 6): SuperAdmin's "AI off" switch for this account (the privacy
+    // page's "ask us to disable them on your account"). When set, nothing of the account's is sent to the AI
+    // service: no drafts (AiDraftAllowance.TryTakeAsync) and no nightly "why" sentence (AiDailyDigestJob).
+    // Written only by SuperAdmin's own statement (AgentsController.SetAiOff); a save of this row never writes it.
+    public bool AiDisabled { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? LastLoginAt { get; set; }
     // Null = not on a trial. Set at registration when the picked package is a trial package.

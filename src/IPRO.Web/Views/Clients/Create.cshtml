@@ -132,7 +132,8 @@
     </div>
     <div class="col-md-4">
       <label asp-for="Country" class="form-label fw-semibold">Country</label>
-      <input asp-for="Country" class="form-control" placeholder="Canada" maxlength="80"/>
+      @* 683 (audit 2026-11-26, L01-03): a pick-list, no longer a text box (the partial says why). *@
+      <partial name="~/Views/Clients/_CountrySelect.cshtml" model="(Model.Country ?? string.Empty)" />
     </div>
   </div>
 

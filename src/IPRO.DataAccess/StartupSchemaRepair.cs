@@ -1230,6 +1230,25 @@ public static class StartupSchemaRepair
         await EnsureAdviserIndexesAsync(db);
     }
 
+    // 683 (audit 2026-11-26, L01-03; the owner's decision 20 of 2026-12-01): a client's Country was free text and
+    // the tax on the adviser's invoices read it, so "CAN", "CDN" or "Ontario, Canada" made untaxed invoices. The
+    // rule now reads those spellings as Canada (ClientCountries.MeansCanada) and the forms and the import store
+    // "Canada"; this corrects the rows stored before, and ONLY the spellings the owner approved: Canada, CAN and
+    // CDN in any capitals, with or without full stops at the end. Narrower than MeansCanada on purpose: "CA" is
+    // left as typed (the rule reads it as Canada, as it always did, but an adviser may have meant California and
+    // the text prints on documents), and so is "<something>, Canada" ("Ontario, Canada" on a record with no
+    // province is the only place that says Ontario). Any other value is left as typed. UpdatedAt is not touched
+    // (the adviser changed nothing). Issued invoices are not touched.
+    // Idempotent: a corrected row is exactly 'Canada' and no longer matches.
+    public static async Task<int> CorrectClientCountriesThatMeanCanadaAsync(IPRODbContext db)
+    {
+        return await db.Database.ExecuteSqlRawAsync(@"
+    UPDATE `Clients`
+    SET `Country` = 'Canada'
+    WHERE CAST(`Country` AS BINARY) <> CAST('Canada' AS BINARY)
+      AND LOWER(TRIM(TRIM(TRAILING '.' FROM TRIM(`Country`)))) IN ('canada', 'can', 'cdn');");
+    }
+
     // 481 (2026-09-12): a Queued recipient row under a letter or card that is already Sent or Failed
     // is a contradiction the sweep never resolves -- the parent is finished, so nothing will pick the
     // row up again. It happened when the parent was saved (already due) before its recipient rows
@@ -1420,8 +1439,25 @@ public static class StartupSchemaRepair
         }
     }
 
+    // 683 (audit 2026-11-26, A03-02, D02-03, A03-06): what iPro ships and has already put into the library
+    // (SeededItem, SeedLedger). The starter article, starter form and website template seeders read and write it,
+    // so it must exist before the first of them runs, in both apps: the article and the form steps below call it.
+    public static async Task EnsureSeededItemsSchemaAsync(IPRODbContext db)
+    {
+        await db.Database.ExecuteSqlRawAsync(@"
+    CREATE TABLE IF NOT EXISTS `SeededItems` (
+        `Id` int NOT NULL AUTO_INCREMENT,
+        `Kind` varchar(40) CHARACTER SET utf8mb4 NOT NULL,
+        `SeedKey` varchar(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+        `SeededAt` datetime(6) NOT NULL,
+        PRIMARY KEY (`Id`),
+        UNIQUE KEY `IX_SeededItems_Kind_SeedKey` (`Kind`, `SeedKey`)
+    ) CHARACTER SET=utf8mb4;");
+    }
+
     public static async Task EnsureWebsiteStarterArticleSchemaAsync(IPRODbContext db)
     {
+        await EnsureSeededItemsSchemaAsync(db);   // 683 (A03-02): the seeder that follows reads it
         await db.Database.ExecuteSqlRawAsync(@"
     CREATE TABLE IF NOT EXISTS `WebsiteStarterArticles` (
         `Id` int NOT NULL AUTO_INCREMENT,
@@ -1442,6 +1478,7 @@ public static class StartupSchemaRepair
 
     public static async Task EnsureWebsiteStarterFormSchemaAsync(IPRODbContext db)
     {
+        await EnsureSeededItemsSchemaAsync(db);   // 683 (A03-06): the seeder that follows reads it
         await db.Database.ExecuteSqlRawAsync(@"
     CREATE TABLE IF NOT EXISTS `WebsiteStarterForms` (
         `Id` int NOT NULL AUTO_INCREMENT,
@@ -1482,6 +1519,9 @@ public static class StartupSchemaRepair
         PRIMARY KEY (`Id`),
         KEY `idx_website_starter_form_field_options_field` (`WebsiteStarterFormFieldId`)
     ) CHARACTER SET=utf8mb4;");
+
+        // 683 (A03-06): the key of the form a new site's Request Meeting page gets (WebsiteStarterForm.SystemKey).
+        await EnsureTableColumnAsync(db, "WebsiteStarterForms", "SystemKey", "ALTER TABLE `WebsiteStarterForms` ADD COLUMN `SystemKey` varchar(40) CHARACTER SET utf8mb4 NOT NULL DEFAULT ''");
     }
 
     public static async Task EnsurePollSchemaAsync(IPRODbContext db)
@@ -1856,11 +1896,15 @@ public static class StartupSchemaRepair
         `AgentUserId` int NOT NULL,
         `Date` datetime(6) NOT NULL,
         `CallCount` int NOT NULL,
+        `FailedCount` int NOT NULL DEFAULT 0,
         `InputTokens` bigint NOT NULL,
         `OutputTokens` bigint NOT NULL,
         `UpdatedAt` datetime(6) NOT NULL,
         PRIMARY KEY (`AgentUserId`, `Date`)
     ) CHARACTER SET=utf8mb4;");
+
+        // 683 (audit 2026-11-26, DAT-4): the failed drafts of an account's day (AiDraftAllowance.FailedAsync).
+        await EnsureTableColumnAsync(db, "AiAdviserDailyUsages", "FailedCount", "ALTER TABLE `AiAdviserDailyUsages` ADD COLUMN `FailedCount` int NOT NULL DEFAULT 0");
     }
 
     // 683 (audit 2026-11-26, W01-03): the welcome email a sign-up is owed until its subscription starts
@@ -1912,6 +1956,7 @@ public static class StartupSchemaRepair
         `ClientId` int NOT NULL,
         `Kind` varchar(20) CHARACTER SET utf8mb4 NOT NULL,
         `TokenHash` varchar(64) CHARACTER SET utf8mb4 NOT NULL,
+        `SentToHash` varchar(64) CHARACTER SET utf8mb4 NULL,
         `SourceDomain` varchar(255) CHARACTER SET utf8mb4 NOT NULL,
         `CreatedAt` datetime(6) NOT NULL,
         `ExpiresAt` datetime(6) NOT NULL,
@@ -1921,6 +1966,10 @@ public static class StartupSchemaRepair
         KEY `IX_EmailSignupConfirmations_ClientId_Kind_CreatedAt` (`ClientId`, `Kind`, `CreatedAt`),
         KEY `IX_EmailSignupConfirmations_AgentUserId` (`AgentUserId`)
     ) CHARACTER SET=utf8mb4;");
+
+        // 683 (audit 2026-11-26, EML-3): the address a confirmation was sent to (a hash; SignupConfirmations.AddressKey).
+        await EnsureTableColumnAsync(db, "EmailSignupConfirmations", "SentToHash",
+            "ALTER TABLE `EmailSignupConfirmations` ADD COLUMN `SentToHash` varchar(64) CHARACTER SET utf8mb4 NULL");
     }
 
     // 646: keep my own website (AgentOwnWebsite). A table of its own and NOT columns on AgentUsers or
@@ -2225,6 +2274,8 @@ public static class StartupSchemaRepair
             await EnsureTableColumnAsync(db, "AgentUsers", "SuspendedAt", "ALTER TABLE `AgentUsers` ADD COLUMN `SuspendedAt` datetime(6) NULL");
             await EnsureTableColumnAsync(db, "AgentUsers", "DataReviewDueAt", "ALTER TABLE `AgentUsers` ADD COLUMN `DataReviewDueAt` datetime(6) NULL");
             await EnsureTableColumnAsync(db, "AgentUsers", "DataReviewNoticeSentAt", "ALTER TABLE `AgentUsers` ADD COLUMN `DataReviewNoticeSentAt` datetime(6) NULL");
+            // 683 (audit 2026-11-26, L01-06; TODO 702 item 6): SuperAdmin's "AI off" switch for one account (AgentUser.AiDisabled).
+            await EnsureTableColumnAsync(db, "AgentUsers", "AiDisabled", "ALTER TABLE `AgentUsers` ADD COLUMN `AiDisabled` tinyint(1) NOT NULL DEFAULT 0");
         }
         finally
         {
@@ -2343,6 +2394,16 @@ public static class StartupSchemaRepair
     CREATE TABLE IF NOT EXISTS `GoogleRevocations` (
         `Id` int NOT NULL AUTO_INCREMENT,
         `EncryptedRefreshToken` longtext CHARACTER SET utf8mb4 NOT NULL,
+        `CreatedAt` datetime(6) NOT NULL,
+        `Attempts` int NOT NULL,
+        `LastAttemptAt` datetime(6) NULL,
+        PRIMARY KEY (`Id`)
+    ) CHARACTER SET=utf8mb4;");
+        // 683 (audit 2026-11-26, D01-02): a deleted adviser's Stripe account, owed a disconnect (StripeDeauthorization).
+        await db.Database.ExecuteSqlRawAsync(@"
+    CREATE TABLE IF NOT EXISTS `StripeDeauthorizations` (
+        `Id` int NOT NULL AUTO_INCREMENT,
+        `ExternalAccountId` varchar(100) CHARACTER SET utf8mb4 NOT NULL,
         `CreatedAt` datetime(6) NOT NULL,
         `Attempts` int NOT NULL,
         `LastAttemptAt` datetime(6) NULL,

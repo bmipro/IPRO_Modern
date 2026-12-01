@@ -26,6 +26,16 @@ public static class ReferralProgram
 {
     // 678 (audit C-4): how far after the first payment the second must come to count as the monthly renewal.
     public const int RenewalMinDays = 25;
+    // 683 (audit 2026-11-26, PAY-6): a friend who moved to an annual plan earns this many days after their first
+    // regular payment on it, still subscribed (the annual rule).
+    public const int AnnualEarnDays = 30;
+    // 683 (audit 2026-11-26, PAY-6): how long a referral stays open while the friend has no subscription because a
+    // downgrade or a switch of term that iPro scheduled has ended the old one and waits for their PayPal approval.
+    public const int PlanChangeGraceDays = 30;
+    // The words PayPalBillingService.ChangeInvoiceRecurringLabel puts on an upgrade's one-time prorated charge, and
+    // the words every setup-fee line of a checkout carries (CreateInvoiceAsync, PromotionInvoiceText.Setup, SetupLabel).
+    internal const string UpgradeChargeLineMark = "one-time prorated difference";
+    internal const string SetupFeeLineMark = "one-time setup fee";
 
     public const string SignupBaseUrlSetting = "Referrals:SignupBaseUrl";
     public const string DefaultSignupBaseUrl = "https://www.iproadvisers.com";
@@ -342,7 +352,7 @@ public static class ReferralProgram
         {
             var friendExists = await db.AgentUsers.AnyAsync(a => a.Id == r.FriendAgentUserId);
             var billings = await db.Billings.AsNoTracking().Where(b => b.AgentUserId == r.FriendAgentUserId).ToListAsync();
-            var paid = await db.Invoices.AsNoTracking()
+            var paid = await db.Invoices.AsNoTracking().Include(i => i.LineItems)
                 .Where(i => i.AgentUserId == r.FriendAgentUserId && i.IsPaid && i.Total > 0m && i.IssuedAt >= r.SignedUpAt)
                 .OrderBy(i => i.IssuedAt)
                 .ToListAsync();
@@ -355,12 +365,68 @@ public static class ReferralProgram
                 .Where(l => l.Description == PayPalBillingService.WebsiteSetupFeeLine)
                 .Select(l => l.InvoiceId)
                 .ToListAsync();
-            var renewals = paid
-                .Where(i => (r.GiftBillingId == null || i.BillingId == r.GiftBillingId) && !setupFeeInvoices.Contains(i.Id))
+            // 683 (audit 2026-11-26, PAY-6): only the gift subscription's own invoices counted, so a friend who upgraded,
+            // switched term or finished a scheduled downgrade before the second payment never earned the reward. A
+            // regular period payment on a LATER subscription counts now. What still never counts, on any subscription:
+            // the website setup fee (above), and an upgrade's one-time prorated charge: the first invoice of the
+            // subscription an upgrade started (BeginPaidChangeAsync writes it before anything else, $0 or not), or any
+            // invoice that carries the upgrade's own line.
+            var upgradeBillings = await db.SubscriptionChanges.AsNoTracking()
+                .Where(c => c.AgentUserId == r.FriendAgentUserId && c.ChangeType == SubscriptionChangeType.Upgrade && c.BillingId != null)
+                .Select(c => c.BillingId!.Value)
+                .ToListAsync();
+            var upgradeCharges = upgradeBillings.Count == 0
+                ? new List<int>()
+                : await db.Invoices.AsNoTracking()
+                    .Where(i => upgradeBillings.Contains(i.BillingId))
+                    .GroupBy(i => i.BillingId)
+                    .Select(g => g.Min(i => i.Id))
+                    .ToListAsync();
+            var regular = paid
+                .Where(i => !setupFeeInvoices.Contains(i.Id)
+                    && !upgradeCharges.Contains(i.Id)
+                    && !i.LineItems.Any(l => l.Description.Contains(UpgradeChargeLineMark, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
+            // The friend's first subscription keeps the rule it had (its sign-up invoice is their first payment). On a
+            // later one, a checkout invoice that carries a setup fee is a payment only once PayPal's two sales are both
+            // on it (the fee and the first period): when the first period starts later (a re-subscription inside time
+            // already paid for), the fee's sale alone settles that invoice and the period gets an invoice of its own
+            // when PayPal takes it. Counted this way a period is never counted before it is paid, nor twice.
+            var firstBillingId = r.GiftBillingId ?? regular.FirstOrDefault()?.BillingId;
+            regular = regular
+                .Where(i => i.BillingId == firstBillingId
+                    || !i.LineItems.Any(l => l.Amount > 0m && l.Description.Contains(SetupFeeLineMark, StringComparison.OrdinalIgnoreCase))
+                    || Sales(i).Count == 2)
+                .ToList();
+            // A payment on an annual subscription is never "the second monthly payment": a friend who moved to an
+            // annual plan earns under the annual rule below.
+            var annualBillings = billings.Where(b => b.Period == BillingPeriod.Annually).Select(b => b.Id).ToHashSet();
+            var renewals = regular.Where(i => !annualBillings.Contains(i.BillingId)).ToList();
             var isEarned = r.FriendPeriod == BillingPeriod.Annually
                 ? paid.Count >= 1 && subscribed && now >= paid[0].IssuedAt.AddDays(30)
                 : subscribed && renewals.Count >= 2 && renewals[^1].IssuedAt >= renewals[0].IssuedAt.AddDays(ReferralProgram.RenewalMinDays);
+            if (!isEarned && r.FriendPeriod != BillingPeriod.Annually
+                && billings.Any(b => b.Status == BillingStatus.Active && b.Period == BillingPeriod.Annually))
+            {
+                // Joined monthly, on an annual plan now: AnnualEarnDays after their first regular payment on an annual
+                // subscription (not after the monthly payment before it: the year must be paid, and 30 days old).
+                var annualPayments = regular.Where(i => annualBillings.Contains(i.BillingId)).ToList();
+                isEarned = annualPayments.Count >= 1 && now >= annualPayments[0].IssuedAt.AddDays(AnnualEarnDays);
+            }
+            if (isEarned && regular.Select(i => i.BillingId).Distinct().Count() > 1)
+            {
+                // The same-payer block was asked once, of the subscription the friend joined with. The payments that
+                // earn the reward are now on more than one subscription, so it is asked again of the one they pay on
+                // today, before anything is earned: a friend who moved to the referrer's own PayPal earns nothing.
+                var samePayer = await SamePayerAsync(db, payers, r);
+                if (samePayer == null) continue;   // PayPal could not be asked; next hour
+                if (samePayer == true)
+                {
+                    Close(r, ReferralStages.Voided, "Blocked: the friend pays iPro from the referrer's own PayPal account.", "automatic", now);
+                    blocked++;
+                    continue;
+                }
+            }
             if (isEarned)
             {
                 r.Stage = ReferralStages.Earned;
@@ -374,8 +440,14 @@ public static class ReferralProgram
             }
             else if (!subscribed && billings.OrderByDescending(b => b.CreatedAt).FirstOrDefault()?.Status is BillingStatus.Cancelled or BillingStatus.Expired)
             {
-                Close(r, ReferralStages.NotEarned, "The friend's subscription ended before the reward was earned.", string.Empty, now);
-                notEarned++;
+                // 683 (audit 2026-11-26, PAY-6): a scheduled downgrade or switch of term ends the old subscription and
+                // waits for the friend's approval at PayPal; this run closed the referral for good within the hour,
+                // as if they had left. It stays open for PlanChangeGraceDays; a friend who cancels still closes it.
+                if (!await FinishingScheduledChangeAsync(db, r.FriendAgentUserId, now))
+                {
+                    Close(r, ReferralStages.NotEarned, "The friend's subscription ended before the reward was earned.", string.Empty, now);
+                    notEarned++;
+                }
             }
             r.UpdatedAt = now;
         }
@@ -449,6 +521,27 @@ public static class ReferralProgram
         var referrerPayer = await payers.PayerAsync(referrerSubscription);
         if (!referrerPayer.Reached) return null;
         return friendPayer.PayerId.Length > 0 && string.Equals(friendPayer.PayerId, referrerPayer.PayerId, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // 683 (audit 2026-11-26, PAY-6): the friend is between the two halves of a change iPro scheduled: the newest
+    // applied scheduled downgrade or switch of term (ScheduleDowngradeAsync writes ProratedCredit = 0; a convert carries
+    // its credit and is already complete) is inside the grace period and nothing has answered it since. The same test
+    // as the setup-fee waiver in PayPalBillingService.CreateSubscriptionAsync: a later subscription that started, or
+    // a cancellation that is not the old subscription's own ending, is the friend's answer.
+    private static async Task<bool> FinishingScheduledChangeAsync(IPRODbContext db, int friendAgentUserId, DateTime now)
+    {
+        var since = now.AddDays(-PlanChangeGraceDays);
+        var applied = await db.SubscriptionChanges.AsNoTracking()
+            .Where(c => c.AgentUserId == friendAgentUserId && c.Status == SubscriptionChangeStatus.Applied && c.AppliedAt != null && c.AppliedAt >= since)
+            .ToListAsync();
+        var scheduled = applied
+            .Where(c => c.ChangeType == SubscriptionChangeType.Downgrade && c.ProratedCredit == 0m)
+            .OrderByDescending(c => c.AppliedAt)
+            .FirstOrDefault();
+        if (scheduled == null) return false;
+        return !applied.Any(c => c.AppliedAt > scheduled.AppliedAt &&
+            (c.ChangeType == SubscriptionChangeType.Subscribe || c.ChangeType == SubscriptionChangeType.Upgrade ||
+             (c.ChangeType == SubscriptionChangeType.Cancel && !(c.BillingId.HasValue && scheduled.BillingId.HasValue && c.BillingId == scheduled.BillingId))));
     }
 
     private static void Close(Referral r, string stage, string reason, string by, DateTime now)

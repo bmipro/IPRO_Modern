@@ -76,7 +76,9 @@ public class AccountController : Controller
         var candidates = new List<SignInCandidate>();
         if (user != null) candidates.Add(new SignInCandidate(new SignInAccount(SignInAccountKind.Adviser, user.Id), () => _agents.PasswordMatches(user, password)));
         if (member != null) candidates.Add(new SignInCandidate(new SignInAccount(SignInAccountKind.TeamMember, member.Id), () => TeamPasswordMatches(member, password)));
-        var attempt = await SignInLockout.TryAsync(_db, SignInDoor.Portal, username, candidates, DateTime.UtcNow);
+        // 683 (audit 2026-11-26, D02-04): a browser that has signed in to the account before may still try its
+        // password while the account is locked, on five tries of its own (KnownBrowsers); anyone else is locked out.
+        var attempt = await SignInLockout.TryAsync(_db, SignInDoor.Portal, username, candidates, DateTime.UtcNow, KnownBrowserFor(user, member));
         NoteLocks(attempt, SignInDoor.Portal);
 
         var agentSignsIn = user != null && attempt.Matched.Contains(new SignInAccount(SignInAccountKind.Adviser, user.Id));
@@ -99,6 +101,7 @@ public class AccountController : Controller
         if (twoStep.Next != null) return twoStep.Next;
         var props = PortalSignIn.Session(rememberMe);
         await SignInAgentAsync(user, props, twoStep.Stamp);
+        KnownBrowsers.Remember(HttpContext, new SignInAccount(SignInAccountKind.Adviser, user.Id), user.PasswordHash);   // 683 (D02-04)
         await _agents.UpdateLastLoginAsync(user.Id);
         if (user.MustChangePassword) return RedirectToAction(nameof(ChangePassword));
         if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
@@ -245,6 +248,8 @@ public class AccountController : Controller
                 ExpiresUtc = DateTimeOffset.UtcNow.AddHours(8)
             };
             await SignInAgentAsync(user, props, twoStep.Stamp);
+            // 683 (D02-04): signed in with the new password; a mark made under the old one is no mark any more.
+            KnownBrowsers.Remember(HttpContext, new SignInAccount(SignInAccountKind.Adviser, user.Id), user.PasswordHash);
         }
         // Explicit path, not RedirectToAction("Index", "Dashboard") - that generates "/" because
         // Dashboard/Index are the default route's default values, and "/" on an agent's own
@@ -1025,7 +1030,7 @@ public class AccountController : Controller
             var check = string.IsNullOrWhiteSpace(currentPassword) ? null
                 : await SignInLockout.TryAsync(_db, SignInDoor.Portal, agent.UserName,
                     new[] { new SignInCandidate(new SignInAccount(SignInAccountKind.Adviser, agent.Id), () => _agents.PasswordMatches(agent, currentPassword!)) },
-                    DateTime.UtcNow);
+                    DateTime.UtcNow, KnownBrowserFor(agent, null));   // 683 (D02-04)
             if (check != null) NoteLocks(check, SignInDoor.Portal);
             if (check == null || !check.Succeeded)
             {
@@ -1049,6 +1054,8 @@ public class AccountController : Controller
                 IsPersistent = false,
                 ExpiresUtc = DateTimeOffset.UtcNow.AddHours(8)
             }, CurrentTwoStepStamp);
+            // 683 (D02-04): the mark goes with the password it was made under, so this browser gets a new one.
+            KnownBrowsers.Remember(HttpContext, new SignInAccount(SignInAccountKind.Adviser, user.Id), user.PasswordHash);
         }
         // Explicit path, not RedirectToAction("Index", "Dashboard") - that generates "/" because
         // Dashboard/Index are the default route's default values, and "/" on an agent's own
@@ -1069,7 +1076,7 @@ public class AccountController : Controller
             var check = string.IsNullOrWhiteSpace(currentPassword) ? null
                 : await SignInLockout.TryAsync(_db, SignInDoor.Portal, member.Email,
                     new[] { new SignInCandidate(new SignInAccount(SignInAccountKind.TeamMember, member.Id), () => TeamPasswordMatches(member, currentPassword)) },
-                    DateTime.UtcNow);
+                    DateTime.UtcNow, KnownBrowserFor(null, member));   // 683 (D02-04)
             if (check != null) NoteLocks(check, SignInDoor.Portal);
             if (check == null || !check.Succeeded)
             {
@@ -1099,6 +1106,7 @@ public class AccountController : Controller
                 IsPersistent = false,
                 ExpiresUtc = DateTimeOffset.UtcNow.AddHours(8)
             }, CurrentTwoStepStamp);
+            KnownBrowsers.Remember(HttpContext, new SignInAccount(SignInAccountKind.TeamMember, member.Id), member.PasswordHash);   // 683 (D02-04)
         }
         return Redirect("/portal/Dashboard");
     }
@@ -1233,6 +1241,17 @@ public class AccountController : Controller
         && _teamHasher.VerifyHashedPassword(member, member.PasswordHash, password)
             != Microsoft.AspNetCore.Identity.PasswordVerificationResult.Failed;
 
+    // 683 (audit 2026-11-26, D02-04): this browser's marks for the accounts a sign-in name found (KnownBrowsers): a
+    // browser that has signed in to an account before may still try its password while the account is locked. Null
+    // when it has none, which is every stranger.
+    private IReadOnlyDictionary<SignInAccount, string>? KnownBrowserFor(AgentUser? agent, TeamMember? member)
+    {
+        var accounts = new List<(SignInAccount Account, string? PasswordHash)>();
+        if (agent != null) accounts.Add((new SignInAccount(SignInAccountKind.Adviser, agent.Id), agent.PasswordHash));
+        if (member != null) accounts.Add((new SignInAccount(SignInAccountKind.TeamMember, member.Id), member.PasswordHash));
+        return KnownBrowsers.Marks(HttpContext, accounts);
+    }
+
     // 583: a lock this attempt set is logged at Warning, and its holder gets the one email.
     private void NoteLocks(SignInAttempt attempt, SignInDoor door)
     {
@@ -1255,6 +1274,7 @@ public class AccountController : Controller
 
         var props = PortalSignIn.Session(rememberMe);
         await SignInTeamMemberAsync(member, owner, props, twoStep.Stamp);
+        KnownBrowsers.Remember(HttpContext, new SignInAccount(SignInAccountKind.TeamMember, member.Id), member.PasswordHash);   // 683 (D02-04)
 
         if (member.MustChangePassword) return RedirectToAction(nameof(ChangePassword));
         if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl)) return LocalRedirect(returnUrl);
@@ -1283,7 +1303,7 @@ public class AccountController : Controller
             return "To change the login email, type your current password.";
         var check = await SignInLockout.TryAsync(_db, SignInDoor.Portal, agent.UserName,
             new[] { new SignInCandidate(new SignInAccount(SignInAccountKind.Adviser, agent.Id), () => _agents.PasswordMatches(agent, currentPassword!)) },
-            DateTime.UtcNow);
+            DateTime.UtcNow, KnownBrowserFor(agent, null));   // 683 (D02-04)
         NoteLocks(check, SignInDoor.Portal);
         if (!check.Succeeded)
             return check.Locked ? TwoStepMessages.PasswordLocked : "Current password is incorrect.";

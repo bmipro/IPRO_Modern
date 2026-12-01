@@ -424,6 +424,23 @@
                 }
             </div>
         </div>
+        @* 683 (audit 2026-11-26, L01-06; TODO 702 item 6): AI off for this one account (the privacy page's "ask us
+           to disable them on your account"). Disabled, not hidden, for support admins. *@
+        <div class="card border-0 shadow-sm mb-3">
+            <div class="card-body p-4">
+                <h6 class="fw-bold mb-2"><i class="fas fa-wand-magic-sparkles me-2 text-primary"></i>AI features</h6>
+                <div class="small mb-2">@(Model.AiDisabled ? "Off for this account. Nothing of theirs is sent to the AI service." : "On, as their package allows.")</div>
+                <form action="/Agents/SetAiOff/@Model.Id" method="post">
+                    @Html.AntiForgeryToken()
+                    <div class="form-check mb-2">
+                        <input type="checkbox" class="form-check-input" id="aiOff" name="off" value="true" @(Model.AiDisabled ? "checked" : "") @(isSuperAdminHere ? "" : "disabled") />
+                        <label class="form-check-label small" for="aiOff">AI off for this account</label>
+                    </div>
+                    <button type="submit" class="btn btn-sm btn-outline-primary py-0" @(isSuperAdminHere ? "" : "disabled") title="@(isSuperAdminHere ? "" : "SuperAdmin only")">Save</button>
+                </form>
+                <div class="text-muted small mt-2">When ticked: Draft with AI (newsletters, articles, social posts) is refused, and the adviser reads "AI features are switched off for this account. Contact iPro to turn them back on."; the nightly Dashboard suggestion still appears, without its AI sentence. The change is written to the audit log.</div>
+            </div>
+        </div>
         <div class="row g-2">
             <div class="col-6"><div class="card border-0 shadow-sm text-center p-3"><div class="fs-3 fw-bold text-info">@ViewBag.ClientCount</div><div class="text-muted small">Clients</div></div></div>
             <div class="col-6"><div class="card border-0 shadow-sm text-center p-3"><div class="fs-3 fw-bold @(ViewBag.Subscription != null ? "text-success" : "text-danger")"><i class="fas @(ViewBag.Subscription != null ? "fa-check-circle" : "fa-times-circle")"></i></div><div class="text-muted small">Subscription</div></div></div>

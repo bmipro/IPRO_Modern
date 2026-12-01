@@ -545,6 +545,11 @@ public class ClientsController : Controller
 
         model.AgentUserId = client.AgentUserId;
         NormalizeClient(model);
+        // 683 (L01-03, the review of 2026-12-01): the Country list shows a stored "Ontario, Canada" as Canada, so
+        // this save posts "Canada", and the province those words named would be lost with them (the tax would
+        // then be the adviser's own province's). When the save keeps the client in Canada and gives no province,
+        // the one the STORED country names is kept. A province chosen on the page is never changed.
+        if (ClientCountries.MeansCanada(model.Country)) model.Province = ClientCountries.ProvinceFor(model.Province, client.Country);
         ClearOptionalClientModelState();
         ValidateClient(model);
         await ValidateUniqueEmailAsync(model.Email, client.Id);
@@ -1097,7 +1102,13 @@ public class ClientsController : Controller
         client.City = client.City?.Trim() ?? "";
         client.Province = client.Province?.Trim() ?? "";
         client.PostalCode = client.PostalCode?.Trim() ?? "";
-        client.Country = string.IsNullOrWhiteSpace(client.Country) ? "Canada" : client.Country.Trim();
+        // 683 (L01-03, the review of 2026-12-01): "Ontario, Canada" with no province given keeps the province (ON)
+        // before the country becomes "Canada" on the next line; a province that was given is never changed.
+        client.Province = ClientCountries.ProvinceFor(client.Province, client.Country);
+        // 683 (audit 2026-11-26, L01-03): a spelling that clearly means Canada ("CAN", "CDN", "canada.", "Ontario,
+        // Canada") is stored as "Canada", on the form and in an import: the tax on this client's invoices reads it.
+        // Anything else is kept as it was given (ClientCountries).
+        client.Country = string.IsNullOrWhiteSpace(client.Country) ? "Canada" : ClientCountries.Normalize(client.Country);
         client.Notes = client.Notes?.Trim() ?? "";
     }
 

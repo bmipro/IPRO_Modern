@@ -17,7 +17,12 @@ public static class AgentTimeZoneHelper
         "(GMT-07:00) Mountain Time (US & Canada)",
         "(GMT-08:00) Pacific Time (US & Canada)",
         "(GMT-04:00) Atlantic Time (Canada)",
-        "(GMT-03:30) Newfoundland"
+        "(GMT-03:30) Newfoundland",
+        // 683 (audit 2026-11-26, D01-06): three places that do not change their clocks (AgentLocalTime says why).
+        // Added after the six that were here; nobody's stored zone is changed.
+        AgentLocalTime.SaskatchewanTimeZone,
+        AgentLocalTime.YukonTimeZone,
+        AgentLocalTime.BritishColumbiaTimeZone
     ];
 
     public static DateTime ToUtc(DateTime localDateTime, string? agentTimeZone) =>

@@ -72,6 +72,13 @@ public class AiDailyDigestJob
                 .GroupBy(i => i.AgentUserId)
                 .ToDictionary(g => g.Key, g => g.First());
 
+            // 683 (audit 2026-11-26, L01-06; TODO 702 item 6): the accounts SuperAdmin switched AI off for.
+            var aiOffAgentIds = (await _db.AgentUsers.AsNoTracking()
+                    .Where(a => a.IsActive && a.AiDisabled)
+                    .Select(a => a.Id)
+                    .ToListAsync())
+                .ToHashSet();
+
             foreach (var agentId in eligibleAgentIds)
             {
                 try
@@ -113,7 +120,11 @@ public class AiDailyDigestJob
                         actionType = AgentDailyInsightActionTypes.OverdueFollowUp;
                         actionUrl = IPRO.Utility.PortalPaths.To($"/Clients/Details/{mostOverdueFollowUp.ClientId}");
                         actionText = $"Call {mostOverdueFollowUp.Client.FirstName} {mostOverdueFollowUp.Client.LastName} first — \"{mostOverdueFollowUp.Title}\" is {daysOverdue} day{(daysOverdue == 1 ? "" : "s")} overdue.";
-                        aiSituation = $"A client follow-up task titled \"{mostOverdueFollowUp.Title}\" is {daysOverdue} day{(daysOverdue == 1 ? "" : "s")} overdue.";
+                        // 683 (audit 2026-11-26, L01-06): the follow-up's title went to the AI service here, at night, with
+                        // nobody asking: free text that can name a client and their finances (iPro's own automatic
+                        // follow-ups put the client's name in it). Only how late it is goes now. The text above names
+                        // the follow-up for the adviser's own Dashboard and never leaves iPro.
+                        aiSituation = $"A client follow-up is {daysOverdue} day{(daysOverdue == 1 ? "" : "s")} overdue.";
                         relatedEntityId = mostOverdueFollowUp.Id;
                     }
                     else if (oldestStaleLead != null)
@@ -143,7 +154,9 @@ public class AiDailyDigestJob
                     }
 
                     string? actionReason = null;
-                    if (aiSituation != null)
+                    // 683 (audit 2026-11-26, L01-06): an account SuperAdmin switched AI off for gets its suggestion
+                    // with the text built here and no "why" sentence: nothing is asked of the AI service for it.
+                    if (aiSituation != null && !aiOffAgentIds.Contains(agentId))
                     {
                         var aiResult = await _aiSuggestions.GenerateActionReasonAsync(aiSituation);
                         actionReason = aiResult.Reason;

@@ -150,7 +150,15 @@
           <dt class="col-5 text-muted">Fax 2</dt>
           <dd class="col-7">@Display(Model.Fax2)</dd>
           <dt class="col-5 text-muted">Address</dt>
-          <dd class="col-7">@(string.IsNullOrWhiteSpace(fullAddress) ? "-" : fullAddress)</dd>
+          <dd class="col-7">
+            @(string.IsNullOrWhiteSpace(fullAddress) ? "-" : fullAddress)
+            @if (IPRO.Business.Services.ClientInvoiceTaxRules.CountryProblem(Model) is { } countryProblem)
+            {
+              @* 683 (audit 2026-11-26, L01-03): the country on file is not one iPro can read and the province is
+                 Canadian, so the province decides the tax on this client's invoices; the adviser is told here. *@
+              <div class="small text-warning-emphasis mt-1" role="status"><i class="fas fa-circle-info me-1"></i>@countryProblem <a href="/portal/Clients/Edit/@Model.Id">Edit client</a></div>
+            }
+          </dd>
           <dt class="col-5 text-muted">Added</dt>
           <dd class="col-7">@Local(Model.CreatedAt).ToString("MMM d, yyyy")</dd>
           <dt class="col-5 text-muted">Updated</dt>

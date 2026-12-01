@@ -27,6 +27,8 @@ Every line has a **Tax** tick, ticked to begin with. Leave it ticked on what is 
 
 The rate comes from the client's province, using the Canadian provincial tax table Super Admin manages under **Tax Rates**. When a client has no province on file, the rate for your own province (from your **Profile**) is used, and the editor says so. US and other non-Canadian clients are not taxed.
 
+The client's **Country** is chosen from a list on the client's page. If a client's record still carries a country iPro does not recognise (typed before the list existed, or changed by the client in their portal) and their province is a Canadian one, the province decides: that province's tax is charged, and the client's page, the editor and the draft say the country needs correcting. Choose **Canada** to keep the tax, or the right country to end it. Invoices already sent are not changed. A draft keeps the tax it was saved with: if a draft for such a client was saved without tax, its page says so, and opening it with **Edit** and saving it works the tax out again before you send it.
+
 When no tax will be charged, the editor says so in red under the totals, with the reason: the client is outside Canada, the province on the client's record is not one we recognise (use the two-letter code, for example ON), or neither the client nor your Profile has a province.
 
 If you do not charge tax at all, untick **Tax** on your lines.

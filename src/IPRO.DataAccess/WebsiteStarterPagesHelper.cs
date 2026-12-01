@@ -19,15 +19,9 @@ public static class WebsiteStarterPagesHelper
         // The Request Meeting page gets the vertical's real "Request a Meeting" form (the owner's
         // 2026-08-15 redesign) instead of the plain contact block it was seeded with. The form must
         // exist BEFORE the page blocks reference its id -- same two-phase shape as EnsureResourcesAsync.
-        // If the starter form is ever deactivated or renamed, this quietly falls back to the seeded
+        // If the starter form is ever deactivated or deleted, this quietly falls back to the seeded
         // contact block rather than provisioning a broken page.
-        var meetingTemplate = (await db.WebsiteStarterForms
-                .AsNoTracking()
-                .Where(f => f.IsActive && f.Title == WebsiteStarterFormSeeder.MeetingFormTitle &&
-                            (f.BusinessType == agent.BusinessType || f.BusinessType == "All"))
-                .ToListAsync())
-            .OrderByDescending(f => f.BusinessType == agent.BusinessType)
-            .FirstOrDefault();
+        var meetingTemplate = await MeetingFormAsync(db, agent.BusinessType);
         string? meetingFormSettingsJson = null;
         if (meetingTemplate != null && selected.Any(p => p.Slug.Equals("request-meeting", StringComparison.OrdinalIgnoreCase)))
         {
@@ -87,6 +81,24 @@ public static class WebsiteStarterPagesHelper
             });
         }
         await db.SaveChangesAsync();
+    }
+
+    // 683 (audit 2026-11-26, A03-06): the starter form a new site's Request Meeting page gets: the active one
+    // that carries the meeting key, the adviser's own business type before the shared ("All") one, the oldest
+    // first when there are two. It was found by the exact title "Request a Meeting" in four places, so renaming
+    // the form in SuperAdmin left every new site with a plain contact block. Null when there is none (it was
+    // deactivated or deleted): the caller keeps the contact block. Not tracked: it is only copied from.
+    public static async Task<WebsiteStarterForm?> MeetingFormAsync(IPRODbContext db, string? businessType)
+    {
+        var forms = await db.WebsiteStarterForms
+            .AsNoTracking()
+            .Where(f => f.IsActive && f.SystemKey == WebsiteStarterForm.MeetingKey &&
+                        (f.BusinessType == businessType || f.BusinessType == "All"))
+            .ToListAsync();
+        return forms
+            .OrderByDescending(f => f.BusinessType == businessType)
+            .ThenBy(f => f.Id)
+            .FirstOrDefault();
     }
 
     // The starter pages a site of this agent gets: one per address, the agent's own business type and

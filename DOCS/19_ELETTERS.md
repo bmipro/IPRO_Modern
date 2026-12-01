@@ -16,7 +16,7 @@ A personalized letter sent by email on your own letterhead — longer and more p
 2. Click **Write a Letter**.
 3. Pick a starting point — **Welcome / new client**, **Annual review request**, **Policy renewal reminder**, or **Thanks for the referral**. Each one loads a full draft you can rewrite however you like. (Choosing a different one replaces what's in the subject and body, so pick before you start editing.)
 4. Edit the subject and body.
-5. Select which clients receive it. Only clients with an email address on file can be selected — use the search box to filter a long list. A client who has unsubscribed from your emails can still be ticked, but is skipped when the letter goes out: Email Activity lists them as Failed, with the issue "Recipient has unsubscribed from these emails."
+5. Select which clients receive it. Only clients with an email address on file can be selected — use the search box to filter a long list. A client who has unsubscribed from your emails can still be ticked, but is skipped when the letter goes out: Email Activity lists them as Failed, with the issue "Recipient has unsubscribed from these emails." **Select all** ticks the people who subscribed to your mailings (among the ones the search shows). The page then says how many others it left out, for example "14 of these 40 have not subscribed to your mailings", and **Select them too** ticks those as well: include them only if they agreed to receive your emails. You can always tick anyone one at a time.
 6. Choose **Send now** or **Schedule for later** (uses your profile's time zone).
 7. Click **Send Letter**.
 

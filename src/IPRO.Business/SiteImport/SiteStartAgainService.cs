@@ -122,8 +122,7 @@ public static class SiteStartAgainService
         var calculators = VerticalCalculatorCatalog.ForBusinessType(businessType);
         var hasResources = resourcesArticles.Count > 0 || calculators.Count > 0;
         var meetingFormComing = starterPages.Any(p => p.Slug.Equals("request-meeting", StringComparison.OrdinalIgnoreCase))
-            && await db.WebsiteStarterForms.AsNoTracking().AnyAsync(f => f.IsActive && f.Title == WebsiteStarterFormSeeder.MeetingFormTitle
-                && (f.BusinessType == businessType || f.BusinessType == StarterBusinessTypes.All));
+            && await WebsiteStarterPagesHelper.MeetingFormAsync(db, businessType) != null;   // 683 (A03-06): by its key, not its title
 
         // The articles the new pages name: Resources' and those of the Did You Know sections.
         var didYouKnowIds = starterPages.SelectMany(p => p.Blocks)

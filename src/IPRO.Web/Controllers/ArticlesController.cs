@@ -54,8 +54,15 @@ public class ArticlesController : Controller
         }
 
         var result = await _aiSuggestions.DraftBlogPostAsync(topic.Trim(), await _db.AgentUsers.AsNoTracking().Where(a => a.Id == AgentId).Select(a => a.BusinessType).FirstOrDefaultAsync());
+        // 683 (audit 2026-11-26, DAT-4): a failed draft was always given back, the ones the AI service ran and billed
+        // included. After the day's first few, one that may have been billed uses a draft, and the adviser is told so.
+        var failedDraft = string.IsNullOrWhiteSpace(result.BodyHtml);
+        if (failedDraft && await IPRO.Business.Services.AiDraftAllowance.FailedAsync(_db, AgentId, result.Failure, result.InputTokens, result.OutputTokens, DateTime.UtcNow))
+        {
+            return Json(new { success = false, error = IPRO.Business.Services.AiDraftAllowance.CountedFailureMessage("article") });
+        }
         // 678 (audit F-4): recorded for the adviser and for the platform; 679: a call nothing answered gives its draft back.
-        await IPRO.Business.Services.AiDraftAllowance.FinishAsync(_db, AgentId, result.InputTokens, result.OutputTokens, DateTime.UtcNow);
+        if (!failedDraft) await IPRO.Business.Services.AiDraftAllowance.FinishAsync(_db, AgentId, result.InputTokens, result.OutputTokens, DateTime.UtcNow);
 
         if (string.IsNullOrWhiteSpace(result.BodyHtml))
         {

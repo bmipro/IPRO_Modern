@@ -17,6 +17,26 @@
   </form>
 </div>
 
+@* 683 (audit 2026-11-26, W05-08): Enroll Group enrols the group's subscribers and leaves the others out. When
+   it left some out, the page says how many, here at the top beside the result of the enrolment, and offers the
+   one way to enrol them too. The words are GroupSendAudience's (one place: they may go to the owner's lawyer). *@
+@if (TempData[IPRO.Web.Controllers.CampaignsController.LeftOutNoticeKey] is string leftOutNotice && leftOutNotice.Length > 0
+     && int.TryParse(TempData[IPRO.Web.Controllers.CampaignsController.LeftOutGroupKey] as string, out var leftOutGroupId))
+{
+  <div class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4" role="status">
+    <div>
+      <div class="fw-semibold">@leftOutNotice</div>
+      <div class="small">@IPRO.Business.Services.GroupSendAudience.IncludeAdvice</div>
+    </div>
+    <form asp-action="EnrollGroup" asp-route-id="@Model.Campaign.Id" method="post" class="mb-0">
+      @Html.AntiForgeryToken()
+      <input type="hidden" name="clientCategoryId" value="@leftOutGroupId" />
+      <input type="hidden" name="includeNotSubscribed" value="true" />
+      <button class="btn btn-outline-dark" type="submit">@IPRO.Business.Services.GroupSendAudience.EnrollThemToo</button>
+    </form>
+  </div>
+}
+
 <div class="row g-4">
   <div class="col-lg-7">
     <div class="card border-0 shadow-sm mb-4">
@@ -338,6 +358,8 @@
             </select>
             <button class="btn btn-success" type="submit">Enroll Group</button>
           </div>
+          @* 683 (W05-08): said before the press, so the number enrolled is no surprise. *@
+          <div class="form-text">Enrolls the people in the group who subscribed to your mailings. You are told how many others were left out and can enroll them too.</div>
         </form>
 
         @* 652: the client is found as the adviser types (ClientOptions), no longer a dropdown of the whole book. *@

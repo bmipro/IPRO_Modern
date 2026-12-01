@@ -113,7 +113,7 @@ else
                     </ol>
                     @if (plan.MeetingFormComing)
                     {
-                        <p class="small mb-1">Request Meeting carries a new "@IPRO.DataAccess.WebsiteStarterFormSeeder.MeetingFormTitle" form for @pack, added to the agent's forms.</p>
+                        <p class="small mb-1">Request Meeting carries a new meeting form for @pack, added to the agent's forms.</p>
                     }
                     <p class="small mb-1">Articles: @Plural(plan.NewArticleCount, "new article is", "new articles are") added to the agent's Articles@(plan.ReusedArticleCount > 0 ? $"; {Plural(plan.ReusedArticleCount, "article", "articles")} they already have {(plan.ReusedArticleCount == 1 ? "is" : "are")} used, with any edits made to {(plan.ReusedArticleCount == 1 ? "it" : "them")}" : "").</p>
                     @if (plan.PackArticlesToPublish.Count > 0)

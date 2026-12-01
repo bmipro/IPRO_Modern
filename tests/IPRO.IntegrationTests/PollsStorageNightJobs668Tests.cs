@@ -292,8 +292,11 @@ public class PollsStorageNightJobs668Tests
 
         // One AI call for each adviser, and the night's use written once.
         Assert.Equal(2, ai.Situations.Count);
-        Assert.Single(ai.Situations, s => s.Contains(longTitle, StringComparison.Ordinal));
-        Assert.Single(ai.Situations, s => s.Contains("Call back about the renewal", StringComparison.Ordinal));
+        // 683 batch 12 (L01-06): the follow-up's title is no longer sent to the AI service, only how late it is.
+        Assert.DoesNotContain(ai.Situations, s => s.Contains(longTitle, StringComparison.Ordinal));
+        Assert.DoesNotContain(ai.Situations, s => s.Contains("Call back about the renewal", StringComparison.Ordinal));
+        Assert.Single(ai.Situations, s => s == "A client follow-up is 5 days overdue.");
+        Assert.Single(ai.Situations, s => s == "A client follow-up is 2 days overdue.");
         Assert.Equal(2, (await db.AiUsageDailyLogs.AsNoTracking().SingleAsync()).CallCount);
 
         // A row the database refuses (A's, the first one the job comes to) is that adviser's loss alone.

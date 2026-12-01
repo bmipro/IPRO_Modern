@@ -119,6 +119,11 @@
         <div class="form-check form-switch"><input id="f-isPublished" class="form-check-input" type="checkbox" name="isPublished" value="true" checked="@sitePage.IsPublished" /><label for="f-isPublished" class="form-check-label fw-semibold">Published</label></div>
         <div class="form-check form-switch"><input id="f-isHomePage" class="form-check-input" type="checkbox" name="isHomePage" value="true" checked="@sitePage.IsHomePage" /><label for="f-isHomePage" class="form-check-label fw-semibold">Use as home page</label></div>
       </div>
+      @* 683 (audit 2026-11-26, W08-07): what moving the home page does, said before it is done. *@
+      @if (!isNew && !sitePage.IsHomePage)
+      {
+        <div class="col-12"><div class="form-text mt-0"><strong>Use as home page</strong> makes this page the front page of your website. The page that is your home page today stays as an ordinary page, at an address made from its title. This page's own address is added to its old addresses above, so it forwards to the front page.</div></div>
+      }
     </div>
   </div>
   <div class="card-footer bg-white border-0 px-4 pb-4"><button class="btn btn-primary"><i class="fas fa-save me-1"></i>Save Page Settings</button></div>
@@ -262,6 +267,14 @@
   @foreach (var block in sitePage.Blocks.OrderBy(b => b.SortOrder))
   {
     var heroSettings = IPRO.Entities.WebsiteHeroSettings.FromJson(block.SettingsJson);
+    // 683 (audit 2026-11-26, W08-09): removing a gallery deletes its photos from storage for good, so the
+    // question says how many go.
+    var photosInGallery = block.BlockType == IPRO.Entities.WebsiteBlockTypes.Gallery
+        ? (IPRO.Entities.WebsiteGallerySettings.FromJson(block.SettingsJson).Images?.Count ?? 0)
+        : 0;
+    var removeBlockQuestion = photosInGallery == 0
+        ? "Remove this content block?"
+        : $"Remove this gallery and its {photosInGallery} photo{(photosInGallery == 1 ? "" : "s")}? The photos are deleted for good and cannot be brought back.";
     <section class="card border-0 shadow-sm mb-3">
       <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-3 py-3">
         <div><span class="badge bg-primary-subtle text-primary me-2">@IPRO.Entities.WebsiteBlockTypes.DisplayName(block.BlockType)</span><span class="fw-bold">@(string.IsNullOrWhiteSpace(block.Heading) ? "Untitled block" : block.Heading)</span></div>
@@ -269,7 +282,7 @@
           <a href="/portal/SocialPosts/Create?topic=@Uri.EscapeDataString(block.Heading ?? "")&seedBody=@Uri.EscapeDataString(StripHtml(block.Body))" class="btn btn-sm btn-outline-secondary" title="Share to Social"><i class="fas fa-share-nodes"></i></a>
           <form method="post" action="/portal/WebsitePages/MoveBlock/@block.Id"><input type="hidden" name="direction" value="up" />@Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-secondary" title="Move up"><i class="fas fa-arrow-up"></i></button></form>
           <form method="post" action="/portal/WebsitePages/MoveBlock/@block.Id"><input type="hidden" name="direction" value="down" />@Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-secondary" title="Move down"><i class="fas fa-arrow-down"></i></button></form>
-          <form method="post" action="/portal/WebsitePages/DeleteBlock/@block.Id">@Html.AntiForgeryToken()<button class="js-confirm-submit btn btn-sm btn-outline-danger" title="Remove" data-confirm-message="Remove this content block?"><i class="fas fa-trash"></i></button></form>
+          <form method="post" action="/portal/WebsitePages/DeleteBlock/@block.Id">@Html.AntiForgeryToken()<button class="js-confirm-submit btn btn-sm btn-outline-danger" title="Remove" data-confirm-message="@removeBlockQuestion"><i class="fas fa-trash"></i></button></form>
         </div>
       </div>
       <form method="post" action="/portal/WebsitePages/UpdateBlock" class="card-body p-4">

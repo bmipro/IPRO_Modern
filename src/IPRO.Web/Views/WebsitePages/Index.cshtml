@@ -49,6 +49,14 @@
       <tbody>
       @foreach (var (sitePage, depth) in pages)
       {
+        // 683 (audit 2026-11-26, W08-09): deleting a page deletes the photos of its galleries from storage for
+        // good, so the question says how many go.
+        var photosOnPage = sitePage.Blocks
+            .Where(b => b.BlockType == IPRO.Entities.WebsiteBlockTypes.Gallery)
+            .Sum(b => IPRO.Entities.WebsiteGallerySettings.FromJson(b.SettingsJson).Images?.Count ?? 0);
+        var deletePageQuestion = photosOnPage == 0
+            ? $"Delete {sitePage.Title} and all of its content blocks?"
+            : $"Delete {sitePage.Title}, all of its content blocks and the {photosOnPage} photo{(photosOnPage == 1 ? "" : "s")} in its gallery? The photos are deleted for good and cannot be brought back.";
         <tr>
           <td>
             <div class="btn-group btn-group-sm">
@@ -70,7 +78,7 @@
               <form method="post" action="/portal/WebsitePages/Duplicate/@sitePage.Id">@Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-secondary"><i class="fas fa-copy me-1"></i>Duplicate</button></form>
               @if (!sitePage.IsHomePage)
               {
-                <form method="post" action="/portal/WebsitePages/Delete/@sitePage.Id">@Html.AntiForgeryToken()<button class="js-confirm-submit btn btn-sm btn-outline-danger" title="Delete" data-confirm-message="Delete @sitePage.Title and all of its content blocks?"><i class="fas fa-trash"></i></button></form>
+                <form method="post" action="/portal/WebsitePages/Delete/@sitePage.Id">@Html.AntiForgeryToken()<button class="js-confirm-submit btn btn-sm btn-outline-danger" title="Delete" data-confirm-message="@deletePageQuestion"><i class="fas fa-trash"></i></button></form>
               }
             </div>
           </td>

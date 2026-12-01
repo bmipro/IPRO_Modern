@@ -18,9 +18,18 @@
     <div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th>Order</th><th>Title</th><th>Description</th><th>Status</th><th class="text-end">Actions</th></tr></thead><tbody>
     @foreach (var form in group.OrderBy(f => f.SortOrder))
     {
+      // 683 (audit 2026-11-26, A03-06): the form the Request Meeting page of a new site gets is found by a hidden
+      // key, not by its title, so it may be renamed and edited. The list marks it, and deleting it says what new
+      // sites get without it.
+      var isMeetingForm = form.SystemKey == IPRO.Entities.WebsiteStarterForm.MeetingKey;
+      var deleteQuestion = !isMeetingForm
+        ? "Delete this starter form? Agents who already adopted a copy are unaffected."
+        : form.BusinessType == "All"
+          ? "Delete this starter form? It is the shared meeting form: a new website whose business type has no meeting form of its own will get NO meeting form, only a plain contact form on its Request Meeting page. Nothing brings it back. Agents who already have a copy are unaffected."
+          : $"Delete this starter form? It is the meeting form for {form.BusinessType}: new {form.BusinessType} websites will get the shared (All) meeting form instead, or NO meeting form (a plain contact form) if there is none. Nothing brings it back. Agents who already have a copy are unaffected.";
       <tr>
         <td>@form.SortOrder</td>
-        <td><strong>@form.Title</strong></td>
+        <td><strong>@form.Title</strong>@if (isMeetingForm) { <span class="badge bg-light text-dark border ms-1">Meeting form for new sites</span> }</td>
         <td class="text-muted small">@form.Description</td>
         <td><span class="badge @(form.IsActive ? "bg-success" : "bg-secondary")">@(form.IsActive ? "Active" : "Inactive")</span></td>
         <td class="text-end">
@@ -34,7 +43,7 @@
             {
               <form method="post" action="/WebsiteStarterForms/Restore/@form.Id">@Html.AntiForgeryToken()<button class="btn btn-sm btn-outline-success">Restore</button></form>
             }
-            <form method="post" action="/WebsiteStarterForms/Delete/@form.Id">@Html.AntiForgeryToken()<button class="js-confirm-submit btn btn-sm btn-outline-danger" data-confirm-message="Delete this starter form? Agents who already adopted a copy are unaffected."><i class="fas fa-trash"></i></button></form>
+            <form method="post" action="/WebsiteStarterForms/Delete/@form.Id">@Html.AntiForgeryToken()<button class="js-confirm-submit btn btn-sm btn-outline-danger" data-confirm-message="@deleteQuestion"><i class="fas fa-trash"></i></button></form>
           </div>
         </td>
       </tr>

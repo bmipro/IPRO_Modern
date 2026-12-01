@@ -197,13 +197,28 @@ public class PaymentsController : Controller
             return RedirectToAction(nameof(Index));
         }
 
+        // 683 (audit 2026-11-26, D01-02; TODO 702 item 7): the page said "Stripe disconnected" whatever Stripe had
+        // answered, and closed iPro's own record: a refusal or no answer left iPro authorised on the adviser's Stripe
+        // account with nothing on the page to say so and no button left to try again. Now the record is closed only
+        // when Stripe confirms (or says iPro is not connected any more). Otherwise NOTHING is changed: the connection
+        // stays as it is, which is the truth (iPro is still connected, invoices still offer the card payment), and
+        // the adviser is told it did not work and to try again.
+        StripeDeauthorizeOutcome outcome;
         try
         {
-            await _stripe.DeauthorizeAsync(connection.ExternalAccountId);
+            outcome = await _stripe.TryDeauthorizeAsync(connection.ExternalAccountId);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // The local record closes regardless; the adviser can also revoke iPro from their Stripe dashboard.
+            _logger.LogWarning(ex, "Stripe gave no answer to agent {AgentId}'s disconnect.", AgentId);
+            outcome = StripeDeauthorizeOutcome.Unreachable;
+        }
+        if (outcome is not (StripeDeauthorizeOutcome.Disconnected or StripeDeauthorizeOutcome.AlreadyDisconnected))
+        {
+            _logger.LogWarning("Agent {AgentId}'s Stripe disconnect was not confirmed by Stripe ({Outcome}); the connection is left as it is.", AgentId, outcome);
+            TempData["Error"] = "Stripe did not confirm the disconnection, so nothing was changed: iPro is still connected to your Stripe account and your invoices still offer card payment. " +
+                                "Please try again in a few minutes. If it keeps happening, you can remove iPro's access in your own Stripe dashboard, then press Disconnect here again.";
+            return RedirectToAction(nameof(Index));
         }
         connection.IsActive = false;
         connection.DisconnectedAt = DateTime.UtcNow;

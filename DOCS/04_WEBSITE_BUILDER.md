@@ -141,7 +141,7 @@ From **Manage Pages**:
 - Arrow buttons change page order.
 - **Show in navigation** controls menu visibility.
 - **Published** controls public availability.
-- **Delete** permanently removes a page. The home page cannot be deleted until another page becomes home. The **Resources** section your website started with can be deleted, or given another address, like any page: it is built once and does not come back by itself (iPro support can build it again for you).
+- **Delete** permanently removes a page. A page that holds a Photo Gallery takes the gallery's photos with it: they are deleted from your storage for good (the question you confirm says how many). The home page cannot be deleted until another page becomes home. The **Resources** section your website started with can be deleted, or given another address, like any page: it is built once and does not come back by itself (iPro support can build it again for you).
 
 ## Set the Home Page
 
@@ -149,7 +149,12 @@ From **Manage Pages**:
 2. Enable **Use as home page**.
 3. Save page settings.
 
-Only one page can be the home page.
+Only one page can be the home page. When you move it to another page:
+
+- The page you chose becomes the front page of your website.
+- The page that was the home page stays as an ordinary page. It gets an address made from its title (a page called Welcome moves to `/welcome`; one called Home moves to `/home-2`), which you can change in its page settings. The green message after saving tells you the address.
+- The chosen page's own address (for example `/services`) now forwards to the front page, so saved links and search results keep working. iPro adds that one address to the page's **Old addresses for this page** (see *Old Addresses* below), where you can see it and remove it. If the page already lists 12 old addresses, the address cannot be added and the message after saving says so. If you later give another page that address, that page is shown.
+- Your menu keeps both pages; hide one under **Show in navigation** if you do not want both.
 
 ## Configure Page SEO and Social Sharing
 
@@ -216,7 +221,7 @@ Screen readers read a page with the voice of its language, so a French page mark
 5. Use **Traffic sources** to see external sites sending visitors.
 6. Use **Domains** to compare the temporary domain with connected custom domains.
 
-Analytics excludes common bots, social preview tools, template previews, and browsers that send the `Do Not Track` signal. IPRO stores a one-way, monthly visitor identifier instead of the raw visitor IP address. Website analytics is the **Website analytics** line of your package and is included in every package. If it is ever removed from yours, **Analytics** opens **Billing** with the usual upgrade message instead.
+Analytics excludes common bots, social preview tools, template previews, and browsers that send the `Do Not Track` signal. IPRO stores a one-way, monthly visitor identifier instead of the raw visitor IP address. A visitor who opens the same page again within 5 minutes is counted once, and visits are kept for 13 months, then removed. Website analytics is the **Website analytics** line of your package and is included in every package. If it is ever removed from yours, **Analytics** opens **Billing** with the usual upgrade message instead.
 
 ## Add a Page to the Menu
 
@@ -443,6 +448,8 @@ Use the arrows to reorder blocks and the trash icon to remove one — this is al
 - **Full-screen view:** visitors click (or tap) any photo to see it large. The arrows, the left and right keys, or a swipe on a phone move through the rest of that gallery, with "3 / 12" at the top; Escape or × closes it.
 
 Gallery photos share the same storage limit as your [Documents](12_AGENT_DOCUMENT_LIBRARY.md) library (visible as a usage bar on the block itself once you add your first photo); delete unused documents or gallery photos to free up space if you're close to the limit.
+
+**Removing a gallery removes its photos.** When you remove a Photo Gallery block, or delete the page it is on, its photos are deleted from your storage as well, and the space is yours again. The question you confirm says how many photos go. This is final: there is no undo, so to show them again you upload them again. A photo that something else of yours still shows (the same gallery on a page you duplicated, for example) is kept.
 
 **Price List / Menu** shows what you sell and what it costs, in sections: a bakery's Breads and Drinks, an accountant's fees. Add the block, then fill in its list on the page editor:
 

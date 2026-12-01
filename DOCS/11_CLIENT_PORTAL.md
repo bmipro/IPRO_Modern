@@ -48,6 +48,8 @@ After 5 wrong passwords in a row, a client's portal sign-in is locked for 15 min
 
 The client gets one email from you about it (replies come to you), and no more than one a day.
 
+A browser the client has signed in with before (in the last 90 days, since their last password) can still sign in during the lock: it takes their password, with 5 tries of its own every 15 minutes. So a stranger guessing at their email cannot keep them out of the device they normally use. On a new device they wait 15 minutes, or you send a new invitation.
+
 While a client is locked, their profile's **Client Portal** card says so, until when, and offers **Send a New Invitation**: the password they choose from it unlocks the sign-in at once. Super Admin can also clear the lock. A client who uses the portal with two advisers has a separate sign-in with each, signed in to from that adviser's own address or the sign-in link that names them; a lock on one does not stop the other.
 
 ## Portal Messages

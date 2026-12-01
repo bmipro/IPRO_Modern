@@ -25,12 +25,34 @@ public class StripeSettings
 
 public record StripeConnectedAccount(string AccountId, bool LiveMode, string DisplayName);
 
+// 683 (audit 2026-11-26, D01-02; TODO 702 item 7): what Stripe answered when iPro asked to be disconnected from an
+// account. DeauthorizeAsync told nobody: whatever Stripe said, the caller went on as if it had worked.
+public enum StripeDeauthorizeOutcome
+{
+    // Stripe confirmed it: its answer names the account.
+    Disconnected,
+    // Stripe says iPro is not connected to that account: there is nothing left to end.
+    AlreadyDisconnected,
+    // Stripe answered, and refused (wrong keys, test and live mixed up, an account that cannot be disconnected).
+    Refused,
+    // No answer from Stripe.
+    Unreachable
+}
+
 public interface IStripeConnectService
 {
     bool IsConfigured { get; }
     string BuildAuthorizationUrl(string redirectUri, string state);
     Task<StripeConnectedAccount> ExchangeCodeAsync(string code);
     Task DeauthorizeAsync(string accountId);
+
+    // 683 (D01-02; TODO 702 item 7): the same call, with what Stripe answered. The default is for a stand-in that
+    // only has DeauthorizeAsync: a call that returns counts as confirmed.
+    async Task<StripeDeauthorizeOutcome> TryDeauthorizeAsync(string accountId)
+    {
+        await DeauthorizeAsync(accountId);
+        return StripeDeauthorizeOutcome.Disconnected;
+    }
 }
 
 // Stripe Connect with Standard accounts. The adviser signs in at Stripe and grants iPro access;
@@ -93,23 +115,69 @@ public class StripeConnectService : IStripeConnectService
         return new StripeConnectedAccount(accountId, liveMode, displayName);
     }
 
-    public async Task DeauthorizeAsync(string accountId)
+    public async Task DeauthorizeAsync(string accountId) => await TryDeauthorizeAsync(accountId);
+
+    // 683 (audit 2026-11-26, D01-02; TODO 702 item 7): the call, and what Stripe answered. It never throws: no answer
+    // is an outcome too. Confirmed means what Stripe's own reference says it means: the answer carries the account's
+    // id back ("If this is returned, the revocation is successful").
+    public async Task<StripeDeauthorizeOutcome> TryDeauthorizeAsync(string accountId)
     {
-        var client = _httpClientFactory.CreateClient();
-        using var request = new HttpRequestMessage(HttpMethod.Post, DeauthorizeEndpoint)
+        try
         {
-            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            var client = _httpClientFactory.CreateClient();
+            using var request = new HttpRequestMessage(HttpMethod.Post, DeauthorizeEndpoint)
             {
-                ["client_id"] = _settings.ClientId,
-                ["stripe_user_id"] = accountId
-            })
-        };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _settings.SecretKey);
-        using var response = await client.SendAsync(request);
-        if (!response.IsSuccessStatusCode)
+                Content = new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["client_id"] = _settings.ClientId,
+                    ["stripe_user_id"] = accountId
+                })
+            };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _settings.SecretKey);
+            using var response = await client.SendAsync(request);
+            var body = await response.Content.ReadAsStringAsync();
+            var outcome = ReadDeauthorizeAnswer(response.IsSuccessStatusCode, body, accountId);
+            if (outcome != StripeDeauthorizeOutcome.Disconnected)
+            {
+                _logger.LogWarning("Stripe Connect deauthorize for {AccountId} answered {Status} ({Outcome}): {Body}", accountId, (int)response.StatusCode, outcome, Clip(body));
+            }
+            return outcome;
+        }
+        catch (Exception ex)
         {
-            // The local record closes regardless; the adviser can also revoke iPro from their Stripe dashboard.
-            _logger.LogWarning("Stripe Connect deauthorize for {AccountId} answered {Status}", accountId, (int)response.StatusCode);
+            _logger.LogWarning(ex, "Stripe Connect deauthorize for {AccountId} got no answer", accountId);
+            return StripeDeauthorizeOutcome.Unreachable;
+        }
+    }
+
+    // What Stripe's answer to a deauthorize means. A good status must also name the account. An error is "already
+    // disconnected" only when it is invalid_client AND its description says the account is not connected: the same
+    // code is Stripe's answer to a wrong client id and to a live key used for a test connection, and those must
+    // not read as done. Anything else is a refusal.
+    public static StripeDeauthorizeOutcome ReadDeauthorizeAnswer(bool successStatus, string? body, string accountId)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(body) ? "{}" : body);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return StripeDeauthorizeOutcome.Refused;
+            if (successStatus)
+            {
+                return root.TryGetProperty("stripe_user_id", out var id) && id.ValueKind == JsonValueKind.String
+                       && string.Equals(id.GetString(), accountId, StringComparison.Ordinal)
+                    ? StripeDeauthorizeOutcome.Disconnected
+                    : StripeDeauthorizeOutcome.Refused;
+            }
+            var error = root.TryGetProperty("error", out var code) && code.ValueKind == JsonValueKind.String ? code.GetString() : null;
+            var description = root.TryGetProperty("error_description", out var text) && text.ValueKind == JsonValueKind.String ? text.GetString() : null;
+            return string.Equals(error, "invalid_client", StringComparison.OrdinalIgnoreCase)
+                   && (description ?? string.Empty).Contains("not connected", StringComparison.OrdinalIgnoreCase)
+                ? StripeDeauthorizeOutcome.AlreadyDisconnected
+                : StripeDeauthorizeOutcome.Refused;
+        }
+        catch (JsonException)
+        {
+            return StripeDeauthorizeOutcome.Refused;
         }
     }
 

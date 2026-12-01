@@ -113,8 +113,16 @@ public class PackagesController : Controller
     {
         var rule = await _uow.BillingRules.GetByIdAsync(id);
         if (rule == null) return NotFound();
+        ViewBag.FixedPackageName = ShippedName(rule.PackageName);   // 683 (A02-08): the page says the name stays
         return View(await BuildPackageModelAsync(rule));
     }
+
+    // 683 (audit 2026-11-26, A02-08): the shipped name this package goes by, or null for a package the owner
+    // made himself. Capitals are not looked at, as the database does not look at them when the start-up step
+    // searches for a package by name.
+    private static string? ShippedName(string? storedName) =>
+        IPRO.DataAccess.PackageEntitlementSeeder.ShippedPackageNames
+            .FirstOrDefault(name => string.Equals(name, (storedName ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase));
 
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Edit(PackageEditViewModel model)
@@ -131,6 +139,37 @@ public class PackagesController : Controller
 
         // Same natural-key guard as Create: renaming onto another package's name collides too.
         var renamedTo = model.PackageName?.Trim() ?? string.Empty;
+
+        // 683 (audit 2026-11-26, A02-08): the four packages iPro ships are found by their exact names at every
+        // start of either app. Renaming one here made the next start create it again: a second, active package
+        // at the default prices with no PayPal plan, on the pricing and registration pages, ending in a failed
+        // checkout; and the tier order and upgrade rules lost the renamed one. The owner's decision of
+        // 2026-12-01: those four names are fixed. Every other field of the package is saved as before, and a
+        // package the owner made himself is renamed as before.
+        // 683 (A02-08, review of batch 12): the name posted may be the one the row HAS (so a row stored with other
+        // capitals, "iPro Silver", can still have its price or description saved; the first version refused every
+        // save of such a row until the name was retyped) or the shipped spelling (so it can be put right). Anything
+        // else is a rename and is refused.
+        var storedName = (rule.PackageName ?? string.Empty).Trim();
+        var shippedName = ShippedName(storedName);
+        if (shippedName != null
+            && !string.Equals(renamedTo, storedName, StringComparison.Ordinal)
+            && !string.Equals(renamedTo, shippedName, StringComparison.Ordinal))
+        {
+            var whatToDo = string.Equals(storedName, shippedName, StringComparison.Ordinal)
+                ? $"Put the name back to {shippedName} and save"
+                : $"Leave the name as it is ({storedName}), or put it right as {shippedName}, and save";
+            ModelState.AddModelError(nameof(model.PackageName),
+                $"The name \"{shippedName}\" cannot be changed. It is one of the four packages iPro comes with, and billing, " +
+                "upgrades and the check made at every start find it by that name: under another name " +
+                $"it would be created again as a second package. {whatToDo}; " +
+                "the description, prices, limits and features can all be changed.");
+            ViewBag.FixedPackageName = shippedName;
+            await EnsureFeatureRowsAsync(model);
+            await LoadWebsiteTemplatesAsync();
+            return View(model);
+        }
+
         if (await _uow.BillingRules.CountAsync(r => r.PackageName == renamedTo && r.Id != model.Id) > 0)
         {
             ModelState.AddModelError(nameof(model.PackageName),
@@ -345,7 +384,9 @@ public class PackagesController : Controller
 
     private static void ApplyRuleFields(BillingRule rule, PackageEditViewModel model)
     {
-        rule.PackageName = model.PackageName;
+        // 683 (audit 2026-11-26, A02-08): saved without the spaces typed around it. The duplicate checks above
+        // compare the trimmed name, and a name stored with a space would not be the name anything looks up.
+        rule.PackageName = (model.PackageName ?? string.Empty).Trim();
         rule.Description = model.Description ?? string.Empty;
         rule.MonthlyPrice = model.MonthlyPrice;
         rule.SetupFee = model.SetupFee;

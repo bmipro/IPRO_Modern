@@ -18,6 +18,7 @@
 -- The page views and leads of a deleted adviser are deleted with them, so a domain that left with a deleted
 -- account shows only through the Azure check (ops/sql/orphan-bindings.sql). iPro's own names and the free sites
 -- (*.247advisers.com) are left out. No rows back is the good answer; otherwise send the rows.
+-- Since 2026-12 (683, W07-06) page views are kept for 13 months, so a name last served longer ago than that shows only through its leads.
 WITH seen AS (
   SELECT LOWER(TRIM(BOTH '.' FROM TRIM(v.SourceDomain))) AS host, w.AgentUserId AS adviser,
          MIN(v.CreatedAt) AS first_seen, MAX(v.CreatedAt) AS last_seen, COUNT(*) AS visits

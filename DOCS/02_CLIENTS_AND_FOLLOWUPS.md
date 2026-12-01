@@ -33,6 +33,8 @@ The Client Portal and Testimonial cards show the upgrade message instead when yo
 
 The email address is normalized to lowercase and must be unique for that agent. Package contact limits are enforced before creating the client.
 
+**Country** is chosen from a list: Canada, the United States, then the other countries. It matters for the tax on your invoices to this client (see Client Invoicing, **Tax on each line**). A client saved earlier with a country that is not on the list keeps it, shown first in the list as it was typed, until you choose another.
+
 ## Edit or Delete a Client
 
 1. Open **Clients**.
@@ -72,6 +74,8 @@ Deleting a client no longer destroys anything immediately. The client and everyt
 5. Review the result message for imported, skipped, or duplicate contacts.
 
 The import respects package access and the remaining contact allowance.
+
+A **Country** column may be spelled as it is in your file. The spellings that clearly mean Canada (`CA`, `CAN`, `CDN`, `canada`, `Ontario, Canada`) are stored as **Canada**; a row with no country is taken to be in Canada; anything else is kept as it is in the file. When a row has no province and its country names one (`Ontario, Canada`), the province is kept too (**ON**), so the client is taxed by their own province and not by yours.
 
 Column headings are matched whatever their capitals, spaces, dashes or underscores: `First Name`, `FirstName`, `first_name` and `FIRST-NAME` are the same column. A file made with **Export CSV** imports again with every column (since 2026-11-30; before that ten of its columns, such as the date of birth, the company and the cell number, came back empty).
 

@@ -37,20 +37,30 @@ public static class PackageEntitlementSeeder
         });
     }
 
+    // The four packages iPro ships. (A static list since 683, A02-08, so their names can be read from outside.)
+    private static readonly PackageDefinition[] ShippedPackages =
+    {
+        // Annual is priced at 10x monthly -- pay for the year, get two months free. Previously
+        // 12x, which offered no reason to pay annually and read as a bad deal on the most
+        // closely-read page on the site. Changing these values only affects a fresh database;
+        // existing rows are edited in Super Admin -> Packages, and the PayPal plan MUST be
+        // re-synced there afterwards or PayPal keeps billing the old plan's price.
+        new PackageDefinition("IPro Silver", "Entry package for individual advisors.", 40m, 120m, 400m, 150m, 500, 12),
+        new PackageDefinition("IPro Gold", "Everything in Silver, plus e-cards, e-letters, unlimited contacts and more storage.", 60m, 180m, 600m, 200m, Unlimited, Unlimited),
+        new PackageDefinition("IPro Platinum", "Everything in Gold, plus the AI daily assistant, client portal, invoicing, blog and Google Calendar sync.", 90m, 270m, 900m, 400m, Unlimited, Unlimited),
+        new PackageDefinition("Broker Package", "Broker/team package. Pricing, setup, and monthly fees vary.", 0m, 0m, 0m, 0m, Unlimited, Unlimited)
+    };
+
+    // 683 (audit 2026-11-26, A02-08): the names of those four, exactly as this step looks for them at every
+    // start of either app. A package found under none of them is made again here (active, at the default
+    // prices, with no PayPal plan), and the tier order, the old package numbers and the feature table all go by
+    // these names too. So SuperAdmin's Packages screen refuses to rename one of the four (PackagesController.Edit
+    // reads this list; the names are written nowhere else for that purpose).
+    public static IReadOnlyList<string> ShippedPackageNames { get; } = ShippedPackages.Select(d => d.Name).ToArray();
+
     private static async Task<Dictionary<string, BillingRule>> EnsurePackagesAsync(IPRODbContext db, ILogger? logger)
     {
-        var packageDefinitions = new[]
-        {
-            // Annual is priced at 10x monthly -- pay for the year, get two months free. Previously
-            // 12x, which offered no reason to pay annually and read as a bad deal on the most
-            // closely-read page on the site. Changing these values only affects a fresh database;
-            // existing rows are edited in Super Admin -> Packages, and the PayPal plan MUST be
-            // re-synced there afterwards or PayPal keeps billing the old plan's price.
-            new PackageDefinition("IPro Silver", "Entry package for individual advisors.", 40m, 120m, 400m, 150m, 500, 12),
-            new PackageDefinition("IPro Gold", "Everything in Silver, plus e-cards, e-letters, unlimited contacts and more storage.", 60m, 180m, 600m, 200m, Unlimited, Unlimited),
-            new PackageDefinition("IPro Platinum", "Everything in Gold, plus the AI daily assistant, client portal, invoicing, blog and Google Calendar sync.", 90m, 270m, 900m, 400m, Unlimited, Unlimited),
-            new PackageDefinition("Broker Package", "Broker/team package. Pricing, setup, and monthly fees vary.", 0m, 0m, 0m, 0m, Unlimited, Unlimited)
-        };
+        var packageDefinitions = ShippedPackages;
 
         foreach (var definition in packageDefinitions)
         {
