@@ -277,10 +277,38 @@ public class PublicWebsiteController : Controller
             _logger.LogInformation(
                 "Public {Type} submission from {Email} on {Domain} suppressed as a duplicate within 5 minutes; nothing was created.",
                 submissionType, model.Email, NormalizeHost(Request.Host.Host));
+
+            // 695: a repeat makes no second lead, but the visitor still gets what they asked for. A download asked
+            // for twice inside five minutes (the first link was closed, or it is another file of the same site) got
+            // no link the second time, while the page said to try again, which was suppressed again. The link is
+            // issued again; it was earned by the first submission, whose checks this one passed too. A Did You Know
+            // sign-up for another block is queued the same way (the queue has its own "already sent" and its own cap).
+            if (submissionType == WebsiteLeadTypes.LeadMagnet)
+            {
+                var linkAgain = await TryIssueLeadMagnetTokenAsync(website, model.LeadMagnetBlockId);
+                if (linkAgain != null)
+                {
+                    return LocalRedirect(AddResult(returnPath, "submitted", submissionType.ToLowerInvariant(), "dl", linkAgain));
+                }
+            }
+            if (submissionType == WebsiteLeadTypes.DidYouKnow)
+            {
+                var known = await _db.Clients.FirstOrDefaultAsync(c => c.AgentUserId == website.AgentUserId && c.Email == model.Email);
+                var queuedAgain = known == null ? 0 : await QueueDidYouKnowArticleEmailsAsync(website, model.DidYouKnowBlockId, known);
+                if (queuedAgain > 0)
+                {
+                    return LocalRedirect(AddResult(returnPath, "submitted", submissionType.ToLowerInvariant(),
+                        "q", queuedAgain.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                }
+            }
             return LocalRedirect(AddResult(returnPath, "submitted", SubmittedResult(model, submissionType)));
         }
 
         var client = await _db.Clients.FirstOrDefaultAsync(c => c.AgentUserId == website.AgentUserId && c.Email == model.Email);
+        // 683 (EML-4): another spelling of a Gmail address is the same mailbox. a.b@gmail.com, ab@gmail.com and
+        // ab+1@gmail.com each became a contact of their own, each with its own confirmation a day and none of the
+        // first one's opt-out. The contact that mailbox already has is the one this submission belongs to.
+        client ??= await SameMailboxAsync(website.AgentUserId, model.Email);
         var processingNote = string.Empty;
         if (client == null)
         {
@@ -326,7 +354,10 @@ public class PublicWebsiteController : Controller
                     // so the agent can see the interest and seek consent through a channel that
                     // proves the person owns the address.
                     // 678 (audit D-4): the confirmation email is their way back: pressing its button is their own word.
-                    client.Notes = $"{client.Notes}\nNewsletter signup attempted {DateTime.UtcNow:yyyy-MM-dd} on {Request.Host.Host}, but this contact has opted out of email -- opt-out left in place until they press the button in the confirmation email sent to them.".TrimStart();
+                    client.Notes = $"{client.Notes}\nNewsletter signup attempted {DateTime.UtcNow:yyyy-MM-dd} on {Request.Host.Host}, but this contact has opted out of email -- " + (IPRO.Business.Services.SignupConfirmations.MustGetNothing(client, EmailSignupKinds.Newsletter)
+                        ? "opt-out left in place, and no confirmation email is sent: their address bounced or they reported an email as spam."   // 683 (EML-4)
+                        : "opt-out left in place until they press the button in the confirmation email sent to them.");
+                    client.Notes = client.Notes.TrimStart();
                     _logger.LogInformation(
                         "Client {ClientId} is opted out of all email; a public newsletter form post on {Host} did NOT lift it.",
                         client.Id, Request.Host.Host);
@@ -373,7 +404,9 @@ public class PublicWebsiteController : Controller
         {
             var note = submissionType == WebsiteLeadTypes.Newsletter
                 ? newsletterNeedsConfirmation
-                    ? $"Signed up for the newsletter at {lead.SourceDomain}{sourcePage}; a confirmation email was sent, and they are subscribed once they press its button."
+                    ? IPRO.Business.Services.SignupConfirmations.MustGetNothing(client, EmailSignupKinds.Newsletter)
+                        ? $"Signed up for the newsletter at {lead.SourceDomain}{sourcePage}; no confirmation email was sent, because their address bounced or they reported an email as spam. They stay unsubscribed."   // 683 (EML-4)
+                        : $"Signed up for the newsletter at {lead.SourceDomain}{sourcePage}; a confirmation email was sent, and they are subscribed once they press its button."
                     : $"Subscribed through the website at {lead.SourceDomain}{sourcePage}."
                 : $"Website inquiry from {lead.SourceDomain}{sourcePage}." + (string.IsNullOrWhiteSpace(model.Message) ? string.Empty : $" Message: {model.Message}");
             _db.ClientComments.Add(new ClientComment { ClientId = client.Id, Comment = Truncate(note, 4000), CreatedAt = DateTime.UtcNow });
@@ -559,16 +592,47 @@ public class PublicWebsiteController : Controller
 
     // 678 (audit D-4): the confirmation email for a website sign-up. At most one a day per person and kind, and a
     // limited number an hour per adviser (SignupConfirmations); a failed send is logged, the sign-up stays waiting.
+    internal const int ConfirmationsPerAddressADay = 3;
+
+    // 683 (EML-4): this adviser's contact with the same Gmail mailbox under another spelling, or null. One small
+    // read, only for a Gmail address that no contact has as typed.
+    private async Task<Client?> SameMailboxAsync(int agentUserId, string email)
+    {
+        var mailbox = IPRO.Utility.CanonicalEmail.Canonical(email);
+        if (!mailbox.EndsWith("@gmail.com", StringComparison.Ordinal)) return null;
+        var spellings = await _db.Clients.AsNoTracking()
+            .Where(c => c.AgentUserId == agentUserId && (c.Email.EndsWith("@gmail.com") || c.Email.EndsWith("@googlemail.com")))
+            .Select(c => new { c.Id, c.Email })
+            .ToListAsync();
+        var same = spellings.FirstOrDefault(c => IPRO.Utility.CanonicalEmail.Canonical(c.Email) == mailbox);
+        return same == null ? null : await _db.Clients.FirstOrDefaultAsync(c => c.Id == same.Id);
+    }
+
     private async Task SendSignupConfirmationAsync(int agentUserId, Client client, string kind, string sourceDomain)
     {
         try
         {
+            // 683 (EML-4): one address, typed into many advisers' forms, got two confirmations a day from each.
+            // A mailbox gets ConfirmationsPerAddressADay of them a day from the whole platform. Counted in memory
+            // (it starts again when the app does), as the forms' own one-time numbers are.
+            var mailbox = "signup-confirmations:" + IPRO.Utility.CanonicalEmail.Canonical(client.Email);
+            var sentToday = _cache.GetOrCreate(mailbox, entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(24);
+                return new int[1];
+            })!;
+            if (System.Threading.Volatile.Read(ref sentToday[0]) >= ConfirmationsPerAddressADay)
+            {
+                _logger.LogInformation("Sign-up confirmation ({Kind}) for client {ClientId} not sent: that address has had {Count} today.", kind, client.Id, ConfirmationsPerAddressADay);
+                return;
+            }
             var token = await IPRO.Business.Services.SignupConfirmations.RequestAsync(_db, client, kind, sourceDomain, DateTime.UtcNow);
             if (token == null)
             {
-                _logger.LogInformation("Sign-up confirmation ({Kind}) for client {ClientId} not sent again: one is already waiting, or the hourly allowance is used.", kind, client.Id);
+                _logger.LogInformation("Sign-up confirmation ({Kind}) for client {ClientId} not sent: one is already waiting, the hourly allowance is used, or this contact gets none (a complaint, a bounce, or opted out).", kind, client.Id);
                 return;
             }
+            System.Threading.Interlocked.Increment(ref sentToday[0]);
             var agent = await _db.AgentUsers.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentUserId);
             if (agent == null) return;
             var url = IPRO.Business.Services.SignupConfirmations.ConfirmUrl(IPRO.Utility.WebAppUrlHelper.GetWebAppBaseUrl(_configuration), token);

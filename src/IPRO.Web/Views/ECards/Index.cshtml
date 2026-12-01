@@ -8,6 +8,7 @@
         IPRO.Entities.ECardStatuses.Sent => "bg-success-subtle text-success",
         IPRO.Entities.ECardStatuses.Sending => "bg-info-subtle text-info",
         IPRO.Entities.ECardStatuses.Failed => "bg-danger-subtle text-danger",
+        IPRO.Entities.ECardStatuses.Cancelled => "bg-secondary-subtle text-secondary-emphasis",
         _ => "bg-warning-subtle text-warning-emphasis"
     };
 }
@@ -91,6 +92,13 @@ else
               <td class="text-end">
                 @* Delivery results live on the shared Email Activity screen rather than being
                    duplicated per feature -- see EmailActivityController. *@
+                @* 683 (W05-09): a card that has not started can be stopped. *@
+                @if (card.Status == IPRO.Entities.ECardStatuses.Scheduled)
+                {
+                  <form asp-action="Cancel" asp-route-id="@card.Id" method="post" class="d-inline">
+                    <button type="submit" class="btn btn-sm btn-outline-danger text-nowrap" aria-label="Cancel this scheduled card"><i class="fas fa-ban me-1" aria-hidden="true"></i>Cancel</button>
+                  </form>
+                }
                 <a class="btn btn-sm btn-outline-secondary text-nowrap" href="/portal/EmailActivity/Details/ecard/@card.Id">
                   <i class="fas fa-chart-line me-1"></i>Tracking
                 </a>

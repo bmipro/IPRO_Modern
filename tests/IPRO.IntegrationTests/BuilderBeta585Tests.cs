@@ -666,6 +666,48 @@ public class BuilderBeta585Tests
         Assert.Equal(files, blob.Files.Count);
     }
 
+    // 683 (audit 2026-11-26, D01-01): an open look's new picture is a file with no row of the media library; only
+    // the look's own file map names it. Erasing the adviser deleted the look's row and so the last record of the
+    // file, which then stayed in storage for good. The eraser lists it with the adviser's other files now. (Which
+    // of a file map's entries count is in EleventhBatch683DataTests.)
+    [Fact]
+    public async Task Erasing_an_adviser_takes_the_picture_an_open_look_made_for_itself()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var blob = new BuilderImport571Tests.MemoryBlob();
+        var seeded = await SeedAsync(db, blob);
+        var agentId = seeded.Site.AgentUserId;
+        var token = await SessionAsync(db, seeded.Site);
+        var file = Assert.IsType<FileContentResult>(await Api(db, blob, new RecordingEmail(), token).Handover());
+        var withPicture = SiteHandoverReturn572Tests.Return(file.FileContents, t =>
+        {
+            SiteHandoverReturn572Tests.Block(t, "about", 0)["imageRef"] = "assets/new-look.png";
+            t["assets"]!.AsArray().Add(new JsonObject { ["ref"] = "assets/new-look.png", ["type"] = "image/png" });
+        }, new[] { ("assets/new-look.png", SiteHandoverReturn572Tests.Png(78)) });
+        Assert.IsType<JsonResult>(await Api(db, blob, new RecordingEmail(), token, withPicture).Preview("about"));
+
+        // The look is open, and its new picture is a file of its own: in storage, in no row of the media library.
+        var look = await db.WebsiteBuilderImports.AsNoTracking().SingleAsync(i => i.AgentUserId == agentId);
+        Assert.Equal(WebsiteBuilderImportStatus.Preview, look.Status);
+        var ownPicture = Assert.Single(BuilderImportService.StoredImages(look), i => i.Created && i.MediaAssetId == 0).Url;
+        Assert.Contains("/" + BuilderImportService.MediaContainer + "/", ownPicture);
+        Assert.True(blob.Files.ContainsKey(ownPicture));
+        Assert.False(await db.WebsiteMediaAssets.AsNoTracking().AnyAsync(a => a.BlobUrl == ownPicture));
+        db.ChangeTracker.Clear();
+
+        var plan = await AgentDataEraser.PreviewAsync(db, agentId);
+        Assert.Contains(ownPicture, plan.Blobs);
+
+        // The financial records go too: this adviser has a subscription, and in a database made from the model
+        // their removal by a cascade would be read as a loss and the erasure refused (no files listed).
+        var report = await AgentDataEraser.EraseAsync(db, agentId, eraseFinancialRecords: true);
+        Assert.Contains(ownPicture, report.Blobs);
+        Assert.DoesNotContain(ownPicture, report.SharedBlobsKept);
+        Assert.Empty(report.BlobsNotChecked);
+        Assert.False(await db.WebsiteBuilderImports.AsNoTracking().AnyAsync(i => i.AgentUserId == agentId));
+    }
+
     [Fact]
     public async Task A_picture_two_sends_share_leaves_with_the_last_of_them()
     {

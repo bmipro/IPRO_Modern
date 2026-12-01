@@ -216,6 +216,161 @@ public class UnsubscribeWayBack543Tests
         Assert.Equal(1, await db.ContactEmailSuppressions.CountAsync(s => s.AgentUserId == agentId));
     }
 
+    // TODO 696 (1): the unsubscribe wrote the WHOLE recipient row back as this request had read it, so a delivery
+    // or open report that landed between the read and the save was written over. It writes its own three values.
+    [Fact]
+    public async Task A_delivery_report_that_lands_while_the_unsubscribe_is_handled_is_not_written_over()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var (token, _) = await SeedNewsletterRecipientAsync(db);
+
+        // What this request has read: the row as it was before the report.
+        var read = await db.NewsLetterRecipients.SingleAsync(r => r.UnsubscribeToken == token);
+        Assert.Null(read.DeliveredAt);
+
+        // The provider's report lands through another connection.
+        var delivered = new DateTime(2026, 11, 30, 14, 5, 0);
+        await using (var other = testDb.CreateContext())
+        {
+            Assert.Equal(1, await other.NewsLetterRecipients.Where(r => r.UnsubscribeToken == token).ExecuteUpdateAsync(u => u
+                .SetProperty(r => r.DeliveredAt, delivered)
+                .SetProperty(r => r.OpenedAt, delivered.AddMinutes(2))));
+        }
+
+        Assert.IsType<ViewResult>(await NewController(db, "POST").UnsubscribeNow(token));
+
+        db.ChangeTracker.Clear();
+        var row = await db.NewsLetterRecipients.AsNoTracking().SingleAsync(r => r.UnsubscribeToken == token);
+        Assert.Equal(NewsLetterRecipientStatus.Unsubscribed, row.Status);
+        Assert.Equal("unsubscribe", row.LastEvent);
+        Assert.Equal(delivered, row.DeliveredAt);
+        Assert.Equal(delivered.AddMinutes(2), row.OpenedAt);
+
+        // And the action itself no longer asks for the whole row to be written.
+        var source = Read(@"src\IPRO.Web\Controllers\NewsletterController.cs");
+        var start = source.IndexOf("public async Task<IActionResult> UnsubscribeNow(string token)", StringComparison.Ordinal);
+        var end = source.IndexOf("private async Task<IActionResult?> PreferencesPageAsync(", StringComparison.Ordinal);
+        Assert.True(start >= 0 && end > start, "UnsubscribeNow or PreferencesPageAsync has moved");
+        Assert.DoesNotContain("_uow.NewsLetterRecipients.Update(", source[start..end]);
+    }
+
+    // TODO 696 (2): a contact deleted more than 30 days ago leaves the row with a placeholder in place of the
+    // address, and both pages printed it to the person as their address. They say "This address" then.
+    [Fact]
+    public async Task A_row_that_keeps_no_address_is_never_shown_its_placeholder()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var (token, _) = await SeedNewsletterRecipientAsync(db);
+        var newsletterId = await db.NewsLetterRecipients.AsNoTracking().Where(r => r.UnsubscribeToken == token).Select(r => r.NewsLetterId).SingleAsync();
+        var forgotten = Guid.NewGuid().ToString("N");
+        db.Add(new NewsLetterRecipient { NewsLetterId = newsletterId, Email = "deleted-123@deleted.invalid", RecipientName = "Deleted contact", UnsubscribeToken = forgotten });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        // The page that asks.
+        var asked = NewController(db, "GET");
+        Assert.IsType<ViewResult>(await asked.Unsubscribe(forgotten));
+        Assert.True((bool)asked.ViewBag.Ask);
+        Assert.Equal(string.Empty, (string)asked.ViewBag.Email);
+        Assert.Equal("Global Business Solution", (string)asked.ViewBag.Business);   // it still names who the email was from
+
+        // The page after the button.
+        var pressed = NewController(db, "POST", pressedByAPerson: true);
+        Assert.IsType<ViewResult>(await pressed.UnsubscribeNow(forgotten));
+        Assert.True((bool)pressed.ViewBag.Success);
+        Assert.Equal(string.Empty, (string)pressed.ViewBag.Email);
+
+        // The rule: a real address is shown as it is, a placeholder or nothing is not shown.
+        Assert.Equal("bob@example.test", IPRO.Web.Controllers.NewsletterController.ShownAddress("  bob@example.test "));
+        Assert.Equal(string.Empty, IPRO.Web.Controllers.NewsletterController.ShownAddress("deleted-9@DELETED.INVALID"));
+        Assert.Equal(string.Empty, IPRO.Web.Controllers.NewsletterController.ShownAddress(null));
+        Assert.Equal(string.Empty, IPRO.Web.Controllers.NewsletterController.ShownAddress("   "));
+
+        // The page, drawn with what the two actions hand it: the question and the answer both say "This address"
+        // when there is none to name. (The answer used to begin with nothing: " will no longer receive...".)
+        const string sentence = "This address will no longer receive newsletters or other marketing emails from Global Business Solution.";
+        var question = await DomainGuideScreens595Tests.RenderWebAsync<object?>("~/Views/Newsletter/Unsubscribe.cshtml", null,
+            new Dictionary<string, object?> { ["Ask"] = true, ["Success"] = false, ["Email"] = (string)asked.ViewBag.Email, ["Business"] = "Global Business Solution" });
+        Assert.Contains(sentence, question);
+        var answer = await DomainGuideScreens595Tests.RenderWebAsync<object?>("~/Views/Newsletter/Unsubscribe.cshtml", null,
+            new Dictionary<string, object?> { ["Success"] = true, ["Email"] = (string)pressed.ViewBag.Email, ["Business"] = "Global Business Solution" });
+        Assert.Contains("You have been unsubscribed", answer);
+        Assert.Contains(sentence, answer);
+        Assert.DoesNotContain("deleted.invalid", question + answer);
+    }
+
+    // TODO 696 (4): the unsubscribe link of a series cancelled the enrolment whatever its state. A series that had
+    // finished read "Cancelled" after the person pressed Unsubscribe in its last email, and one already stopped had
+    // its date moved. Only an enrolment that could still send (active, or failed and open to a retry) is cancelled.
+    [Fact]
+    public async Task Unsubscribing_from_a_series_cancels_only_an_enrolment_that_could_still_send()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var (_, seededClientId) = await SeedNewsletterRecipientAsync(db);
+        var agentId = await db.Clients.AsNoTracking().Where(c => c.Id == seededClientId).Select(c => c.AgentUserId).SingleAsync();
+        var campaign = new DripCampaign { AgentUserId = agentId, Name = "Welcome series", IsActive = true };
+        db.Add(campaign);
+        await db.SaveChangesAsync();
+        var finishedAt = new DateTime(2026, 9, 1, 9, 0, 0);
+        var stoppedAt = new DateTime(2026, 10, 1, 12, 0, 0);
+        async Task<DripCampaignEnrollment> EnrolAsync(string tag, DripCampaignEnrollmentStatus status, DateTime? completedAt = null, DateTime? cancelledAt = null)
+        {
+            var person = new Client { AgentUserId = agentId, FirstName = tag, LastName = "Series", Email = $"{tag}-696@example.test", IsNewsletterSubscribed = true };
+            db.Add(person);
+            await db.SaveChangesAsync();
+            var enrolment = new DripCampaignEnrollment
+            {
+                AgentUserId = agentId, DripCampaignId = campaign.Id, ClientId = person.Id, Status = status, NextStepIndex = 1,
+                StartedAt = new DateTime(2026, 8, 1, 9, 0, 0), NextSendAt = new DateTime(2026, 12, 15, 9, 0, 0),
+                CompletedAt = completedAt, CancelledAt = cancelledAt, UnsubscribeToken = Guid.NewGuid().ToString("N")
+            };
+            db.Add(enrolment);
+            await db.SaveChangesAsync();
+            return enrolment;
+        }
+        var finished = await EnrolAsync("finished", DripCampaignEnrollmentStatus.Completed, completedAt: finishedAt);
+        var stopped = await EnrolAsync("stopped", DripCampaignEnrollmentStatus.Cancelled, cancelledAt: stoppedAt);
+        var running = await EnrolAsync("running", DripCampaignEnrollmentStatus.Active);
+        var failed = await EnrolAsync("failed", DripCampaignEnrollmentStatus.Failed);
+        db.ChangeTracker.Clear();
+
+        foreach (var enrolment in new[] { finished, stopped, running, failed })
+        {
+            var page = NewController(db, "POST");   // a mail provider's own one-click request: a plain page
+            Assert.IsType<ViewResult>(await page.UnsubscribeNow(enrolment.UnsubscribeToken));
+            Assert.True((bool)page.ViewBag.Success);
+            Assert.Equal("series", (string)page.ViewBag.Channel);
+            db.ChangeTracker.Clear();
+        }
+
+        Task<DripCampaignEnrollment> RowAsync(DripCampaignEnrollment enrolment) => db.DripCampaignEnrollments.AsNoTracking().SingleAsync(e => e.Id == enrolment.Id);
+        var finishedRow = await RowAsync(finished);
+        Assert.Equal(DripCampaignEnrollmentStatus.Completed, finishedRow.Status);   // it finished; it was not cancelled
+        Assert.Null(finishedRow.CancelledAt);
+        Assert.Equal(finishedAt, finishedRow.CompletedAt);
+        var stoppedRow = await RowAsync(stopped);
+        Assert.Equal(DripCampaignEnrollmentStatus.Cancelled, stoppedRow.Status);
+        Assert.Equal(stoppedAt, stoppedRow.CancelledAt);                            // the day it was stopped, not today
+        foreach (var couldStillSend in new[] { running, failed })
+        {
+            var row = await RowAsync(couldStillSend);
+            Assert.Equal(DripCampaignEnrollmentStatus.Cancelled, row.Status);
+            Assert.NotNull(row.CancelledAt);
+            Assert.True(row.CancelledAt > stoppedAt);
+        }
+
+        // Whatever the enrolment's state, the person asked to stop hearing from this adviser, and that is kept.
+        foreach (var enrolment in new[] { finished, stopped, running, failed })
+        {
+            var person = await db.Clients.AsNoTracking().SingleAsync(c => c.Id == enrolment.ClientId);
+            Assert.NotNull(person.EmailOptOutAt);
+            Assert.Equal("drip-footer-link", person.EmailOptOutSource);
+        }
+    }
+
     [Fact]
     public void Both_unsubscribe_links_go_to_the_preferences_page_and_it_says_iPro()
     {

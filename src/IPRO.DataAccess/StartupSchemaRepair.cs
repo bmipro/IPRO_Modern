@@ -846,6 +846,7 @@ public static class StartupSchemaRepair
                 "ALTER TABLE `RecurringInvoiceLineItems` ADD INDEX `IX_RecurringInvoiceLineItems_RecurringInvoiceScheduleId` (`RecurringInvoiceScheduleId`)");
             await EnsureUniqueIndexAsync(db, "ClientInvoices", "IX_ClientInvoices_ClientId",
                 "ALTER TABLE `ClientInvoices` ADD INDEX `IX_ClientInvoices_ClientId` (`ClientId`)");
+            await EnsureAdviserIndexesAsync(db);
             // Backstop for the 2026-08-05 domain-takeover fix. DescribeDomainClaimAsync is a read followed
             // by a write, so two simultaneous requests can both pass it; this makes the database the final
             // arbiter of who owns a hostname. EnsureUniqueIndexAsync tolerates pre-existing duplicate data
@@ -1223,6 +1224,10 @@ public static class StartupSchemaRepair
         await WidenVarcharAsync(db, "ELetters", "TemplateKey", KeyLength,
             "ALTER TABLE `ELetters` MODIFY COLUMN `TemplateKey` varchar(80) CHARACTER SET utf8mb4 NOT NULL DEFAULT ''");
         // Delivery-tracking columns are owned by EmailDeliverySchema.EnsureAsync -- see EnsureECardSchemaAsync.
+
+        // 683 (D03-07): once more, now that the tables the later steps make are there. On a database that already
+        // has its tables the first call (in the invoice step) did everything and this one only looks.
+        await EnsureAdviserIndexesAsync(db);
     }
 
     // 481 (2026-09-12): a Queued recipient row under a letter or card that is already Sent or Failed
@@ -2452,6 +2457,49 @@ public static class StartupSchemaRepair
     }
 
     // Self-managing for the same reason as EnsureTableColumnAsync above.
+    // 683 (audit 2026-11-26, D03-07): tables that are read BY ADVISER (a list page, a public page, the hourly billing
+    // job) and had no index that starts with the adviser, so each such read went through every adviser's rows. Small
+    // today; it grows with every adviser (Articles: a set of starter articles each) and with time (OperateLogs is
+    // append-only and asked "was this notice sent?" per adviser every hour). Named as EF names them, so a database
+    // EF created already has those it knows of. Indexes only: no foreign key can be shown safe on rows that are
+    // already there, and Invoices must never get one (its rows outlive the adviser).
+    public static readonly string[] AdviserIndexedTables = { "Articles", "ClientCategories", "OperateLogs", "ECards", "ELetters", "SupportTickets", "AgentDocuments", "SocialPostDrafts", "TestimonialSubmissions", "RecurringInvoiceSchedules", "ClientInvoiceEmails", "Invoices", "GoogleCalendarConnections", "PromotionCodeRedemptions", "TrialInviteCodeRedemptions" };
+
+    private static async Task<bool> AdviserTableExistsAsync(IPRODbContext db, string table)
+    {
+        var ownsConnection = db.Database.GetDbConnection().State != System.Data.ConnectionState.Open;
+        if (ownsConnection) await db.Database.OpenConnectionAsync();
+        try
+        {
+            await using var command = db.Database.GetDbConnection().CreateCommand();
+            command.CommandText = "SELECT COUNT(1) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = @tableName";
+            var name = command.CreateParameter();
+            name.ParameterName = "@tableName";
+            name.Value = table;
+            command.Parameters.Add(name);
+            return Convert.ToInt32(await command.ExecuteScalarAsync()) > 0;
+        }
+        finally
+        {
+            if (ownsConnection) await db.Database.CloseConnectionAsync();
+        }
+    }
+
+    public static async Task EnsureAdviserIndexesAsync(IPRODbContext db)
+    {
+        foreach (var table in AdviserIndexedTables)
+        {
+            // A table a later step has not made yet (a brand-new database): the call at the end of the e-letter
+            // step, which runs after them all, adds its index.
+            if (!await AdviserTableExistsAsync(db, table)) continue;
+            await EnsureUniqueIndexAsync(db, table, $"IX_{table}_AgentUserId",
+                $"ALTER TABLE `{table}` ADD INDEX `IX_{table}_AgentUserId` (`AgentUserId`)");
+        }
+        // The model has declared this one since the table was made; nothing ever created it.
+        await EnsureUniqueIndexAsync(db, "AgentDomains", "IX_AgentDomains_AgentUserId_IsPrimary",
+            "ALTER TABLE `AgentDomains` ADD INDEX `IX_AgentDomains_AgentUserId_IsPrimary` (`AgentUserId`, `IsPrimary`)");
+    }
+
     public static async Task EnsureUniqueIndexAsync(IPRODbContext db, string tableName, string indexName, string alterSql)
     {
         var ownsConnection = db.Database.GetDbConnection().State != System.Data.ConnectionState.Open;

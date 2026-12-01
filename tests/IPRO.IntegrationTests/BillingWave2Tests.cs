@@ -429,6 +429,171 @@ public class BillingWave2Tests
         Assert.Equal(1, survivors);   // whichever ate the poison retries next hour; the other lands
     }
 
+    // ------------------- B01-08 (683): the reconcile writes its own columns, on a row still Active --
+
+    // 683 (audit 2026-11-26, B01-08): the sweep reads every Active row at its start and then asks PayPal about
+    // each, one call a row. Its date correction marked the WHOLE row modified, with the Status, CancelledAt and
+    // PaidThroughAt read at the start, and the write went out at a later save. A cancellation committed in
+    // between (the adviser's own here) was written over: Active again, no paid-through date, and the refund it
+    // had queued still in the queue. The claim row then made every later cancellation a no-op, for good.
+    [Fact]
+    public async Task B0108_a_cancellation_committed_while_the_reconcile_waits_for_paypal_is_not_written_over_by_the_date_correction()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var now = DateTime.UtcNow;
+        var storedDate = now.AddDays(-135).AddYears(1);
+        var seed = await SeedAnnualAsync(db, amount: 600m, nextBillingDate: storedDate,
+            invoices: new[] { (600m, now.AddDays(-135), "TXN-B0108") }, payPalSubscriptionId: "I-B0108");
+
+        // What the sweep is told: ACTIVE, with a next charge ten days from the stored one, so it corrects the date.
+        var paypal = new ScriptedPayPal();
+        paypal.Subscriptions["I-B0108"] = ("ACTIVE", storedDate.AddDays(10));
+        var meanwhile = CancelWhileTheSweepWaits(testDb, paypal, seed, "I-B0108");
+
+        await NewServiceScripted(db, paypal).ReconcileActiveSubscriptionsWithPayPalAsync();
+        db.ChangeTracker.Clear();
+
+        // The cancellation, as the other request committed it.
+        Assert.True(meanwhile.Cancelled, "the cancellation in between did not happen: the test proved nothing");
+        var left = meanwhile.Left!;
+        Assert.Equal(BillingStatus.Cancelled, left.Status);
+        Assert.NotNull(left.CancelledAt);
+        Assert.NotNull(left.PaidThroughAt);
+        AssertClose(storedDate, left.NextBillingDate);
+
+        // The sweep had read the row Active and was told ACTIVE: not one column of the cancellation is touched,
+        // and the date is not "corrected" on a subscription that has ended.
+        var after = await db.Billings.AsNoTracking().SingleAsync(b => b.Id == seed.BillingId);
+        Assert.Equal(BillingStatus.Cancelled, after.Status);
+        Assert.Equal(left.CancelledAt, after.CancelledAt);
+        Assert.Equal(left.PaidThroughAt, after.PaidThroughAt);
+        Assert.Equal(left.NextBillingDate, after.NextBillingDate);
+
+        // One outcome, the adviser's own, with its refund; the sweep cancelled nothing at PayPal.
+        Assert.Equal(1, await db.BillingCancellationClaims.AsNoTracking().CountAsync(c => c.BillingId == seed.BillingId));
+        var change = await db.SubscriptionChanges.AsNoTracking()
+            .SingleAsync(c => c.AgentUserId == seed.AgentId && c.ChangeType == SubscriptionChangeType.Cancel);
+        Assert.Equal(300.00m, change.RefundNetAmount);
+        Assert.Equal(RefundStatus.Pending, change.RefundStatus);
+        Assert.Empty(paypal.CancelledSubscriptions);
+    }
+
+    // 683 (B01-08): the same sweep, told SUSPENDED: its flip to Failed was the same whole-row write. A
+    // cancellation committed in between became a failed payment and lost its paid-through date.
+    [Fact]
+    public async Task B0108_a_cancellation_committed_while_the_reconcile_waits_for_paypal_is_not_turned_into_a_failed_payment()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var now = DateTime.UtcNow;
+        var storedDate = now.AddDays(-135).AddYears(1);
+        var seed = await SeedAnnualAsync(db, amount: 600m, nextBillingDate: storedDate,
+            invoices: new[] { (600m, now.AddDays(-135), "TXN-B0108S") }, payPalSubscriptionId: "I-B0108S");
+
+        var paypal = new ScriptedPayPal();
+        paypal.Subscriptions["I-B0108S"] = ("SUSPENDED", null);
+        var meanwhile = CancelWhileTheSweepWaits(testDb, paypal, seed, "I-B0108S");
+
+        await NewServiceScripted(db, paypal).ReconcileActiveSubscriptionsWithPayPalAsync();
+        db.ChangeTracker.Clear();
+
+        Assert.True(meanwhile.Cancelled, "the cancellation in between did not happen: the test proved nothing");
+        var left = meanwhile.Left!;
+        Assert.Equal(BillingStatus.Cancelled, left.Status);
+        Assert.NotNull(left.PaidThroughAt);
+
+        var after = await db.Billings.AsNoTracking().SingleAsync(b => b.Id == seed.BillingId);
+        Assert.Equal(BillingStatus.Cancelled, after.Status);
+        Assert.Equal(left.CancelledAt, after.CancelledAt);
+        Assert.Equal(left.PaidThroughAt, after.PaidThroughAt);
+        Assert.Equal(left.NextBillingDate, after.NextBillingDate);
+        Assert.Equal(1, await db.SubscriptionChanges.AsNoTracking()
+            .CountAsync(c => c.AgentUserId == seed.AgentId && c.ChangeType == SubscriptionChangeType.Cancel));
+    }
+
+    // 683 (B01-08): what the two statements still do when nothing happens in between. A date that drifted is
+    // corrected to PayPal's on a row that stays Active; a suspended subscription makes its row Failed with no
+    // cancellation outcome; a date within the tolerance is left as it is.
+    [Fact]
+    public async Task B0108_the_reconcile_still_corrects_a_drifted_date_and_still_fails_a_suspended_subscription()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var now = DateTime.UtcNow;
+        var storedDate = now.AddDays(-135).AddYears(1);
+        var drifted = await SeedAnnualAsync(db, amount: 600m, nextBillingDate: storedDate,
+            invoices: new[] { (600m, now.AddDays(-135), "TXN-B0108-D") }, payPalSubscriptionId: "I-B0108-DRIFT");
+        var suspended = await SeedAnnualAsync(db, amount: 600m, nextBillingDate: storedDate,
+            invoices: new[] { (600m, now.AddDays(-135), "TXN-B0108-X") }, payPalSubscriptionId: "I-B0108-SUSP");
+        var agreeing = await SeedAnnualAsync(db, amount: 600m, nextBillingDate: storedDate,
+            invoices: new[] { (600m, now.AddDays(-135), "TXN-B0108-OK") }, payPalSubscriptionId: "I-B0108-SAME");
+
+        // PayPal's date to the second, as PayPal gives it.
+        var later = storedDate.AddDays(10);
+        var payPalDate = new DateTime(later.Year, later.Month, later.Day, later.Hour, later.Minute, later.Second, DateTimeKind.Utc);
+        var paypal = new ScriptedPayPal();
+        paypal.Subscriptions["I-B0108-DRIFT"] = ("ACTIVE", payPalDate);
+        paypal.Subscriptions["I-B0108-SUSP"] = ("SUSPENDED", null);
+        paypal.Subscriptions["I-B0108-SAME"] = ("ACTIVE", storedDate.AddHours(3));
+
+        var corrected = await NewServiceScripted(db, paypal).ReconcileActiveSubscriptionsWithPayPalAsync();
+        db.ChangeTracker.Clear();
+
+        Assert.Equal(2, corrected);
+        var rows = await db.Billings.AsNoTracking().ToDictionaryAsync(b => b.Id);
+
+        var date = rows[drifted.BillingId];
+        Assert.Equal(BillingStatus.Active, date.Status);
+        Assert.Equal(payPalDate, date.NextBillingDate);
+        Assert.Null(date.CancelledAt);
+        Assert.Null(date.PaidThroughAt);
+
+        var failed = rows[suspended.BillingId];
+        Assert.Equal(BillingStatus.Failed, failed.Status);
+        AssertClose(DateTime.UtcNow, failed.CancelledAt);
+        Assert.Null(failed.PaidThroughAt);
+        AssertClose(storedDate, failed.NextBillingDate);
+
+        var same = rows[agreeing.BillingId];
+        Assert.Equal(BillingStatus.Active, same.Status);
+        AssertClose(storedDate, same.NextBillingDate);
+        Assert.Null(same.CancelledAt);
+
+        // A payment problem and a date are not cancellations: no outcome, no claim, nothing cancelled at PayPal.
+        Assert.False(await db.SubscriptionChanges.AsNoTracking().AnyAsync(c => c.ChangeType == SubscriptionChangeType.Cancel));
+        Assert.False(await db.BillingCancellationClaims.AsNoTracking().AnyAsync());
+        Assert.Empty(paypal.CancelledSubscriptions);
+    }
+
+    private sealed class Meanwhile
+    {
+        public bool Cancelled;
+        public IPRO.Entities.Billing? Left;
+    }
+
+    // 683 (B01-08): the adviser cancels, through a context and a service of their own, at the moment the sweep
+    // is waiting for PayPal's answer about that subscription: after the sweep read the row, before it writes.
+    // The row is kept as that cancellation left it.
+    private static Meanwhile CancelWhileTheSweepWaits(TestDatabase testDb, ScriptedPayPal sweepsPayPal, AnnualSeed seed, string subscriptionId)
+    {
+        var meanwhile = new Meanwhile();
+        var asked = false;
+        // The other request's own PayPal: it takes the cancel and reports no date, so that request works from the
+        // stored date and leaves the date column as it found it.
+        var itsPayPal = new ScriptedPayPal();
+        itsPayPal.Subscriptions[subscriptionId] = ("ACTIVE", null);
+        sweepsPayPal.OnRead = async id =>
+        {
+            if (id != subscriptionId || asked) return;
+            asked = true;
+            await using var other = testDb.CreateContext();
+            meanwhile.Cancelled = await NewServiceScripted(other, itsPayPal).CancelSubscriptionAsync(seed.AgentId);
+            meanwhile.Left = await other.Billings.AsNoTracking().SingleAsync(b => b.Id == seed.BillingId);
+        };
+        return meanwhile;
+    }
+
     // ------------------------------------------------- E / drift / slot / queue-copy cleanups --
 
     [Fact]
@@ -616,6 +781,9 @@ public class BillingWave2Tests
     {
         public readonly Dictionary<string, (string Status, DateTime? NextBilling)> Subscriptions = new();
         public readonly List<string> CancelledSubscriptions = new();
+        // 683 (B01-08): run when a subscription is read, before the answer is given: what another request
+        // commits while the reconcile is waiting for PayPal.
+        public Func<string, Task>? OnRead;
         public HttpClient CreateClient(string name) => new(new Handler(this));
 
         private sealed class Handler : HttpMessageHandler
@@ -623,7 +791,17 @@ public class BillingWave2Tests
             private readonly ScriptedPayPal _owner;
             public Handler(ScriptedPayPal owner) => _owner = owner;
 
-            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, System.Threading.CancellationToken ct)
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, System.Threading.CancellationToken ct)
+            {
+                var url = request.RequestUri!.AbsoluteUri;
+                if (_owner.OnRead != null && request.Method == HttpMethod.Get && url.Contains("/v1/billing/subscriptions/"))
+                {
+                    await _owner.OnRead(url.Split('/')[^1]);
+                }
+                return await AnswerAsync(request);
+            }
+
+            private Task<HttpResponseMessage> AnswerAsync(HttpRequestMessage request)
             {
                 var url = request.RequestUri!.AbsoluteUri;
                 if (url.Contains("/v1/oauth2/token"))

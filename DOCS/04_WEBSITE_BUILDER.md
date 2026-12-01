@@ -419,7 +419,7 @@ Use the arrows to reorder blocks and the trash icon to remove one — this is al
 
 **Social links** shows the social profiles from your footer, larger, in the body of the page (see Social Links Block below). **Blog** lists your published articles (see Add a Blog to Your Site below).
 
-**Lead Magnet Download** gates a file you've already uploaded to [Documents](12_AGENT_DOCUMENT_LIBRARY.md) behind the site's standard lead-capture form — a visitor gives their name and email to unlock a "Download Now" link. See [DOCS/05_DOMAINS_AND_LEADS.md](05_DOMAINS_AND_LEADS.md) for the full walkthrough.
+**Lead Magnet Download** gates a file you've already uploaded to [Documents](12_AGENT_DOCUMENT_LIBRARY.md) behind the site's standard lead-capture form — a visitor gives their name and email to unlock a "Download Now" link. Asking again within five minutes gives the link again and makes no second lead. See [DOCS/05_DOMAINS_AND_LEADS.md](05_DOMAINS_AND_LEADS.md) for the full walkthrough.
 
 **Review Badge** shows a star rating, review count, and a "Read Reviews" button linking out to your Google or Facebook review page — a quick trust signal for visitors. Enter your platform, review page URL, current rating, and review count when you add the block; there's no live sync with Google/Facebook, so update the numbers here yourself whenever they change. Available on every package — no upgrade required.
 

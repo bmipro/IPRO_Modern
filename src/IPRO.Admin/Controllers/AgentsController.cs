@@ -936,7 +936,9 @@ public class AgentsController : Controller
         // belonged to this agent, in the log, before a single byte is deleted.
         if (plan.Blobs.Count > 0)
         {
-            _logger.LogInformation("Deleting agent {AgentId} ({UserName}); candidate files: {BlobUrls}",
+            // 700: at Warning. This line is the only record of the adviser's files if the erasure stops half-way,
+            // and production's log does not keep Information.
+            _logger.LogWarning("Deleting agent {AgentId} ({UserName}); candidate files: {BlobUrls}",
                 id, userName, string.Join(" | ", plan.Blobs));
         }
 

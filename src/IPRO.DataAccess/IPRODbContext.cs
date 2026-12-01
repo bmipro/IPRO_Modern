@@ -642,6 +642,18 @@ public class IPRODbContext : DbContext
         modelBuilder.Entity<ECard>(e => e.Property(c => c.Occasion).HasMaxLength(StartupSchemaRepair.KeyLength));
         modelBuilder.Entity<ELetter>(e => e.Property(l => l.TemplateKey).HasMaxLength(StartupSchemaRepair.KeyLength));
         modelBuilder.Entity<PollRecipient>(e => { e.Property(r => r.SendGridMessageId).HasMaxLength(200); e.HasIndex(r => r.SendGridMessageId); });
+        // 683 (D03-07): the adviser index on the tables whose entity has no adviser navigation (EF adds one by itself
+        // where it has). StartupSchemaRepair.EnsureAdviserIndexesAsync adds them to a database that is already there.
+        modelBuilder.Entity<Article>().HasIndex(x => x.AgentUserId);
+        modelBuilder.Entity<ClientCategory>().HasIndex(x => x.AgentUserId);
+        modelBuilder.Entity<OperateLog>().HasIndex(x => x.AgentUserId);
+        modelBuilder.Entity<AgentDocument>().HasIndex(x => x.AgentUserId);
+        modelBuilder.Entity<SocialPostDraft>().HasIndex(x => x.AgentUserId);
+        modelBuilder.Entity<TestimonialSubmission>().HasIndex(x => x.AgentUserId);
+        modelBuilder.Entity<ClientInvoiceEmail>().HasIndex(x => x.AgentUserId);
+        modelBuilder.Entity<Invoice>().HasIndex(x => x.AgentUserId);
+        modelBuilder.Entity<GoogleCalendarConnection>().HasIndex(x => x.AgentUserId);
+
         modelBuilder.Entity<DidYouKnowEmailQueueItem>(e =>
         {
             e.Property(r => r.SendGridMessageId).HasMaxLength(200); e.HasIndex(r => r.SendGridMessageId);

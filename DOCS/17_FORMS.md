@@ -52,6 +52,8 @@ IPRO manages the per-vertical master templates in SuperAdmin → Starter Forms; 
 
 The same form can be attached to more than one page or block.
 
+A newsletter or Did You Know sign-up sends the visitor a confirmation email, with three limits: someone whose address bounced or who reported your email as spam gets none; someone who unsubscribed gets the newsletter's (it is their way back) but not the Did You Know one; and one mailbox gets at most three confirmations a day from all iPro websites together. Another spelling of a Gmail address (dots, a +tag) is the same person and lands on the contact you already have.
+
 A visitor who presses the button twice sends one submission: the same form with the same answers from the same email address within five minutes is taken once. A different form, or the same form with other answers, is a new submission and reaches you (until 2026-11-30 anything further from that address within five minutes was dropped, while the page said it was sent). The contact form, the form on a kept own website and testimonials follow the same rule: the same message twice is one, a different message is another.
 
 ## Send a Form Through a Campaign

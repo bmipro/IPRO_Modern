@@ -239,6 +239,139 @@ public class LostActivation630Tests
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(service, @"RequestPayPalAccessTokenAsync\(\)"));
     }
 
+    // ------------------------------------------------- 683 (B01-10): the billing banner --
+
+    // 683 (audit 2026-11-26, B01-10): the banner on every signed-in page loaded every invoice the adviser ever
+    // had, each one's lines and each one's billing, to look at the unpaid ones. It now reads the unpaid invoices
+    // with their billing in one query. These three say what it shows is what it showed; the fourth says what it costs.
+    [Fact]
+    public async Task The_billing_banner_names_a_checkout_left_pending_for_a_day_and_not_a_younger_one()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var paypal = new ScriptedPayPal();
+        var aDayOld = await SeedCheckoutAsync(db, "I-B0110-DAY", createdHoursAgo: 30);
+        var young = await SeedCheckoutAsync(db, "I-B0110-YOUNG", createdHoursAgo: 2);
+        var invoiceId = await db.Invoices.AsNoTracking().Where(i => i.BillingId == aDayOld.BillingId).Select(i => i.Id).SingleAsync();
+        var packageName = await db.BillingRules.AsNoTracking().Where(r => r.Id == aDayOld.RuleId).Select(r => r.PackageName).SingleAsync();
+
+        var issue = await NewService(db, paypal).GetBillingIssueAsync(aDayOld.AgentId);
+
+        Assert.NotNull(issue);
+        Assert.Equal("Payment pending", issue!.Status);
+        Assert.Equal(aDayOld.BillingId, issue.BillingId);
+        Assert.Equal(invoiceId, issue.InvoiceId);
+        Assert.Equal(56.50m, issue.AmountDue);
+        Assert.Equal("CAD", issue.Currency);
+        Assert.Equal(packageName, issue.PackageName);
+        Assert.Equal("You have a payment that was started but not completed. Please continue payment or cancel the checkout.", issue.Message);
+
+        db.ChangeTracker.Clear();
+        Assert.Null(await NewService(db, paypal).GetBillingIssueAsync(young.AgentId));
+        Assert.Empty(paypal.Asked);   // the banner asks PayPal nothing
+
+        // Reading it changed nothing: the checkout is still pending and its invoice still unpaid.
+        db.ChangeTracker.Clear();
+        Assert.Equal(BillingStatus.Pending, (await db.Billings.AsNoTracking().SingleAsync(b => b.Id == aDayOld.BillingId)).Status);
+        Assert.False((await db.Invoices.AsNoTracking().SingleAsync(i => i.Id == invoiceId)).IsPaid);
+    }
+
+    // 683 (B01-10): a failed payment is named before anything pending, the newest first; paid invoices and the
+    // unpaid invoice of a plan the adviser has since replaced on the same package are not an issue.
+    [Fact]
+    public async Task The_billing_banner_names_the_newest_failed_payment_and_says_nothing_about_paid_or_replaced_ones()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var paypal = new ScriptedPayPal();
+        var ruleId = await SeedRuleAsync(db);
+        var agentId = await SeedAgentAsync(db, ruleId);
+        var packageName = await db.BillingRules.AsNoTracking().Where(r => r.Id == ruleId).Select(r => r.PackageName).SingleAsync();
+        Task<BillingIssue?> BannerAsync()
+        {
+            db.ChangeTracker.Clear();
+            return NewService(db, paypal).GetBillingIssueAsync(agentId);
+        }
+
+        // Only paid invoices: nothing to say.
+        var activeId = await AddBillingAsync(db, agentId, ruleId, "I-B0110-ACTIVE", BillingStatus.Active, createdHoursAgo: 24 * 70);
+        db.Add(InvoiceRow(activeId, agentId, "B0110-PAID-1", 56.50m, "SALE-B0110-1", daysAgo: 70, paid: true));
+        db.Add(InvoiceRow(activeId, agentId, "B0110-PAID-2", 56.50m, "SALE-B0110-2", daysAgo: 40, paid: true));
+        await db.SaveChangesAsync();
+        Assert.Null(await BannerAsync());
+
+        // An earlier plan on the same package that failed and was replaced by the active one: not an issue.
+        var replacedId = await AddBillingAsync(db, agentId, ruleId, "I-B0110-REPLACED", BillingStatus.Failed, createdHoursAgo: 24 * 100);
+        db.Add(InvoiceRow(replacedId, agentId, "B0110-REPLACED", 45.20m, "PAYPAL_FAILED:SALE-B0110-OLD", daysAgo: 95, paid: false));
+        await db.SaveChangesAsync();
+        Assert.Null(await BannerAsync());
+
+        // Two failed renewals of the active plan. The newer one is added first, so the order is the dates', not the ids'.
+        var newer = InvoiceRow(activeId, agentId, "B0110-FAILED-NEW", 61.02m, "PAYPAL_FAILED:SALE-B0110-4", daysAgo: 1, paid: false);
+        db.Add(newer);
+        await db.SaveChangesAsync();
+        db.Add(InvoiceRow(activeId, agentId, "B0110-FAILED-OLD", 56.50m, "PAYPAL_FAILED:SALE-B0110-3", daysAgo: 3, paid: false));
+        await db.SaveChangesAsync();
+
+        var issue = await BannerAsync();
+
+        Assert.NotNull(issue);
+        Assert.Equal("Payment failed", issue!.Status);
+        Assert.Equal(activeId, issue.BillingId);
+        Assert.Equal(newer.Id, issue.InvoiceId);
+        Assert.Equal(61.02m, issue.AmountDue);
+        Assert.Equal(packageName, issue.PackageName);
+        Assert.Equal("Your last payment could not be completed. Please update or retry your payment to keep your IPRO services active.", issue.Message);
+    }
+
+    // 683 (B01-10): the cost. Thirty more invoices (paid, on two earlier plans, each with its lines) were thirty-two
+    // more queries on every page; they are none now.
+    [Fact]
+    public async Task The_billing_banner_takes_no_more_queries_however_many_invoices_the_adviser_has()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var paypal = new ScriptedPayPal();
+        var seed = await SeedCheckoutAsync(db, "I-B0110-MANY", createdHoursAgo: 30);
+
+        await using var measured = testDb.CreateContext();
+        BillingIssue? withOne = null, withMany = null;
+        var queriesWithOne = await SessionStatements683.CountAsync(measured, async () => withOne = await NewService(measured, paypal).GetBillingIssueAsync(seed.AgentId));
+
+        var firstPlan = await AddBillingAsync(db, seed.AgentId, seed.RuleId, "I-B0110-PLAN-1", BillingStatus.Cancelled, createdHoursAgo: 24 * 800);
+        var secondPlan = await AddBillingAsync(db, seed.AgentId, seed.RuleId, "I-B0110-PLAN-2", BillingStatus.Cancelled, createdHoursAgo: 24 * 400);
+        for (var i = 1; i <= 30; i++)
+        {
+            var paid = InvoiceRow(i <= 15 ? firstPlan : secondPlan, seed.AgentId, $"B0110-MANY-{i}", 56.50m, $"SALE-B0110-M{i}", daysAgo: 40 + i * 20, paid: true);
+            paid.LineItems.Add(new InvoiceLineItem { Description = "Monthly subscription", Amount = 50m, SortOrder = 1 });
+            db.Add(paid);
+        }
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        measured.ChangeTracker.Clear();
+        var queriesWithMany = await SessionStatements683.CountAsync(measured, async () => withMany = await NewService(measured, paypal).GetBillingIssueAsync(seed.AgentId));
+
+        Assert.Equal("Payment pending", withOne!.Status);
+        Assert.Equal((withOne.Status, withOne.BillingId, withOne.InvoiceId, withOne.AmountDue), (withMany!.Status, withMany.BillingId, withMany.InvoiceId, withMany.AmountDue));
+        Assert.InRange(queriesWithOne, 1L, 6L);
+        Assert.True(queriesWithMany <= queriesWithOne,
+            $"the banner took {queriesWithOne} queries with one invoice and {queriesWithMany} with thirty-one");
+
+        // The same thing said of the source: the banner does not go through the Billing page's full list.
+        var service = System.IO.File.ReadAllText(RepoFile(@"src\IPRO.Billing\PayPalBillingService.cs"));
+        var banner = service[service.IndexOf("public async Task<BillingIssue?> GetBillingIssueAsync(int userId)", StringComparison.Ordinal)..
+            service.IndexOf("public async Task<BillingChangeResult> CreateSubscriptionAsync(", StringComparison.Ordinal)];
+        Assert.DoesNotContain("GetInvoicesAsync(", banner);
+    }
+
+    private static Invoice InvoiceRow(int billingId, int agentId, string number, decimal total, string transaction, int daysAgo, bool paid) => new()
+    {
+        BillingId = billingId, AgentUserId = agentId, InvoiceNumber = number,
+        SubTotal = Math.Round(total / 1.13m, 2), TaxRate = 0.13m, TaxAmount = total - Math.Round(total / 1.13m, 2), Total = total,
+        TaxRegion = "ON 13% HST", PayPalTransactionId = transaction, IssuedAt = DateTime.UtcNow.AddDays(-daysAgo), IsPaid = paid
+    };
+
     // ------------------------------------------------------------------------------ plumbing --
 
     private sealed record Seed(int AgentId, int RuleId, int BillingId, int ChangeId);

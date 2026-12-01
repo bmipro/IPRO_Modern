@@ -30,6 +30,10 @@ public static class SignupConfirmations
     public static string NewToken() =>
         Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).Replace("+", "-").Replace("/", "_").TrimEnd('=');
 
+    public static bool MustGetNothing(Client client, string kind) =>
+        client.EmailOptOutAt.HasValue
+        && (kind == EmailSignupKinds.DidYouKnow || EmailOptOut.ReasonOf(client) != EmailOptOutReason.Unsubscribed);
+
     // True when this contact's word is already proven: a confirmed click with this adviser and no opt-out since.
     public static async Task<bool> AlreadyConfirmedAsync(IPRODbContext db, Client client)
     {
@@ -40,8 +44,15 @@ public static class SignupConfirmations
 
     // A new confirmation to email, or null when one went to this contact for this kind within the day (or the
     // adviser's hourly allowance is used up): then nothing more is sent.
+    //
+    // 683 (audit 2026-11-26, EML-4): and null for someone who must get nothing. Anyone can type an address into an
+    // adviser's form, and the confirmation went to it whoever it was: a person who had reported the adviser's mail
+    // as spam, an address that bounces, and (for Did You Know) anyone opted out at all, whose click could not even
+    // do anything. A complaint or a bounce gets no confirmation; an opted-out contact gets none for Did You Know.
+    // Someone who simply unsubscribed still gets the newsletter's, once a day: it is their own way back (678).
     public static async Task<string?> RequestAsync(IPRODbContext db, Client client, string kind, string sourceDomain, DateTime now)
     {
+        if (MustGetNothing(client, kind)) return null;
         var dayAgo = now.AddDays(-1);
         if (await db.EmailSignupConfirmations.AnyAsync(c => c.ClientId == client.Id && c.Kind == kind && c.CreatedAt > dayAgo && c.ConfirmedAt == null))
             return null;

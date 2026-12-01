@@ -145,6 +145,41 @@ public class ECardsController : Controller
         return RedirectToAction(nameof(Index));
     }
 
+    // 683 (audit 2026-11-26, W05-09): a scheduled card can be stopped before it goes. There was no way at all: a
+    // card scheduled for Friday with a wrong date in it went on Friday. One conditional update, so it cannot cross
+    // the dispatcher (its claim needs the same Scheduled status: either the claim or this matches the row, never
+    // both). A send the provider paused is Scheduled again between passes and can be stopped there; the message
+    // then says how many had already gone.
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Cancel(int id)
+    {
+        var gate = await RequireECardAccessAsync();
+        if (gate != null) return gate;
+
+        var now = DateTime.UtcNow;
+        var stopped = await _db.ECards
+            .Where(x => x.Id == id && x.AgentUserId == AgentId && x.Status == ECardStatuses.Scheduled)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.Status, ECardStatuses.Cancelled)
+                .SetProperty(x => x.UpdatedAt, now));
+        if (stopped == 0)
+        {
+            TempData["Error"] = "That card is being sent or has been sent, so it can no longer be cancelled.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        var waiting = await _db.ECardRecipients
+            .Where(r => r.ECardId == id && r.Status == ECardRecipientStatuses.Queued)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(r => r.Status, ECardRecipientStatuses.Cancelled)
+                .SetProperty(r => r.FailureReason, "Cancelled before it was sent."));
+        var alreadySent = await _db.ECardRecipients.CountAsync(r => r.ECardId == id && r.Status == ECardRecipientStatuses.Sent);
+        TempData["Success"] = alreadySent == 0
+            ? $"Card cancelled. It will not be sent to the {waiting} client(s) it was scheduled for."
+            : $"Card cancelled. {alreadySent} had already been sent; the other {waiting} will not be.";
+        return RedirectToAction(nameof(Index));
+    }
+
     [HttpGet]
     public async Task<IActionResult> PreviewCard(string occasion, string subject, string message)
     {

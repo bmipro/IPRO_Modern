@@ -36,8 +36,18 @@ public class Repository<T> : IRepository<T> where T : class
     public async Task AddRangeAsync(IEnumerable<T> entities) =>
         await _dbSet.AddRangeAsync(entities);
 
-    public void Update(T entity) =>
-        _dbSet.Update(entity);
+    // 683 (audit 2026-11-26, D02-05): a row this context already holds is saved by change tracking, which writes
+    // only the columns that changed. Every read through a repository tracks its row, and this method used to mark
+    // EVERY column of such a row modified: the save then wrote the whole row as it was read, over whatever another
+    // request, a webhook or a job had written since. That is how a return from PayPal wrote an empty transaction id
+    // back over the one the payment notice had just stored, and how a promotion code's used-count went back to the
+    // number read before its own claim (B01-02). Only a row from outside this context (built from a form, read
+    // AsNoTracking, or let go by ChangeTracker.Clear) is still attached and written whole, as before. The same rule
+    // AgentService.UpdateAsync has had since 593.
+    public void Update(T entity)
+    {
+        if (_context.Entry(entity).State == EntityState.Detached) _dbSet.Update(entity);
+    }
 
     public void Remove(T entity) =>
         _dbSet.Remove(entity);

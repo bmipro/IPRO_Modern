@@ -43,6 +43,8 @@ Every card carries the platform's own open pixel, and its links pass through a s
 - Illustrated artwork is served from the portal, so a recipient's mail client needs to load images to see it. Your greeting and contact details are real text, not part of the picture, so they still read if images are blocked. Where the words are part of the picture, the picture's description (what a mail app shows when images are blocked, and what a screen reader reads) is those words, and the plain-text version of the email carries them too.
 - Sending is per-recipient (like Newsletter), so one bounced or invalid address never blocks the rest of the list.
 - Scheduled e-cards are picked up within a minute of their scheduled time by the same background dispatcher that sends Newsletters and Did You Know follow-ups.
+- A card that is still **Scheduled** has a **Cancel** button on the E-Cards list. Cancelling stops it for everyone it was going to; the card then reads **Cancelled**. Once a card is being sent or has been sent it can no longer be cancelled. To change a scheduled card, cancel it and send a new one.
+- If the send is refused (for example no client is ticked), the form comes back with the subject, the message, the ticked clients and the date as you left them.
 
 <!-- staff-only -->
 ## For SuperAdmin

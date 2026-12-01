@@ -1,5 +1,6 @@
 @model IPRO.Web.Models.PublicWebsiteViewModel
 @using System.Text.Json
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
 @{
     var website = Model.Website;
     var agent = website.AgentUser;
@@ -48,19 +49,24 @@
         ["name"] = siteName,
         ["url"] = canonicalUrl,
         ["description"] = description,
-        ["email"] = agent.Email,
-        ["telephone"] = agent.Phone,
-        ["image"] = string.IsNullOrWhiteSpace(imageUrl) ? null : imageUrl,
-        ["address"] = new Dictionary<string, object?>
-        {
-            ["@type"] = "PostalAddress",
-            ["streetAddress"] = agent.CompanyAddress,
-            ["addressLocality"] = agent.City,
-            ["addressRegion"] = agent.Province,
-            ["postalCode"] = agent.PostalCode,
-            ["addressCountry"] = agent.Country
-        }
+        ["image"] = string.IsNullOrWhiteSpace(imageUrl) ? null : imageUrl
     };
+    // 683 (W07-05): the phone, email, street and postal code are given when the site shows them, and not otherwise
+    // (the rule is PublicContactDetails). A key is added only when it has a value, as the hours are below.
+    var shownContact = IPRO.Web.Infrastructure.PublicContactDetails.Shown(website, agent, page, builtInPage: Model.Pages.Count == 0,
+        mapsDrawn: !string.IsNullOrWhiteSpace(Configuration["GoogleMaps:EmbedApiKey"]));
+    if (shownContact.Email != null) structuredData["email"] = shownContact.Email;
+    if (shownContact.Phone != null) structuredData["telephone"] = shownContact.Phone;
+    var postalAddress = new Dictionary<string, object?>
+    {
+        ["@type"] = "PostalAddress",
+        ["addressLocality"] = agent.City,
+        ["addressRegion"] = agent.Province,
+        ["addressCountry"] = agent.Country
+    };
+    if (shownContact.Street != null) postalAddress["streetAddress"] = shownContact.Street;
+    if (shownContact.PostalCode != null) postalAddress["postalCode"] = shownContact.PostalCode;
+    structuredData["address"] = postalAddress;
     // A null entry in a dictionary is written out as null, so the key is added only when there are hours.
     if (businessDetails.Hours.IsSet) structuredData["openingHoursSpecification"] = businessDetails.Hours.ToSchema();
 }

@@ -17,7 +17,7 @@ The split of labour:
 
 | Who | What |
 |---|---|
-| **IPRO, automatic** | Page titles, meta descriptions, canonical URLs, social-share cards, structured data telling Google your kind of business, your address and phone and your opening hours (so Google connects site ↔ profile), a sitemap and robots.txt per site, analytics without cookies |
+| **IPRO, automatic** | Page titles, meta descriptions, canonical URLs, social-share cards, structured data telling Google your kind of business, your city and province, your opening hours, and the phone, email and street address **your site shows** (the header's phone and email switches, an Agent Info card or a Contact section on the page, a map of your profile address, or the footer's own fields; a detail you keep off the site is kept out of this data too, since 2026-11-30) (so Google connects site ↔ profile), a sitemap and robots.txt per site, analytics without cookies |
 | **You, ~an hour once** | Google Business Profile, reviews, your per-page descriptions, and your kind of business: **My Website** → **Business hours** → **Kind of business**, then **Save Hours** (until you choose, Google is told you are a professional service) |
 
 ## Step 1 — Claim your Google Business Profile (~20 minutes)

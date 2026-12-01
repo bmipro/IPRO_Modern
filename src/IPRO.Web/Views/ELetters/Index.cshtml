@@ -8,6 +8,7 @@
         IPRO.Entities.ELetterStatuses.Sent => "bg-success-subtle text-success",
         IPRO.Entities.ELetterStatuses.Sending => "bg-info-subtle text-info",
         IPRO.Entities.ELetterStatuses.Failed => "bg-danger-subtle text-danger",
+        IPRO.Entities.ELetterStatuses.Cancelled => "bg-secondary-subtle text-secondary-emphasis",
         _ => "bg-warning-subtle text-warning-emphasis"
     };
 }
@@ -68,6 +69,13 @@ else
                 }
               </td>
               <td class="text-end">
+                @* 683 (W05-09): a letter that has not started can be stopped. *@
+                @if (letter.Status == IPRO.Entities.ELetterStatuses.Scheduled)
+                {
+                  <form asp-action="Cancel" asp-route-id="@letter.Id" method="post" class="d-inline">
+                    <button type="submit" class="btn btn-sm btn-outline-danger text-nowrap" aria-label="Cancel this scheduled letter"><i class="fas fa-ban me-1" aria-hidden="true"></i>Cancel</button>
+                  </form>
+                }
                 <a class="btn btn-sm btn-outline-secondary text-nowrap" href="/portal/EmailActivity/Details/eletter/@letter.Id">
                   <i class="fas fa-chart-line me-1"></i>Tracking
                 </a>

@@ -252,6 +252,77 @@ public class TenthBatch683SiteTests
         Assert.Contains("IX_PortalMessages_ClientId", await IndexesOnAsync(db, "PortalMessages", "ClientId"), StringComparer.OrdinalIgnoreCase);
     }
 
+    // ---------------------------------------------------------------- D03-07 (the adviser indexes, eleventh batch)
+
+    // 683 (D03-07): fifteen tables that are read BY ADVISER (a list page, a public page, the hourly billing job)
+    // had no index that starts with the adviser in a database made by the start-up steps, and the index the model
+    // has always declared on AgentDomains was created by nothing. A database made from the model (this one) has
+    // all sixteen, under the names the step uses, so the step does nothing there; taken back to production's
+    // shape, it gets each of them once, however often the app starts. Indexes only: no foreign key is added.
+    [Fact]
+    public async Task The_tables_read_by_adviser_get_their_adviser_index_at_start_up_once_however_often_it_runs()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        const string adviser = "AgentUserId";
+        const string domains = "AgentDomains";
+        const string domainsIndex = "IX_AgentDomains_AgentUserId_IsPrimary";
+        var tables = StartupSchemaRepair.AdviserIndexedTables;
+        Assert.Equal(15, tables.Length);
+        Assert.Equal(15, tables.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        foreach (var table in new[] { "Articles", "ClientCategories", "OperateLogs", "AgentDocuments", "TestimonialSubmissions", "Invoices" })
+            Assert.Contains(table, tables);   // the six that matter first
+
+        // The model: sixteen names, as EF gives them.
+        foreach (var table in tables)
+            Assert.Contains(IndexName(table, adviser), await IndexesOnAsync(db, table, adviser), StringComparer.OrdinalIgnoreCase);
+        Assert.Contains(domainsIndex, await IndexesOnAsync(db, domains, adviser), StringComparer.OrdinalIgnoreCase);
+        Assert.Contains(domainsIndex, await IndexesOnAsync(db, domains, "IsPrimary"), StringComparer.OrdinalIgnoreCase);
+
+        // Production's shape: the CREATE TABLE texts give these columns no foreign key and no index.
+        foreach (var table in tables)
+        {
+            await DropKeyAndIndexAsync(db, table, adviser);
+            Assert.DoesNotContain(IndexName(table, adviser), await IndexesOnAsync(db, table, adviser), StringComparer.OrdinalIgnoreCase);
+        }
+        await DropKeyAndIndexAsync(db, domains, adviser);   // its foreign key; the index has another name
+        await db.Database.ExecuteSqlRawAsync($"ALTER TABLE `{domains}` DROP INDEX `{domainsIndex}`");
+        Assert.DoesNotContain(domainsIndex, await IndexesOnAsync(db, domains, adviser), StringComparer.OrdinalIgnoreCase);
+
+        for (var start = 1; start <= 2; start++)
+        {
+            await StartupSchemaRepair.EnsureAdviserIndexesAsync(db);
+
+            foreach (var table in tables)
+            {
+                var name = IndexName(table, adviser);
+                var found = (await IndexesOnAsync(db, table, adviser)).Count(i => string.Equals(i, name, StringComparison.OrdinalIgnoreCase));
+                Assert.True(found == 1, $"start {start}: {name} is on {table}.{adviser} {found} time(s)");
+                Assert.Equal(0, await ForeignKeysOnAsync(db, table, adviser));
+            }
+            // The domains' index: adviser first, then the primary flag, one index of two columns.
+            Assert.Single(await IndexesOnAsync(db, domains, adviser), i => string.Equals(i, domainsIndex, StringComparison.OrdinalIgnoreCase));
+            Assert.Equal(new[] { adviser, "IsPrimary" }, await db.Database.SqlQueryRaw<string>(
+                "SELECT COLUMN_NAME AS `Value` FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = {0} AND INDEX_NAME = {1} ORDER BY SEQ_IN_INDEX",
+                domains, domainsIndex).ToListAsync());
+            Assert.Equal(0, await ForeignKeysOnAsync(db, domains, adviser));
+        }
+
+        // The app's own start runs it: the step that makes the invoice tables calls it.
+        await db.Database.ExecuteSqlRawAsync("ALTER TABLE `Articles` DROP INDEX `IX_Articles_AgentUserId`");
+        await db.Database.ExecuteSqlRawAsync("ALTER TABLE `Invoices` DROP INDEX `IX_Invoices_AgentUserId`");
+        await StartupSchemaRepair.EnsureClientInvoiceSchemaAsync(db);
+        Assert.Single(await IndexesOnAsync(db, "Articles", adviser), i => string.Equals(i, "IX_Articles_AgentUserId", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(await IndexesOnAsync(db, "Invoices", adviser), i => string.Equals(i, "IX_Invoices_AgentUserId", StringComparison.OrdinalIgnoreCase));
+        // An invoice outlives its adviser: its table must never get a key to the adviser's row.
+        Assert.Equal(0, await ForeignKeysOnAsync(db, "Invoices", adviser));
+    }
+
+    private static async Task<int> ForeignKeysOnAsync(IPRODbContext db, string table, string column) =>
+        (await db.Database.SqlQueryRaw<string>(
+            "SELECT CONSTRAINT_NAME AS `Value` FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = {0} AND COLUMN_NAME = {1} AND REFERENCED_TABLE_NAME IS NOT NULL",
+            table, column).ToListAsync()).Count;
+
     private static async Task<List<string>> IndexesOnAsync(IPRODbContext db, string table, string column) =>
         await db.Database.SqlQueryRaw<string>(
             "SELECT INDEX_NAME AS `Value` FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = {0} AND COLUMN_NAME = {1}",

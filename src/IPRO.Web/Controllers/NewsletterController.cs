@@ -274,6 +274,12 @@ public class NewsletterController : Controller
         return RedirectToAction(nameof(Preview), new { id });
     }
 
+    // 696: the address the unsubscribe pages name. A contact deleted more than 30 days ago leaves the row with a
+    // placeholder ("deleted-123@deleted.invalid"), which was printed to the person as their address; the page then
+    // says "This address".
+    internal static string ShownAddress(string? email) =>
+        string.IsNullOrWhiteSpace(email) || email.Trim().EndsWith("@deleted.invalid", StringComparison.OrdinalIgnoreCase) ? string.Empty : email.Trim();
+
     // EML-1 (audit 2026-11-26): opening the link changes nothing. The mail gateways many firms run open every link
     // in an incoming email to check it, and each such visit used to opt a real client out of all email and tell the
     // adviser so. 678 (D-6) closed that for the preferences page; this older link, the one in every newsletter and
@@ -309,7 +315,7 @@ public class NewsletterController : Controller
             return Redirect(_consent.BuildPreferencesUrl(await _consent.GetOrCreateTokenAsync(client)));
 
         ViewBag.Ask = true;
-        ViewBag.Email = client?.Email ?? email ?? string.Empty;
+        ViewBag.Email = client?.Email ?? ShownAddress(email);
         ViewBag.Business = agentId.HasValue
             ? AdviserSender.BusinessName(await _db.AgentUsers.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId.Value))
             : string.Empty;
@@ -334,7 +340,9 @@ public class NewsletterController : Controller
             recipient.Status = NewsLetterRecipientStatus.Unsubscribed;
             recipient.LastEvent = "unsubscribe";
             recipient.UpdatedAt = DateTime.UtcNow;
-            _uow.NewsLetterRecipients.Update(recipient);
+            // 696: no repository Update here. The row is tracked, so the three values above are what is written; the
+            // Update call marked EVERY column modified, and a delivery or open report that landed between the read
+            // and the save was written over with what this request had read (the 493 rule).
 
             var business = string.Empty;
             Client? unsubscribed = null;
@@ -396,7 +404,7 @@ public class NewsletterController : Controller
             var preferences = await PreferencesPageAsync(unsubscribed);
             if (preferences != null) return preferences;
             ViewBag.Success = true;
-            ViewBag.Email = recipient.Email;
+            ViewBag.Email = ShownAddress(recipient.Email);
             ViewBag.Channel = "newsletter";
             ViewBag.Business = business;   // 533: the page names the adviser's business, not "IPRO"
             return View();
@@ -405,9 +413,14 @@ public class NewsletterController : Controller
         var enrollment = await _db.DripCampaignEnrollments.FirstOrDefaultAsync(e => e.UnsubscribeToken == trimmedToken);
         if (enrollment != null)
         {
-            enrollment.Status = DripCampaignEnrollmentStatus.Cancelled;
-            enrollment.CancelledAt = DateTime.UtcNow;
-            await _db.SaveChangesAsync();
+            // 696: only an enrolment that could still send is cancelled. A finished one read "Cancelled" after the
+            // person pressed Unsubscribe in its last email, and a stopped one had its date moved.
+            if (enrollment.Status == DripCampaignEnrollmentStatus.Active || enrollment.Status == DripCampaignEnrollmentStatus.Failed)
+            {
+                enrollment.Status = DripCampaignEnrollmentStatus.Cancelled;
+                enrollment.CancelledAt = DateTime.UtcNow;
+                await _db.SaveChangesAsync();
+            }
 
             var client = await _db.Clients.FirstOrDefaultAsync(c => c.Id == enrollment.ClientId);
             // Cancelling the one enrollment was all this did. Someone who clicks unsubscribe in a

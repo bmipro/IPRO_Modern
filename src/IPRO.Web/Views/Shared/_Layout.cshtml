@@ -10,9 +10,14 @@
     if (User.Identity?.IsAuthenticated == true &&
         int.TryParse(User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var layoutAgentId))
     {
-        isAccessGated = await PackageEntitlements.IsAccessGatedAsync(layoutAgentId);
+        // 683 (W10-04): the gate asked this question moments ago for this very request (Program.cs) and leaves its
+        // answer; the page asks again only on the few paths the gate does not look at.
+        isAccessGated = Context.Items.TryGetValue(IPRO.Web.Infrastructure.BillingGatePaths.GateAnswerItem, out var gateAnswer) && gateAnswer is bool gated
+            ? gated
+            : await PackageEntitlements.IsAccessGatedAsync(layoutAgentId);
         keepsOwnWebsite = await IPRO.DataAccess.OwnWebsitePreference.IsChosenAsync(LayoutDb, layoutAgentId);
-        foreach (var featureCode in new[]
+        // 683 (W10-04): the ten menu features in one question (they were ten, of two to five queries each).
+        var menuFeatures = new List<string>
         {
             IPRO.Entities.PackageFeatureCodes.CalendarScheduler,
             IPRO.Entities.PackageFeatureCodes.Newsletters,
@@ -24,9 +29,10 @@
             IPRO.Entities.PackageFeatureCodes.CustomForms,
             IPRO.Entities.PackageFeatureCodes.PreDesignedECard,
             IPRO.Entities.PackageFeatureCodes.PreDesignedELetters
-        })
+        };
+        foreach (var answer in await PackageEntitlements.GetAccessManyAsync(layoutAgentId, menuFeatures))
         {
-            navAccess[featureCode] = await PackageEntitlements.GetAccessAsync(layoutAgentId, featureCode);
+            navAccess[answer.Key] = answer.Value;
         }
     }
 

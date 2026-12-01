@@ -64,7 +64,16 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
     public async Task<BillingIssue?> GetBillingIssueAsync(int userId)
     {
         var activeSubscription = await GetActiveSubscriptionAsync(userId);
-        var invoices = await GetInvoicesAsync(userId);
+        // 683 (audit 2026-11-26, B01-10): the unpaid invoices, with their billing, in one read. This runs for the
+        // banner on EVERY signed-in portal page, and it used to load every invoice the adviser ever had, then one
+        // query per invoice for its lines (never read here) and one per billing: a year of monthly invoices was
+        // about fifteen queries a page. Newest first, as before; nothing here is changed, so nothing is tracked.
+        var invoices = await _db.Invoices
+            .AsNoTracking()
+            .Include(i => i.Billing)
+            .Where(i => i.AgentUserId == userId && !i.IsPaid)
+            .OrderByDescending(i => i.IssuedAt)
+            .ToListAsync();
         var failedInvoice = invoices.FirstOrDefault(i =>
             !i.IsPaid &&
             i.Billing != null &&
@@ -3883,7 +3892,11 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         {
             promo.PayPalPromoPlanIdMonthly = planId;
         }
-        _uow.PromotionCodes.Update(promo);
+        // 683 (audit 2026-11-26, B01-02): no repository Update here. The code is tracked, so the save writes the one
+        // plan-id column that changed. The Update call marked EVERY column modified: the slot this same checkout
+        // had just claimed in the database (RedemptionCount + 1, a statement of its own) was written back from the
+        // count read before the claim, so a capped code admitted one redemption too many each time one of its
+        // plans was first made.
         await _uow.SaveChangesAsync();
 
         return planId;
@@ -4157,14 +4170,26 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
                 (!billing.NextBillingDate.HasValue ||
                  Math.Abs((billing.NextBillingDate.Value - payPalNextBilling.Value).TotalHours) > 26))
             {
-                _logger.LogWarning(
-                    "Reconciliation: billing {BillingId} (agent {AgentUserId}) stored NextBillingDate {Local} but PayPal will charge on {PayPal}; corrected to PayPal's date.",
-                    billing.Id, billing.AgentUserId,
-                    billing.NextBillingDate?.ToString("yyyy-MM-dd") ?? "(none)",
-                    payPalNextBilling.Value.ToString("yyyy-MM-dd"));
-                billing.NextBillingDate = payPalNextBilling.Value;
-                _uow.Billings.Update(billing);
-                corrected++;
+                // 683 (audit 2026-11-26, B01-08): the date alone is written, and only while the row is still Active.
+                // This used to mark the whole row modified, with the Status, CancelledAt and PaidThroughAt this sweep
+                // had read at its start; the write went out at a later save. A cancellation committed in between (the
+                // adviser's own, or PayPal's notice) was written over: the row was Active again with no paid-through
+                // date, and its cancellation claim then made every later cancellation a no-op.
+                var payPalDate = payPalNextBilling.Value;
+                var correctedId = billing.Id;
+                var dateWritten = await _db.Billings
+                    .Where(b => b.Id == correctedId && b.Status == BillingStatus.Active)
+                    .ExecuteUpdateAsync(set => set.SetProperty(b => b.NextBillingDate, (DateTime?)payPalDate));
+                // Counted and said only when a row was written: one that stopped being Active meanwhile is left alone.
+                if (dateWritten > 0)
+                {
+                    _logger.LogWarning(
+                        "Reconciliation: billing {BillingId} (agent {AgentUserId}) stored NextBillingDate {Local} but PayPal will charge on {PayPal}; corrected to PayPal's date.",
+                        billing.Id, billing.AgentUserId,
+                        billing.NextBillingDate?.ToString("yyyy-MM-dd") ?? "(none)",
+                        payPalNextBilling.Value.ToString("yyyy-MM-dd"));
+                    corrected++;
+                }
             }
 
             if (!endedAtPayPal) continue;
@@ -4175,9 +4200,17 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
             // have minted a refund row for a subscription PayPal can still reactivate.
             if (status.Equals("SUSPENDED", StringComparison.OrdinalIgnoreCase))
             {
-                billing.Status = BillingStatus.Failed;
-                billing.CancelledAt ??= DateTime.UtcNow;
-                _uow.Billings.Update(billing);
+                // 683 (B01-08): two columns, and only while the row is still Active; the same whole-row write as the
+                // date correction above turned a cancellation committed meanwhile into Failed without its
+                // paid-through date.
+                var suspendedId = billing.Id;
+                var suspendedAt = DateTime.UtcNow;
+                var suspendedWritten = await _db.Billings
+                    .Where(b => b.Id == suspendedId && b.Status == BillingStatus.Active)
+                    .ExecuteUpdateAsync(set => set
+                        .SetProperty(b => b.Status, BillingStatus.Failed)
+                        .SetProperty(b => b.CancelledAt, b => b.CancelledAt ?? suspendedAt));
+                if (suspendedWritten == 0) continue;   // it stopped being Active meanwhile: nothing was changed, nothing is said
                 corrected++;
                 _logger.LogWarning(
                     "Reconciliation: PayPal reports subscription {SubscriptionId} for agent {AgentUserId} is SUSPENDED; local row set to Failed (payment problem, no cancellation outcome).",

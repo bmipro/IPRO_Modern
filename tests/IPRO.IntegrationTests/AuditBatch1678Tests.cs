@@ -203,6 +203,69 @@ public class AuditBatch1678Tests
         Assert.True(back.IsNewsletterSubscribed);
     }
 
+    // 683 (EML-4): anyone can type an address into an adviser's form, and the confirmation went to it whoever it
+    // was. Someone who reported the adviser's mail as spam, and an address that bounces, get none. Nobody opted out
+    // gets the Did You Know one (its click could do nothing for them). A plain unsubscribe still gets the
+    // newsletter's: it is their own way back (the test above).
+    [Fact]
+    public async Task A_complaint_or_a_bounce_gets_no_confirmation_and_nobody_opted_out_gets_the_Did_You_Know_one()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var agentId = await AgentAsync(db);
+        var consent = Consent(db);
+        var now = DateTime.UtcNow;
+        async Task<Client> OptedOutAsync(string email, string source)
+        {
+            var id = await ClientAsync(db, agentId, email);
+            await consent.SuppressAllAsync(await db.Clients.SingleAsync(c => c.Id == id), source);
+            db.ChangeTracker.Clear();
+            var row = await db.Clients.SingleAsync(c => c.Id == id);
+            Assert.NotNull(row.EmailOptOutAt);
+            return row;
+        }
+        Task<string?> AskAsync(Client client, string kind) => SignupConfirmations.RequestAsync(db, client, kind, "site.example.test", now);
+
+        var complained = await OptedOutAsync("complained-683@example.test", "azure:spamreport:newsletter");
+        var bounced = await OptedOutAsync("bounced-683@example.test", "ses:bounced:invoice");
+        Assert.Equal(EmailOptOutReason.Complaint, EmailOptOut.ReasonOf(complained));
+        Assert.Equal(EmailOptOutReason.Bounced, EmailOptOut.ReasonOf(bounced));
+        foreach (var client in new[] { complained, bounced })
+        {
+            Assert.True(SignupConfirmations.MustGetNothing(client, EmailSignupKinds.Newsletter));
+            Assert.True(SignupConfirmations.MustGetNothing(client, EmailSignupKinds.DidYouKnow));
+            Assert.Null(await AskAsync(client, EmailSignupKinds.Newsletter));
+            Assert.Null(await AskAsync(client, EmailSignupKinds.DidYouKnow));
+        }
+
+        // The footer link and a mail app's own Unsubscribe button are the person's own word: the newsletter's
+        // confirmation still goes (once a day), the Did You Know one does not.
+        foreach (var (email, source) in new[] { ("link-683@example.test", "link"), ("oneclick-683@example.test", "one-click") })
+        {
+            var unsubscribed = await OptedOutAsync(email, source);
+            Assert.Equal(EmailOptOutReason.Unsubscribed, EmailOptOut.ReasonOf(unsubscribed));
+            Assert.False(SignupConfirmations.MustGetNothing(unsubscribed, EmailSignupKinds.Newsletter));
+            Assert.True(SignupConfirmations.MustGetNothing(unsubscribed, EmailSignupKinds.DidYouKnow));
+            Assert.Null(await AskAsync(unsubscribed, EmailSignupKinds.DidYouKnow));
+            Assert.NotNull(await AskAsync(unsubscribed, EmailSignupKinds.Newsletter));
+        }
+
+        // Someone who never opted out is asked for either kind, as before.
+        var plainId = await ClientAsync(db, agentId, "plain-683@example.test");
+        var plain = await db.Clients.SingleAsync(c => c.Id == plainId);
+        Assert.False(SignupConfirmations.MustGetNothing(plain, EmailSignupKinds.Newsletter));
+        Assert.False(SignupConfirmations.MustGetNothing(plain, EmailSignupKinds.DidYouKnow));
+        Assert.NotNull(await AskAsync(plain, EmailSignupKinds.Newsletter));
+        Assert.NotNull(await AskAsync(plain, EmailSignupKinds.DidYouKnow));
+
+        // A refusal leaves no row behind: nothing was made for the two who must get nothing, and one each for the
+        // two unsubscribed (the newsletter's) and two for the plain contact.
+        db.ChangeTracker.Clear();
+        Assert.False(await db.EmailSignupConfirmations.AnyAsync(c => c.ClientId == complained.Id || c.ClientId == bounced.Id));
+        Assert.Equal(4, await db.EmailSignupConfirmations.CountAsync(c => c.AgentUserId == agentId));
+        Assert.Equal(1, await db.EmailSignupConfirmations.CountAsync(c => c.AgentUserId == agentId && c.Kind == EmailSignupKinds.DidYouKnow));
+    }
+
     [Fact]
     public async Task Did_You_Know_articles_are_held_until_the_click_and_then_go_a_few_minutes_apart()
     {
@@ -552,6 +615,88 @@ public class AuditBatch1678Tests
         await new ClientRecycleBinPurgeJob(db, new NoBlobs(), NullLogger<ClientRecycleBinPurgeJob>.Instance).RunAsync();
         Assert.False(await db.NewsLetterRecipients.AnyAsync(r => r.Email == "bin-678@example.test"));
         Assert.True(await db.NewsLetterRecipients.AnyAsync(r => r.NewsLetterId == newsletter.Id && r.RecipientName == ClientDataEraser.ForgottenName));
+    }
+
+    // 683 (DAT-2): a newsletter sent to ONE client keeps that client's name (or their email, when they have no
+    // name) as its audience label, shown on the newsletter's send history and on Email Activity. The erasure only
+    // unlinked the send: the recipient row read "Deleted contact" and the send beside it still read "Forget Me".
+    [Fact]
+    public async Task Erasing_a_contact_takes_their_name_off_the_newsletter_that_was_sent_to_them_alone()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var agentId = await AgentAsync(db);
+        var clientId = await ClientAsync(db, agentId, "forget-683@example.test");
+        var keptId = await ClientAsync(db, agentId, "kept-683@example.test");
+        var newsletter = new NewsLetter { AgentUserId = agentId, Subject = "News" };
+        db.Add(newsletter);
+        await db.SaveChangesAsync();
+        NewsLetterSend SentTo(int? client, string label, NewsLetterAudienceType audience = NewsLetterAudienceType.IndividualClient) => new()
+        {
+            NewsLetterId = newsletter.Id, AgentUserId = agentId, AudienceType = audience, ClientId = client, AudienceLabel = label,
+            Status = NewsLetterSendStatus.Sent, ScheduledAt = DateTime.UtcNow.AddDays(-3), TotalRecipients = 1
+        };
+        var byName = SentTo(clientId, "Forget Me");
+        var byAddress = SentTo(clientId, "forget-683@example.test");   // a contact with no name is labelled by their address
+        var toAnother = SentTo(keptId, "Kept Client");
+        var toEveryone = SentTo(null, "All newsletter subscribers", NewsLetterAudienceType.AllSubscribers);
+        db.AddRange(byName, byAddress, toAnother, toEveryone);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        await ClientDataEraser.EraseAsync(db, clientId, forgetHistory: true);
+
+        var sends = await db.NewsLetterSends.AsNoTracking().Where(s => s.NewsLetterId == newsletter.Id).ToDictionaryAsync(s => s.Id);
+        Assert.Equal("Individual client", ClientDataEraser.ForgottenAudience);
+        foreach (var theirs in new[] { byName, byAddress })
+        {
+            Assert.Null(sends[theirs.Id].ClientId);
+            Assert.Equal(ClientDataEraser.ForgottenAudience, sends[theirs.Id].AudienceLabel);
+            Assert.Equal(NewsLetterAudienceType.IndividualClient, sends[theirs.Id].AudienceType);   // the send itself stays, with its totals
+        }
+        // Nobody else's send is touched: the one to a client who stays, and the one that never named anybody.
+        Assert.Equal("Kept Client", sends[toAnother.Id].AudienceLabel);
+        Assert.Equal(keptId, sends[toAnother.Id].ClientId);
+        Assert.Equal("All newsletter subscribers", sends[toEveryone.Id].AudienceLabel);
+        Assert.Contains("NewsLetterSends", ClientDataEraser.ForgetTablesList);
+    }
+
+    // 683 (DAT-2): in the bin the send keeps the name, because a restore brings the contact back to it. When the
+    // 30 days are over the name goes with the rest. The bin already lists the sends it unlinked, so this holds for a
+    // contact who was in the bin before the fix too.
+    [Fact]
+    public async Task A_newsletter_sent_to_one_contact_names_them_until_their_30_days_in_the_bin_are_over()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var agentId = await AgentAsync(db);
+        var goneId = await ClientAsync(db, agentId, "gone-683@example.test");
+        var waitingId = await ClientAsync(db, agentId, "waiting-683@example.test");
+        var newsletter = new NewsLetter { AgentUserId = agentId, Subject = "News" };
+        db.Add(newsletter);
+        await db.SaveChangesAsync();
+        NewsLetterSend SentTo(int client, string label) => new()
+        {
+            NewsLetterId = newsletter.Id, AgentUserId = agentId, AudienceType = NewsLetterAudienceType.IndividualClient, ClientId = client, AudienceLabel = label,
+            Status = NewsLetterSendStatus.Sent, ScheduledAt = DateTime.UtcNow.AddDays(-40), TotalRecipients = 1
+        };
+        var toGone = SentTo(goneId, "Gone Soon");
+        var toWaiting = SentTo(waitingId, "Still Waiting");
+        db.AddRange(toGone, toWaiting);
+        await db.SaveChangesAsync();
+        Task<string> LabelAsync(NewsLetterSend send) => db.NewsLetterSends.AsNoTracking().Where(s => s.Id == send.Id).Select(s => s.AudienceLabel).SingleAsync();
+
+        var goneItem = (await ClientRecycleBin.DeleteToBinAsync(db, goneId))!;
+        Assert.NotNull(await ClientRecycleBin.DeleteToBinAsync(db, waitingId));
+        Assert.Equal("Gone Soon", await LabelAsync(toGone));            // a restore can bring them back to it
+        Assert.Equal("Still Waiting", await LabelAsync(toWaiting));
+
+        await db.ClientRecycleBinItems.Where(i => i.Id == goneItem.Id).ExecuteUpdateAsync(u => u.SetProperty(i => i.PurgeAfter, DateTime.UtcNow.AddMinutes(-1)));
+        db.ChangeTracker.Clear();
+        await new ClientRecycleBinPurgeJob(db, new NoBlobs(), NullLogger<ClientRecycleBinPurgeJob>.Instance).RunAsync();
+
+        Assert.Equal(ClientDataEraser.ForgottenAudience, await LabelAsync(toGone));
+        Assert.Equal("Still Waiting", await LabelAsync(toWaiting));     // their 30 days are not over
     }
 
     // ---- F-3: the nightly dump --------------------------------------------------------------------------

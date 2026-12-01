@@ -176,6 +176,122 @@ public class BlobReferenceGuardTests
         Assert.Contains(Url, report.Blobs, StringComparer.OrdinalIgnoreCase);
     }
 
+    // 683 (audit 2026-11-26, D01-10): with no check of its own the eraser asks about its files fifty at a time.
+    // The answers are the ones asked file by file gave: of 120 pictures, the 30 another adviser also uses are
+    // kept, the 90 nobody else uses are handed over, and none is left unchecked. One address is stored with a
+    // space in front (the answers come back under the trimmed address).
+    [Fact]
+    public async Task An_erasure_of_many_files_asked_about_in_batches_keeps_exactly_the_shared_ones()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var erased = await SeedAgentAsync(db, "many");
+        var survivor = await SeedAgentAsync(db, "sharer");
+        var all = Enumerable.Range(1, 120).Select(i => $"https://iprostorageprod.blob.core.windows.net/article-media/many-{i}.jpg").ToList();
+        var shared = all.Where((_, index) => index % 4 == 0).ToList();   // 30, spread over all three batches
+        Assert.Equal(30, shared.Count);
+        var padded = " " + shared[0];
+        foreach (var url in all)
+            db.Add(new Article { AgentUserId = erased.Id, Title = "Mine", Content = "c", ImageUrl = url == shared[0] ? padded : url });
+        foreach (var url in shared)
+            db.Add(new Article { AgentUserId = survivor.Id, Title = "Theirs", Content = "c", ImageUrl = url });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var report = await AgentDataEraser.EraseAsync(db, erased.Id);
+
+        var expectedKept = shared.Skip(1).Append(padded).OrderBy(u => u, StringComparer.Ordinal).ToList();
+        var expectedGone = all.Except(shared).OrderBy(u => u, StringComparer.Ordinal).ToList();
+        Assert.Equal(90, expectedGone.Count);
+        Assert.Equal(expectedKept, report.SharedBlobsKept.OrderBy(u => u, StringComparer.Ordinal));
+        Assert.Equal(expectedGone, report.Blobs.OrderBy(u => u, StringComparer.Ordinal));
+        Assert.Empty(report.BlobsNotChecked);
+        await using var after = testDb.CreateContext();
+        Assert.False(await after.Articles.AnyAsync(a => a.AgentUserId == erased.Id));
+        Assert.Equal(30, await after.Articles.CountAsync(a => a.AgentUserId == survivor.Id));
+    }
+
+    // 683 (D01-10): the cost. Asked one file at a time (what a check given by the caller still does, and what the
+    // eraser did for every erasure) each file is about twenty queries, nine of them reading every adviser's
+    // stored text; asked in batches, fifty files are those twenty.
+    [Fact]
+    public async Task An_erasure_asks_about_its_files_in_batches_not_one_file_at_a_time()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        const int files = 60;
+        int inBatchesId, oneAtATimeId;
+        await using (var db = testDb.CreateContext())
+        {
+            var first = await SeedAgentAsync(db, "batches");
+            var second = await SeedAgentAsync(db, "onebyone");
+            for (var i = 1; i <= files; i++)
+            {
+                db.Add(new Article { AgentUserId = first.Id, Title = "A", Content = "c", ImageUrl = $"https://iprostorageprod.blob.core.windows.net/article-media/batches-{i}.jpg" });
+                db.Add(new Article { AgentUserId = second.Id, Title = "B", Content = "c", ImageUrl = $"https://iprostorageprod.blob.core.windows.net/article-media/onebyone-{i}.jpg" });
+            }
+            await db.SaveChangesAsync();
+            (inBatchesId, oneAtATimeId) = (first.Id, second.Id);
+        }
+
+        await using var measured = testDb.CreateContext();
+        AgentErasureReport? batched = null, single = null;
+        var asked = 0;
+        var inBatches = await SessionStatements683.CountAsync(measured, async () => batched = await AgentDataEraser.EraseAsync(measured, inBatchesId));
+        var oneAtATime = await SessionStatements683.CountAsync(measured, async () => single = await AgentDataEraser.EraseAsync(measured, oneAtATimeId,
+            referenceCheck: (context, url, ct) =>
+            {
+                asked++;
+                return BlobReferences.IsReferencedAsync(context, url, ct);
+            }));
+
+        Assert.Equal(files, batched!.Blobs.Count);
+        Assert.Equal(files, single!.Blobs.Count);
+        Assert.Equal(files, asked);
+        Assert.Empty(batched.BlobsNotChecked);
+        // Sixty files one at a time are about 1,200 queries; in two batches about 40. The rest of the two
+        // erasures is the same work, so the difference is the checks'.
+        Assert.True(inBatches + files * 10 < oneAtATime,
+            $"erasing an adviser with {files} files took {inBatches} statements asked in batches and {oneAtATime} asked one file at a time");
+    }
+
+    // 683 (D01-10, with D01-03's rule): a batch whose question fails keeps ALL its files and names them, and the
+    // erasure, which is already done by then, is still reported as done. The question is made to fail the moment
+    // the rows are committed, as a database that starts timing out would.
+    [Fact]
+    public async Task A_batch_whose_question_fails_keeps_all_its_files_and_names_them()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        int erasedId, survivorId;
+        var mine = Enumerable.Range(1, 60).Select(i => $"https://iprostorageprod.blob.core.windows.net/article-media/unasked-{i}.jpg").ToList();
+        await using (var db = testDb.CreateContext())
+        {
+            var erased = await SeedAgentAsync(db, "unasked");
+            var survivor = await SeedAgentAsync(db, "bystander");
+            foreach (var url in mine) db.Add(new Article { AgentUserId = erased.Id, Title = "A", Content = "c", ImageUrl = url });
+            db.Add(new Article { AgentUserId = survivor.Id, Title = "B", Content = "c", ImageUrl = Url });
+            await db.SaveChangesAsync();
+            (erasedId, survivorId) = (erased.Id, survivor.Id);
+        }
+
+        var breaksTheCheck = new AfterCommit683(() => BrokenFileCheck683.BreakAsync(testDb));
+        await using var plain = testDb.CreateContext();
+        await using var erasing = breaksTheCheck.Context(plain);
+
+        var report = await AgentDataEraser.EraseAsync(erasing, erasedId);
+
+        Assert.True(breaksTheCheck.Ran, "the check was never made to fail: the test proved nothing");
+        // Done, and said to be done: no exception, the adviser's rows gone, the other adviser's not.
+        Assert.True(report.TotalRows > 0);
+        await using var after = testDb.CreateContext();
+        Assert.False(await after.AgentUsers.AnyAsync(a => a.Id == erasedId));
+        Assert.False(await after.Articles.AnyAsync(a => a.AgentUserId == erasedId));
+        Assert.Equal(1, await after.Articles.CountAsync(a => a.AgentUserId == survivorId));
+        // Every file is kept and named: none to be deleted, none claimed to be shared.
+        Assert.Equal(mine.OrderBy(u => u, StringComparer.Ordinal), report.BlobsNotChecked.OrderBy(u => u, StringComparer.Ordinal));
+        Assert.Empty(report.Blobs);
+        Assert.Empty(report.SharedBlobsKept);
+    }
+
     private static async Task<AgentUser> SeedAgentAsync(IPRODbContext db, string tag)
     {
         var rule = new BillingRule { PackageName = $"Pkg-{Guid.NewGuid():N}"[..20], MonthlyPrice = 60m };

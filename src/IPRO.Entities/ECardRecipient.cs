@@ -2,6 +2,9 @@ namespace IPRO.Entities;
 
 public static class ECardRecipientStatuses
 {
+    // 683 (W05-09): stopped by the adviser before it went. Never picked up by a dispatch job (they take Scheduled
+    // and Sending), and not a failure: nothing about it needs attention.
+    public const string Cancelled = "Cancelled";
     public const string Queued = "Queued";
     public const string Sent = "Sent";
     public const string Failed = "Failed";

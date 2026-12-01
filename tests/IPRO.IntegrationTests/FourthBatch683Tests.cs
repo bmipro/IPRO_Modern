@@ -202,6 +202,84 @@ public class FourthBatch683Tests
         Assert.False(await db.ClientRecycleBinItems.AsNoTracking().AnyAsync());
     }
 
+    // 683 (audit 2026-11-26, D01-10): the purge asked about each file of a bin item on its own, twenty queries a
+    // file. It asks once for all of an item's files. Same answers: the files something still uses are kept, the
+    // others are deleted, in the order they are listed; an empty entry in the list is not sent to storage as a
+    // file to delete (it was, before).
+    [Fact]
+    public async Task The_nightly_purge_asks_once_about_all_of_an_items_files()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        var agentId = await Lock583.SeedAgentAsync(testDb, "d0110p", "d0110p@example.test");
+        var liveClientId = await Lock583.SeedClientAsync(testDb, agentId, "live-d0110@example.test", "Portal-Pass-1");
+        await using var db = testDb.CreateContext();
+        var blob = new BuilderImport571Tests.MemoryBlob();
+        const string storage = "https://blob.example.test/portal-documents/";
+        const string inUseByADocument = storage + "d0110-in-use.pdf";
+        const string inUseInALetter = storage + "d0110-in-a-letter.png";
+        var unused = Enumerable.Range(1, 40).Select(i => $"{storage}d0110-unused-{i}.pdf").ToList();
+        foreach (var url in unused.Append(inUseByADocument).Append(inUseInALetter)) blob.Files[url] = new byte[] { 1 };
+        db.PortalDocuments.Add(new PortalDocument { ClientId = liveClientId, FileName = "in-use.pdf", BlobUrl = inUseByADocument, ContentType = "application/pdf", FileSizeBytes = 1 });
+        db.Add(new NewsLetter { AgentUserId = agentId, Subject = "Kept", HtmlBody = $"<p>Hello</p><img src=\"{inUseInALetter}\" alt=\"\">" });
+        // The list as a bin item holds it: the two in-use files among the others, an empty entry and a blank one.
+        var listed = unused.Take(20).Append(inUseByADocument).Append(string.Empty).Concat(unused.Skip(20)).Append(inUseInALetter).Append("  ").ToList();
+        db.ClientRecycleBinItems.Add(new ClientRecycleBinItem
+        {
+            AgentUserId = agentId, OriginalClientId = liveClientId + 1000, DisplayName = "Many Files", Email = "many-d0110@example.test",
+            DeletedAt = DateTime.UtcNow.AddDays(-31), PurgeAfter = DateTime.UtcNow.AddDays(-1),
+            PayloadJson = "{}", BlobUrlsJson = JsonSerializer.Serialize(listed)
+        });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var statements = await SessionStatements683.CountAsync(db,
+            () => new ClientRecycleBinPurgeJob(db, blob, NullLogger<ClientRecycleBinPurgeJob>.Instance).RunAsync());
+
+        Assert.Equal(unused, blob.Deleted);
+        Assert.True(blob.Files.ContainsKey(inUseByADocument));
+        Assert.True(blob.Files.ContainsKey(inUseInALetter));
+        Assert.Equal(2, blob.Files.Count);
+        Assert.False(await db.ClientRecycleBinItems.AsNoTracking().AnyAsync());
+        // Forty-two files asked about one at a time were more than 800 queries; together they are about forty.
+        Assert.True(statements < 42 * 5, $"purging one bin item with 42 files took {statements} statements");
+    }
+
+    // 683 (D01-10): the bin row is gone by the time the files are asked about. If the question itself fails,
+    // every file of the item is kept and the log names them all in one Warning line: the only record left of them.
+    [Fact]
+    public async Task A_purge_whose_question_about_the_files_fails_keeps_them_and_names_them_in_the_log()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        var agentId = await Lock583.SeedAgentAsync(testDb, "d0110f", "d0110f@example.test");
+        await using var db = testDb.CreateContext();
+        var blob = new BuilderImport571Tests.MemoryBlob();
+        const string first = "https://blob.example.test/portal-documents/d0110-unasked-1.pdf";
+        const string second = "https://blob.example.test/portal-documents/d0110-unasked-2.pdf";
+        blob.Files[first] = new byte[] { 1 };
+        blob.Files[second] = new byte[] { 2 };
+        db.ClientRecycleBinItems.Add(new ClientRecycleBinItem
+        {
+            AgentUserId = agentId, OriginalClientId = 4242, DisplayName = "Not Asked", Email = "unasked-d0110@example.test",
+            DeletedAt = DateTime.UtcNow.AddDays(-31), PurgeAfter = DateTime.UtcNow.AddDays(-1),
+            PayloadJson = "{}", BlobUrlsJson = JsonSerializer.Serialize(new[] { first, second })
+        });
+        await db.SaveChangesAsync();
+        var itemId = await db.ClientRecycleBinItems.AsNoTracking().Select(i => i.Id).SingleAsync();
+        db.ChangeTracker.Clear();
+        await BrokenFileCheck683.BreakAsync(testDb);
+        var log = new RecordingLogger();
+
+        await new ClientRecycleBinPurgeJob(db, blob, log.For<ClientRecycleBinPurgeJob>()).RunAsync();
+
+        Assert.Empty(blob.Deleted);
+        Assert.True(blob.Files.ContainsKey(first));
+        Assert.True(blob.Files.ContainsKey(second));
+        Assert.False(await db.ClientRecycleBinItems.AsNoTracking().AnyAsync());   // the 30 days are over all the same
+        var warning = Assert.Single(log.Lines, l => l.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
+        Assert.Equal($"Recycle bin purge: item {itemId}: the files could not be checked and were LEFT in storage: {first} {second}", warning.Text);
+        Assert.DoesNotContain(log.Lines, l => l.Level == Microsoft.Extensions.Logging.LogLevel.Error);
+    }
+
     // ---------------------------------------------------------------- W03-02
 
     [Fact]

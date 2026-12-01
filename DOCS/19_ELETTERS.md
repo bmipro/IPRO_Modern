@@ -61,6 +61,8 @@ On a phone the letter fills the screen's width and the text keeps its full size,
 - Your **photo, designation, company, address, phone, cell, email, and domain** come from your Profile — update them there, not per letter.
 - Each recipient gets an individually addressed copy, so one bad address never blocks the rest of the list.
 - Scheduled letters are picked up within a minute of their time by the same background dispatcher that handles Newsletters and E-Cards.
+- A letter that is still **Scheduled** has a **Cancel** button on the E-Letters list. Cancelling stops it for everyone it was going to; the letter then reads **Cancelled**. Once a letter is being sent or has been sent it can no longer be cancelled. To change a scheduled letter, cancel it and write a new one.
+- If the send is refused (for example no client is ticked), the form comes back with the subject, the letter, the ticked clients and the date as you left them.
 
 <!-- staff-only -->
 ## For SuperAdmin

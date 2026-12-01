@@ -135,6 +135,81 @@ public class MediumSweepTests
         Assert.Equal(2, (await db.PromotionCodes.AsNoTracking().SingleAsync(p => p.Id == seed.PromoId)).RedemptionCount);
     }
 
+    // 683 (B01-02): the first checkout with a capped code has to make the code's PayPal plan. The claim had
+    // already put the count up by one in the database; saving the new plan id then wrote the WHOLE code row back
+    // as it was read before the claim, count included. The slot was used and not counted: the code admitted one
+    // redemption too many, and the same adviser trying again took the count below the truth.
+    [Fact]
+    public async Task A_capped_codes_claimed_slot_survives_the_making_of_its_PayPal_plan()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        PromoSeed seed;
+        string code;
+        await using (var seeding = testDb.CreateContext())
+        {
+            seed = await SeedAgentWithPromoAsync(seeding, maxRedemptions: 5, alreadyRedeemed: 2);
+            code = (await seeding.PromotionCodes.AsNoTracking().SingleAsync(p => p.Id == seed.PromoId)).Code;
+        }
+        var paypal = new PromoPayPal();
+        async Task<PromotionCode> StoredAsync()
+        {
+            await using var check = testDb.CreateContext();
+            return await check.PromotionCodes.AsNoTracking().SingleAsync(p => p.Id == seed.PromoId);
+        }
+
+        // The first checkout: the code has no plan yet, so one is made (half of 40.00) and the checkout is on it.
+        await using (var db = testDb.CreateContext())
+        {
+            var result = await NewBillingService(db, paypal).CreateSubscriptionAsync(
+                seed.AgentId, seed.RuleId, BillingPeriod.Monthly, "https://x/r", "https://x/c");
+            Assert.True(result.Success, result.Message);
+        }
+        Assert.Equal(new[] { "20.00" }, paypal.PlanPrices);
+        Assert.Equal(new[] { "P-PROMO-1" }, paypal.SubscriptionPlanIds);
+        var afterFirst = await StoredAsync();
+        Assert.Equal("P-PROMO-1", afterFirst.PayPalPromoPlanIdMonthly);
+        Assert.Equal(string.Empty, afterFirst.PayPalPromoPlanIdAnnual);
+        Assert.Equal(3, afterFirst.RedemptionCount);   // 2 before the fix: the claim was written over
+        Assert.Equal(5, afterFirst.MaxRedemptions);
+        Assert.True(afterFirst.IsActive);
+
+        // The same adviser comes back from PayPal without approving and starts again: the abandoned checkout
+        // gives its slot back and the new one takes it. Still three (it read 2 before the fix, one below the truth).
+        await using (var db = testDb.CreateContext())
+        {
+            var again = await NewBillingService(db, paypal).CreateSubscriptionAsync(
+                seed.AgentId, seed.RuleId, BillingPeriod.Monthly, "https://x/r", "https://x/c");
+            Assert.True(again.Success, again.Message);
+        }
+        Assert.Equal(3, (await StoredAsync()).RedemptionCount);
+        Assert.Single(paypal.PlanPrices);   // the plan is kept, not made twice
+
+        // A second adviser with the code: the plan is there, nothing but the claim touches the code. Four.
+        int secondAgentId;
+        await using (var db = testDb.CreateContext())
+        {
+            var second = new AgentUser
+            {
+                UserName = ($"ms2-{Guid.NewGuid():N}")[..20], Email = "ms2@example.test", FirstName = "M", LastName = "Two",
+                DomainName = ($"ms2-{Guid.NewGuid():N}")[..24], PackageId = seed.RuleId, PromotionCode = code
+            };
+            db.Add(second);
+            await db.SaveChangesAsync();
+            secondAgentId = second.Id;
+        }
+        await using (var db = testDb.CreateContext())
+        {
+            var result = await NewBillingService(db, paypal).CreateSubscriptionAsync(
+                secondAgentId, seed.RuleId, BillingPeriod.Monthly, "https://x/r", "https://x/c");
+            Assert.True(result.Success, result.Message);
+        }
+        var afterSecond = await StoredAsync();
+        Assert.Equal(4, afterSecond.RedemptionCount);
+        Assert.Equal("P-PROMO-1", afterSecond.PayPalPromoPlanIdMonthly);
+        Assert.Single(paypal.PlanPrices);
+        Assert.Equal(new[] { "P-PROMO-1", "P-PROMO-1", "P-PROMO-1" }, paypal.SubscriptionPlanIds);
+    }
+
     // ----------------------------------------------------- A5-M-QUOTA: the pool counts articles --
 
     [Fact]
@@ -303,6 +378,62 @@ public class MediumSweepTests
         Microsoft.Extensions.Options.Options.Create(new IPRO.Billing.PayPalSettings()),
         new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
         Microsoft.Extensions.Logging.Abstractions.NullLogger<IPRO.Billing.PayPalBillingService>.Instance);
+
+    // 683 (B01-02): the same service with PayPal settings and a PayPal that answers, so a checkout gets as far as
+    // making a plan and a subscription.
+    private static IPRO.Billing.PayPalBillingService NewBillingService(IPRODbContext db, PromoPayPal paypal) => new(
+        new UnitOfWork(db), db,
+        paypal, new NullEmail(),
+        Microsoft.Extensions.Options.Options.Create(new IPRO.Billing.PayPalSettings { ClientId = "test-client", ClientSecret = "test-secret" }),
+        new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(),
+        Microsoft.Extensions.Logging.Abstractions.NullLogger<IPRO.Billing.PayPalBillingService>.Instance);
+
+    // PayPal as a checkout with a promotion code meets it: a token, a product, a plan (its price kept), and a
+    // subscription (the plan it is on kept). No network.
+    private sealed class PromoPayPal : System.Net.Http.IHttpClientFactory
+    {
+        public readonly System.Collections.Generic.List<string> PlanPrices = new();
+        public readonly System.Collections.Generic.List<string> SubscriptionPlanIds = new();
+        public System.Net.Http.HttpClient CreateClient(string name) => new(new Handler(this));
+
+        private sealed class Handler : System.Net.Http.HttpMessageHandler
+        {
+            private readonly PromoPayPal _paypal;
+            public Handler(PromoPayPal paypal) => _paypal = paypal;
+
+            protected override async Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage request, System.Threading.CancellationToken cancellationToken)
+            {
+                var url = request.RequestUri!.AbsoluteUri;
+                var body = request.Content == null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
+                var post = request.Method == System.Net.Http.HttpMethod.Post;
+                if (url.Contains("/v1/oauth2/token")) return Json("{\"access_token\":\"scripted-token\",\"expires_in\":3600}");
+                if (post && url.EndsWith("/v1/catalogs/products")) return Json("{\"id\":\"PROD-PROMO\"}");
+                if (post && url.EndsWith("/v1/billing/plans"))
+                {
+                    using var plan = System.Text.Json.JsonDocument.Parse(body);
+                    _paypal.PlanPrices.Add(plan.RootElement.GetProperty("billing_cycles")[0]
+                        .GetProperty("pricing_scheme").GetProperty("fixed_price").GetProperty("value").GetString() ?? string.Empty);
+                    return Json($"{{\"id\":\"P-PROMO-{_paypal.PlanPrices.Count}\"}}");
+                }
+                // A plan read back (only an adviser with a taxed address makes the service ask).
+                if (request.Method == System.Net.Http.HttpMethod.Get && url.Contains("/v1/billing/plans/"))
+                    return Json("{\"id\":\"" + url.Split('/')[^1] + "\",\"billing_cycles\":[{\"sequence\":1,\"tenure_type\":\"REGULAR\",\"pricing_scheme\":{\"fixed_price\":{\"value\":\"20.00\",\"currency_code\":\"CAD\"}}}]}");
+                if (post && url.EndsWith("/v1/billing/subscriptions"))
+                {
+                    using var subscription = System.Text.Json.JsonDocument.Parse(body);
+                    _paypal.SubscriptionPlanIds.Add(subscription.RootElement.GetProperty("plan_id").GetString() ?? string.Empty);
+                    var id = $"I-PROMO-{_paypal.SubscriptionPlanIds.Count}";
+                    return Json($"{{\"id\":\"{id}\",\"status\":\"APPROVAL_PENDING\",\"links\":[{{\"rel\":\"approve\",\"href\":\"https://paypal.test/approve/{id}\"}}]}}");
+                }
+                return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+            }
+
+            private static System.Net.Http.HttpResponseMessage Json(string body) => new(System.Net.HttpStatusCode.OK)
+            {
+                Content = new System.Net.Http.StringContent(body, System.Text.Encoding.UTF8, "application/json")
+            };
+        }
+    }
 
     private static Microsoft.Extensions.Configuration.IConfiguration TestConfig() =>
         new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build();

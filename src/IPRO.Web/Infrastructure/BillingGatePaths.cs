@@ -24,4 +24,8 @@ public static class BillingGatePaths
     public const string TeamMemberLanding = "/portal/Account/Profile";
     public const string TeamMemberNotice = "This account's subscription has ended. Only the account owner can renew it. Until then you can change your password or sign out.";
     public static string GatedLanding(bool teamMember) => teamMember ? TeamMemberLanding : "/Billing";
+
+    // 683 (W10-04): where the gate leaves its answer for the rest of the request (HttpContext.Items): false when it
+    // asked and the account is not gated. The portal layout reads it and does not ask the database again.
+    public const string GateAnswerItem = "IproAccessGated";
 }

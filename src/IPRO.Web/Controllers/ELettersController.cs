@@ -141,6 +141,41 @@ public class ELettersController : Controller
         return RedirectToAction(nameof(Index));
     }
 
+    // 683 (audit 2026-11-26, W05-09): a scheduled letter can be stopped before it goes. There was no way at all: a
+    // letter scheduled for Friday with a wrong date in it went on Friday. One conditional update, so it cannot cross
+    // the dispatcher (its claim needs the same Scheduled status: either the claim or this matches the row, never
+    // both). A send the provider paused is Scheduled again between passes and can be stopped there; the message
+    // then says how many had already gone.
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Cancel(int id)
+    {
+        var gate = await RequireELetterAccessAsync();
+        if (gate != null) return gate;
+
+        var now = DateTime.UtcNow;
+        var stopped = await _db.ELetters
+            .Where(x => x.Id == id && x.AgentUserId == AgentId && x.Status == ELetterStatuses.Scheduled)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.Status, ELetterStatuses.Cancelled)
+                .SetProperty(x => x.UpdatedAt, now));
+        if (stopped == 0)
+        {
+            TempData["Error"] = "That letter is being sent or has been sent, so it can no longer be cancelled.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        var waiting = await _db.ELetterRecipients
+            .Where(r => r.ELetterId == id && r.Status == ELetterRecipientStatuses.Queued)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(r => r.Status, ELetterRecipientStatuses.Cancelled)
+                .SetProperty(r => r.FailureReason, "Cancelled before it was sent."));
+        var alreadySent = await _db.ELetterRecipients.CountAsync(r => r.ELetterId == id && r.Status == ELetterRecipientStatuses.Sent);
+        TempData["Success"] = alreadySent == 0
+            ? $"Letter cancelled. It will not be sent to the {waiting} client(s) it was scheduled for."
+            : $"Letter cancelled. {alreadySent} had already been sent; the other {waiting} will not be.";
+        return RedirectToAction(nameof(Index));
+    }
+
     // Renders the letter with merge tokens resolved against a real client where one is picked,
     // so an agent sees "Dear Sarah" rather than "Dear [First Name]" before committing to a send.
     [HttpGet]

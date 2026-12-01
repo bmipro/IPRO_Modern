@@ -146,6 +146,79 @@ public class ClientRecycleBinTests
         Assert.Equal(new[] { "https://blobs/portal/old.pdf" }, blobs.Deleted);
     }
 
+    // 683 (audit 2026-11-26, D01-01): a client in Recently Deleted has no document rows any more; the files are
+    // named only on the bin item, kept for the 30 days a restore is possible. Erasing the adviser deleted the bin
+    // item without reading it, so those files stayed in storage for good with nothing left to name them, and the
+    // audit line said every file was removed. They are listed with the adviser's other files now, and go through
+    // the same "does anything else still use it?" check.
+    [Fact]
+    public async Task Erasing_an_adviser_takes_the_files_of_the_clients_in_their_recycle_bin()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var (agentId, _) = await SeedAgentWithWebsiteAsync(db);
+        var (otherAgentId, _) = await SeedAgentWithWebsiteAsync(db);
+        const string storage = "https://iprostorageprod.blob.core.windows.net/";
+        const string binned = storage + "portal-documents/binned-policy.pdf";
+        const string secondBinned = storage + "portal-documents/binned-statement.pdf";
+        const string alsoAnothers = storage + "portal-documents/also-on-another-advisers-client.pdf";
+        const string notAPortalFile = storage + "agent-documents/listed-but-not-a-portal-document.pdf";
+        const string anothersBinned = storage + "portal-documents/another-advisers-binned.pdf";
+
+        async Task<int> ClientWithDocumentsAsync(int ownerId, params string[] files)
+        {
+            var client = new Client { AgentUserId = ownerId, FirstName = "Doc", LastName = "Holder", Email = $"d-{Guid.NewGuid():N}@example.test" };
+            db.Clients.Add(client);
+            await db.SaveChangesAsync();
+            foreach (var file in files)
+                db.Add(new PortalDocument { ClientId = client.Id, FileName = Path.GetFileName(file), BlobUrl = file, ContentType = "application/pdf", FileSizeBytes = 10 });
+            await db.SaveChangesAsync();
+            return client.Id;
+        }
+
+        var binnedClient = await ClientWithDocumentsAsync(agentId, binned, alsoAnothers, notAPortalFile);
+        var secondBinnedClient = await ClientWithDocumentsAsync(agentId, secondBinned);
+        await ClientWithDocumentsAsync(otherAgentId, alsoAnothers);                    // a live document of another adviser
+        var anothersBinnedClient = await ClientWithDocumentsAsync(otherAgentId, anothersBinned);
+        db.ChangeTracker.Clear();
+
+        Assert.NotNull(await ClientRecycleBin.DeleteToBinAsync(db, binnedClient));
+        Assert.NotNull(await ClientRecycleBin.DeleteToBinAsync(db, secondBinnedClient));
+        Assert.NotNull(await ClientRecycleBin.DeleteToBinAsync(db, anothersBinnedClient));
+        // A bin item whose list of files cannot be read stops nothing.
+        db.ClientRecycleBinItems.Add(new ClientRecycleBinItem
+        {
+            AgentUserId = agentId, OriginalClientId = 999_001, DisplayName = "Unreadable", Email = "unreadable@example.test",
+            DeletedAt = DateTime.UtcNow, PurgeAfter = DateTime.UtcNow.AddDays(30), PayloadJson = "{}", BlobUrlsJson = "{not a list"
+        });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        // The bin items are now the only rows that name the adviser's files.
+        Assert.False(await db.Set<PortalDocument>().AnyAsync(d => d.BlobUrl == binned || d.BlobUrl == secondBinned || d.BlobUrl == notAPortalFile));
+        Assert.Equal(3, await db.ClientRecycleBinItems.CountAsync(i => i.AgentUserId == agentId));
+
+        // The preview (what SuperAdmin is shown, and what the recovery line in the log lists) names them...
+        var plan = await AgentDataEraser.PreviewAsync(db, agentId);
+        Assert.Contains(binned, plan.Blobs);
+        Assert.Contains(secondBinned, plan.Blobs);
+        Assert.Contains(alsoAnothers, plan.Blobs);            // the check that keeps it runs after the rows are gone
+        Assert.DoesNotContain(notAPortalFile, plan.Blobs);    // only files of the portal's own container
+        Assert.DoesNotContain(anothersBinned, plan.Blobs);
+        Assert.Equal(3, await db.ClientRecycleBinItems.CountAsync(i => i.AgentUserId == agentId));   // a preview deletes nothing
+
+        // ...and the erasure hands them over for deletion, except the one another adviser's client still has.
+        var report = await AgentDataEraser.EraseAsync(db, agentId);
+        Assert.Equal(new[] { binned, secondBinned }.OrderBy(u => u, StringComparer.Ordinal), report.Blobs.OrderBy(u => u, StringComparer.Ordinal));
+        Assert.Equal(new[] { alsoAnothers }, report.SharedBlobsKept);
+        Assert.Empty(report.BlobsNotChecked);
+
+        // The adviser's bin is gone; the other adviser's bin item and its file are theirs still.
+        Assert.False(await db.ClientRecycleBinItems.AsNoTracking().AnyAsync(i => i.AgentUserId == agentId));
+        var kept = await db.ClientRecycleBinItems.AsNoTracking().SingleAsync(i => i.AgentUserId == otherAgentId);
+        Assert.Contains(anothersBinned, JsonSerializer.Deserialize<List<string>>(kept.BlobUrlsJson)!);
+    }
+
     [Fact]
     public void The_portal_the_schema_repair_the_purge_job_and_the_eraser_are_wired()
     {

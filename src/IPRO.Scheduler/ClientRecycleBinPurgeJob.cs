@@ -46,19 +46,35 @@ public class ClientRecycleBinPurgeJob
                 // are gone by now, so anything that names the file is live: a client restored from another copy
                 // of this bin item (two overlapping Deletes made two before this fix), or a document attached
                 // elsewhere. Asked per file, in the nightly job, where the time it takes costs no one a page.
+                //
+                // 683 (D01-10): one question for the item's files, not one per file (twenty queries each). If the
+                // question itself fails, every file of the item is kept and named in the log: the bin row is gone
+                // by now, so that line is the only record of them.
+                var listed = urls.Where(u => !string.IsNullOrWhiteSpace(u)).ToList();
+                IReadOnlyList<string> unused;
+                var notChecked = 0;
+                try
+                {
+                    unused = await BlobReferences.UnreferencedAsync(_db, listed);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Recycle bin purge: item {Id}: the files could not be checked and were LEFT in storage: {Files}", item.Id, string.Join(" ", listed));
+                    unused = Array.Empty<string>();
+                    notChecked = listed.Count;
+                }
                 var removed = 0;
-                var kept = 0;
-                foreach (var url in urls)
+                var kept = listed.Count - unused.Count - notChecked;
+                foreach (var url in unused)
                 {
                     try
                     {
-                        if (await BlobReferences.IsReferencedAsync(_db, url)) { kept++; continue; }
                         if (await _blob.DeleteAsync(url)) removed++;
                     }
                     catch (Exception ex) { _logger.LogWarning(ex, "Recycle bin purge: could not delete file {Url} for item {Id}", url, item.Id); }
                 }
-                _logger.LogInformation("Recycle bin purge: item {Id} ({Name}, agent {AgentId}) removed after {Days} days, {Files}/{Total} file(s) deleted, {Kept} kept (still in use)",
-                    item.Id, item.DisplayName, item.AgentUserId, ClientRecycleBin.RetentionDays, removed, urls.Count, kept);
+                _logger.LogInformation("Recycle bin purge: item {Id} ({Name}, agent {AgentId}) removed after {Days} days, {Files}/{Total} file(s) deleted, {Kept} kept (still in use), {NotChecked} left unchecked",
+                    item.Id, item.DisplayName, item.AgentUserId, ClientRecycleBin.RetentionDays, removed, listed.Count, kept, notChecked);
             }
             catch (Exception ex)
             {

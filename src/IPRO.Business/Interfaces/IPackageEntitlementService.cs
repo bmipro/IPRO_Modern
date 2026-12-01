@@ -5,6 +5,16 @@ namespace IPRO.Business.Interfaces;
 public interface IPackageEntitlementService
 {
     Task<PackageFeatureAccess> GetAccessAsync(int agentId, string featureCode);
+
+    /// 683 (W10-04): GetAccessAsync for several features of one adviser, with the same answer for each. The real
+    /// service resolves the adviser's package once and reads the features together; this default body (what a
+    /// test's stand-in gets) simply asks one by one.
+    async Task<IReadOnlyDictionary<string, PackageFeatureAccess>> GetAccessManyAsync(int agentId, IReadOnlyList<string> featureCodes)
+    {
+        var answers = new Dictionary<string, PackageFeatureAccess>();
+        foreach (var featureCode in featureCodes) answers[featureCode] = await GetAccessAsync(agentId, featureCode);
+        return answers;
+    }
     Task<bool> HasAccessAsync(int agentId, string featureCode);
 
     /// Batched form of HasAccessAsync for jobs that loop over many agents - resolves every

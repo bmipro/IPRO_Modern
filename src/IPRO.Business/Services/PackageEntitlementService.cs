@@ -37,32 +37,97 @@ public class PackageEntitlementService : IPackageEntitlementService
 
         if (currentFeature?.IsIncluded == true)
         {
-            var access = new PackageFeatureAccess
-            {
-                FeatureCode = currentFeature.FeatureCode,
-                FeatureName = currentFeature.FeatureName,
-                IsIncluded = true,
-                LimitValue = currentFeature.LimitValue,
-                LimitLabel = currentFeature.LimitLabel,
-                CurrentPackageName = currentPackage?.PackageName ?? string.Empty
-            };
-
-            // 669 (2026-11-23): the Broker package says "1000 MB/per user" and the code used to enforce
-            // 1000 MB for the whole team. Every storage check and display asks here, so the account's
-            // limit is worked out once: the per-user figure times the owner plus active team members.
-            if (featureCode == PackageFeatureCodes.FileUploadCapacity && AgentStorage.IsPerUser(currentFeature.LimitLabel))
-            {
-                access.PerUser = true;
-                access.Users = await AgentStorage.UsersAsync(_db, agentId);
-                access.PerUserLimitMb = AgentStorage.DisplayLimitMb(currentFeature.LimitValue);
-                access.LimitValue = AgentStorage.PerUserLimitMb(currentFeature.LimitValue, access.Users);
-            }
-
-            return access;
+            return await IncludedAsync(agentId, featureCode, currentFeature, currentPackage);
         }
 
-        var required = await FindLowestIncludedPackageAsync(featureCode);
-        return new PackageFeatureAccess
+        return NotIncluded(featureCode, currentFeature, currentPackage, await FindLowestIncludedPackageAsync(featureCode));
+    }
+
+    // 683 (audit 2026-11-26, W10-04): several features of one adviser, each answered exactly as GetAccessAsync
+    // answers it (the two share the code that builds an answer). The portal's menu asks about ten features on EVERY
+    // signed-in page, and asked one by one: each call resolved the adviser's package again (one to four queries),
+    // read its own feature row, and for a feature not in the package read every package and then one row per
+    // package. That was 21 queries a page for a subscriber and about 50 for an adviser on a trial. Here the package
+    // is resolved once, its rows for these features come in one read, and what the other packages include comes in
+    // one more (only when something is not included).
+    public async Task<IReadOnlyDictionary<string, PackageFeatureAccess>> GetAccessManyAsync(int agentId, IReadOnlyList<string> featureCodes)
+    {
+        var codes = featureCodes.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var answers = new Dictionary<string, PackageFeatureAccess>(StringComparer.OrdinalIgnoreCase);
+        if (codes.Count == 0) return answers;
+
+        var billingRuleId = await ResolveBillingRuleIdAsync(agentId);
+        var currentPackage = billingRuleId.HasValue
+            ? await _uow.BillingRules.GetByIdAsync(billingRuleId.Value)
+            : null;
+        var own = billingRuleId.HasValue
+            ? await _db.PackageFeatures.AsNoTracking()
+                .Where(f => f.BillingRuleId == billingRuleId.Value && codes.Contains(f.FeatureCode))
+                .OrderBy(f => f.Id)
+                .ToListAsync()
+            : new List<PackageFeature>();
+
+        List<BillingRule>? packages = null;
+        List<PackageFeature>? includedSomewhere = null;
+        foreach (var code in codes)
+        {
+            var currentFeature = own.FirstOrDefault(f => string.Equals(f.FeatureCode, code, StringComparison.OrdinalIgnoreCase));
+            if (currentFeature?.IsIncluded == true)
+            {
+                answers[code] = await IncludedAsync(agentId, code, currentFeature, currentPackage);
+                continue;
+            }
+
+            if (packages == null)
+            {
+                // The same order FindLowestIncludedPackageAsync walks: every package, lowest rank first.
+                packages = (await _uow.BillingRules.GetAllAsync()).OrderBy(GetPackageRank).ToList();
+                includedSomewhere = await _db.PackageFeatures.AsNoTracking()
+                    .Where(f => f.IsIncluded && codes.Contains(f.FeatureCode))
+                    .OrderBy(f => f.Id)
+                    .ToListAsync();
+            }
+            PackageRequirement? required = null;
+            foreach (var package in packages)
+            {
+                var feature = includedSomewhere!.FirstOrDefault(f => f.BillingRuleId == package.Id && string.Equals(f.FeatureCode, code, StringComparison.OrdinalIgnoreCase));
+                if (feature == null) continue;
+                required = new PackageRequirement(package.PackageName, feature.FeatureName);
+                break;
+            }
+            answers[code] = NotIncluded(code, currentFeature, currentPackage, required);
+        }
+        return answers;
+    }
+
+    private async Task<PackageFeatureAccess> IncludedAsync(int agentId, string featureCode, PackageFeature currentFeature, BillingRule? currentPackage)
+    {
+        var access = new PackageFeatureAccess
+        {
+            FeatureCode = currentFeature.FeatureCode,
+            FeatureName = currentFeature.FeatureName,
+            IsIncluded = true,
+            LimitValue = currentFeature.LimitValue,
+            LimitLabel = currentFeature.LimitLabel,
+            CurrentPackageName = currentPackage?.PackageName ?? string.Empty
+        };
+
+        // 669 (2026-11-23): the Broker package says "1000 MB/per user" and the code used to enforce
+        // 1000 MB for the whole team. Every storage check and display asks here, so the account's
+        // limit is worked out once: the per-user figure times the owner plus active team members.
+        if (featureCode == PackageFeatureCodes.FileUploadCapacity && AgentStorage.IsPerUser(currentFeature.LimitLabel))
+        {
+            access.PerUser = true;
+            access.Users = await AgentStorage.UsersAsync(_db, agentId);
+            access.PerUserLimitMb = AgentStorage.DisplayLimitMb(currentFeature.LimitValue);
+            access.LimitValue = AgentStorage.PerUserLimitMb(currentFeature.LimitValue, access.Users);
+        }
+
+        return access;
+    }
+
+    private static PackageFeatureAccess NotIncluded(string featureCode, PackageFeature? currentFeature, BillingRule? currentPackage, PackageRequirement? required) =>
+        new()
         {
             FeatureCode = featureCode,
             FeatureName = currentFeature?.FeatureName ?? required?.FeatureName ?? featureCode,
@@ -70,7 +135,6 @@ public class PackageEntitlementService : IPackageEntitlementService
             CurrentPackageName = currentPackage?.PackageName ?? string.Empty,
             RequiredPackageName = required?.PackageName ?? string.Empty
         };
-    }
 
     public async Task<bool> IsAccessGatedAsync(int agentId)
     {

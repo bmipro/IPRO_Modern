@@ -447,17 +447,40 @@ public static class AgentDataEraser
         var notChecked = new List<string>();
         if (execute && blobs.Count > 0)
         {
-            var isReferenced = referenceCheck ?? BlobReferences.IsReferencedAsync;
             var stillReferenced = new List<string>();
-            foreach (var url in blobs)
+            if (referenceCheck != null)
             {
-                try
+                // A check given by the caller (the tests' seam): asked file by file.
+                foreach (var url in blobs)
                 {
-                    if (await isReferenced(db, url, ct)) stillReferenced.Add(url);
+                    try
+                    {
+                        if (await referenceCheck(db, url, ct)) stillReferenced.Add(url);
+                    }
+                    catch (Exception)
+                    {
+                        notChecked.Add(url);
+                    }
                 }
-                catch (Exception)
+            }
+            else
+            {
+                // 683 (audit 2026-11-26, D01-10): fifty files a question. Asked one file at a time this was about
+                // twenty queries a file, nine of them reading every adviser's stored text: an adviser with 300 files
+                // was 6,000 queries inside SuperAdmin's Delete request. A batch whose question fails keeps all its
+                // files and names them (the D01-03 rule), so one failure now leaves up to fifty "not checked"; it is
+                // not asked again file by file, which against a database that is timing out would be a thousand more.
+                foreach (var chunk in blobs.Chunk(BlobReferences.UrlsPerQuery))
                 {
-                    notChecked.Add(url);
+                    try
+                    {
+                        var counts = await BlobReferences.CountReferencesAsync(db, chunk, ct);
+                        stillReferenced.AddRange(chunk.Where(u => counts.TryGetValue(u.Trim(), out var uses) && uses > 0));
+                    }
+                    catch (Exception)
+                    {
+                        notChecked.AddRange(chunk);
+                    }
                 }
             }
             if (stillReferenced.Count > 0)
@@ -511,9 +534,72 @@ public static class AgentDataEraser
         // are the files they were holding.
         found.AddRange(await KeptGalleryUrlsAsync(db, agentId, ct));
 
+        // 683 (audit 2026-11-26, D01-01): two more places where a row of the adviser's is the ONLY thing that still
+        // names a file. A client in Recently Deleted has no document rows any more: its files are listed on the bin
+        // item, kept for the 30 days a restore is possible. And a Template Builder look that is open holds pictures
+        // named only in its own file map. The erasure deletes both kinds of row, and with them the last record of
+        // those files: they stayed in storage for good, named by nothing, and the audit line said every file was
+        // removed. They are the adviser's own (their clients' documents, their own uploads) and go with the rest,
+        // through the same "does anything else still use it?" check as every other file.
+        found.AddRange(await BinFileUrlsAsync(db, agentId, ct));
+        found.AddRange(await LookFileUrlsAsync(db, agentId, ct));
+
         var distinct = found.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         return (distinct.Where(u => !shared.Contains(u)).ToList(),
                 distinct.Where(u => shared.Contains(u)).ToList());
+    }
+
+    // The files of the adviser's clients that are in Recently Deleted (ClientRecycleBinItems.BlobUrlsJson, a list of
+    // addresses). Only files of the portal-documents container: the list holds whatever the client's rows held.
+    private static async Task<List<string>> BinFileUrlsAsync(IPRODbContext db, int agentId, CancellationToken ct)
+    {
+        var urls = new List<string>();
+        if (!await TableExistsAsync(db, "ClientRecycleBinItems", ct) || !await ColumnExistsAsync(db, "ClientRecycleBinItems", "BlobUrlsJson", ct)) return urls;
+        foreach (var json in await StringsAsync(db,
+                     "SELECT `BlobUrlsJson` FROM `ClientRecycleBinItems` WHERE (AgentUserId = @agentId) AND `BlobUrlsJson` IS NOT NULL AND `BlobUrlsJson` <> ''",
+                     agentId, ct))
+        {
+            try
+            {
+                var listed = System.Text.Json.JsonSerializer.Deserialize<List<string>>(json) ?? new List<string>();
+                urls.AddRange(listed.Where(u => !string.IsNullOrWhiteSpace(u) && u.Contains("/portal-documents/", StringComparison.Ordinal)));
+            }
+            catch (System.Text.Json.JsonException) { }
+        }
+        return urls;
+    }
+
+    // The pictures a Template Builder look made for itself (WebsiteBuilderImports.AssetMapJson of a row in Preview:
+    // entries it created, with no media-library row of their own). Only files of the website-media container.
+    private static async Task<List<string>> LookFileUrlsAsync(IPRODbContext db, int agentId, CancellationToken ct)
+    {
+        var urls = new List<string>();
+        if (!await TableExistsAsync(db, "WebsiteBuilderImports", ct) || !await ColumnExistsAsync(db, "WebsiteBuilderImports", "AssetMapJson", ct)) return urls;
+        foreach (var json in await StringsAsync(db,
+                     "SELECT `AssetMapJson` FROM `WebsiteBuilderImports` WHERE (AgentUserId = @agentId) AND `Status` = 'Preview' AND `AssetMapJson` IS NOT NULL AND `AssetMapJson` <> ''",
+                     agentId, ct))
+        {
+            try
+            {
+                using var document = System.Text.Json.JsonDocument.Parse(json);
+                if (document.RootElement.ValueKind != System.Text.Json.JsonValueKind.Array) continue;
+                foreach (var image in document.RootElement.EnumerateArray())
+                {
+                    if (image.ValueKind != System.Text.Json.JsonValueKind.Object) continue;
+                    var created = image.TryGetProperty("Created", out var made) && made.ValueKind == System.Text.Json.JsonValueKind.True;
+                    var inLibrary = image.TryGetProperty("MediaAssetId", out var asset) && asset.ValueKind == System.Text.Json.JsonValueKind.Number
+                                    && asset.TryGetInt32(out var assetId) && assetId != 0;
+                    if (!created || inLibrary) continue;
+                    if (image.TryGetProperty("Url", out var address) && address.ValueKind == System.Text.Json.JsonValueKind.String
+                        && address.GetString() is { Length: > 0 } url && url.Contains("/website-media/", StringComparison.Ordinal))
+                    {
+                        urls.Add(url);
+                    }
+                }
+            }
+            catch (System.Text.Json.JsonException) { }
+        }
+        return urls;
     }
 
     private static async Task<List<string>> KeptLogoUrlsAsync(IPRODbContext db, int agentId, CancellationToken ct)

@@ -90,11 +90,17 @@ public static class ClientDataEraser
     // a newsletter or poll recipient row holds their email and name, and a website lead their name, email, phone,
     // message and form answers. Forgetting them is what "permanently" promises. It runs when the recycle bin's
     // 30 days are over (ClientRecycleBinPurgeJob; until then a restore brings everything back), or at once for an
-    // erasure that has no bin (ClientService.DeleteAsync). The sends' rows (NewsLetterSends, PollSends) name nobody
-    // but by the link, and a poll's answers name only an option: with the recipient forgotten, the adviser keeps
-    // their totals and nobody is in them. Only rows still unlinked are touched: one a restore re-linked is left.
+    // erasure that has no bin (ClientService.DeleteAsync). A poll's send names nobody but by the link, and a poll's
+    // answers name only an option: with the recipient forgotten, the adviser keeps their totals and nobody is in
+    // them. Only rows still unlinked are touched: one a restore re-linked is left.
+    //
+    // 683 (audit 2026-11-26, DAT-2): a NEWSLETTER's send does name them. Sent to one client, its audience label is
+    // that client's "First Last" (or their email), shown on the newsletter's send history and on Email Activity; the
+    // recipient row read "Deleted contact" while the send beside it still read "Jane Roe". The label becomes the
+    // one the code already uses when the client cannot be found.
     public const string ForgottenName = "Deleted contact";
-    private static readonly string[] ForgetTables = { "NewsLetterRecipients", "PollRecipients", "WebsiteLeads" };
+    public const string ForgottenAudience = "Individual client";
+    private static readonly string[] ForgetTables = { "NewsLetterRecipients", "PollRecipients", "WebsiteLeads", "NewsLetterSends" };
     public static IReadOnlyList<string> ForgetTablesList => ForgetTables;
 
     public static async Task<int> ForgetAsync(IPRODbContext db, IReadOnlyDictionary<string, List<long>> unlinkedIds, CancellationToken ct = default)
@@ -118,6 +124,12 @@ public static class ClientDataEraser
                     }
                     changed += await db.Database.ExecuteSqlRawAsync(
                         $"DELETE FROM `WebsiteLeads` WHERE `ClientId` IS NULL AND `Id` IN ({idList})", ct);
+                }
+                else if (table.Equals("NewsLetterSends", StringComparison.OrdinalIgnoreCase))
+                {
+                    // A send has no Email or RecipientName: its own statement, before the general one below.
+                    changed += await db.Database.ExecuteSqlRawAsync(
+                        $"UPDATE `NewsLetterSends` SET `AudienceLabel` = '{ForgottenAudience}' WHERE `ClientId` IS NULL AND `Id` IN ({idList})", ct);
                 }
                 else
                 {

@@ -558,6 +558,7 @@ app.Use(async (context, next) =>
                 context.Response.Redirect(IPRO.Web.Infrastructure.BillingGatePaths.GatedLanding(isTeamMemberSession));
                 return;
             }
+            context.Items[IPRO.Web.Infrastructure.BillingGatePaths.GateAnswerItem] = false;   // 683 (W10-04)
         }
     }
 
