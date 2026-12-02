@@ -114,6 +114,15 @@ Locks, resets and every turn-on and turn-off are warnings in the container log (
 - **The yearly data review.** A year after a suspension, iPro's mailbox (Signups:NotificationEmail, else Support:NotificationEmail) gets
   one email per account: keep the data another year, or delete the account. **Keep another year** on the agent's page moves the
   review a year on; nothing is ever deleted automatically.
+- **Cancelled more than 30 days ago.** The privacy policy says an account is kept 30 days after it ends and then
+  deleted. **Agents**, filter **Cancelled more than 30 days ago**, lists every account whose subscription was cancelled
+  (by the adviser, at PayPal, or suspended there for a payment that failed) more than 30 days past the date it was paid
+  up to, with no subscription since: name, business, email, plan, paid-up date and days past 30, and **Delete** beside
+  each (it opens the erasure preview; deleting keeps iPro's invoices to them). Sign-ups that never paid, suspended
+  accounts and anyone who subscribed again are not on it. Once a night iPro's mailbox (as above) gets one email naming
+  the accounts new on the list since the last email, with a link to it; nothing when there is nothing new. Each email is
+  a line in the audit log (`CancelledAccountsDueNotice`, by "system (cancelled accounts)"). Nothing is deleted
+  automatically.
 - **Activate** ends a suspension: they can sign in again. Their PayPal billing stays cancelled, so they subscribe again from Billing,
   and their website comes back once they have a plan.
 - **Delete** permanently removes the agent and dependent information. Use only after confirming retention requirements. The invoices and other financial records are kept unless **Also erase the financial records** is ticked on the erasure preview: that is for test accounts, it takes the agent's username typed in the box under the tick, and the page lists any paid invoices on real packages that would be erased from the Revenue Report.

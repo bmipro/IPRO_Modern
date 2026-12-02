@@ -50,6 +50,8 @@ One sentence explaining the purpose.
 - Mention package restrictions and upgrade behavior.
 - Mention emails, CRM updates, billing effects, domain changes, or destructive actions.
 - Never place passwords, API secrets, private keys, or live tokens in documentation.
+  A test (`PublicDocsScan683Tests`) reads every `.md` file under `DOCS/`, `ops/` and the repository root and fails
+  on key, token and password patterns and on personal (Gmail, Yahoo, Outlook and similar) email addresses.
 - Update URLs when production domains change.
 - Keep screenshots free of credentials and personal information.
 

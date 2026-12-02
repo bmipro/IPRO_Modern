@@ -649,7 +649,7 @@ if (recurringJobsDisabled)
 }
 else
 {
-app.Logger.LogInformation("This instance owns the recurring schedule: Hangfire server active, {Count} recurring jobs registered.", 28);
+app.Logger.LogInformation("This instance owns the recurring schedule: Hangfire server active, {Count} recurring jobs registered.", 29);
 RecurringJob.AddOrUpdate<NewsLetterDispatchJob>("dispatch-newsletters", job => job.RunAsync(), Cron.Minutely);
 RecurringJob.AddOrUpdate<PollDispatchJob>("dispatch-polls", job => job.RunAsync(), Cron.Minutely);
 RecurringJob.AddOrUpdate<DidYouKnowEmailDispatchJob>("dispatch-did-you-know-emails", job => job.RunAsync(), Cron.Minutely);
@@ -709,6 +709,10 @@ RecurringJob.AddOrUpdate<StripeDeauthorizationJob>("stripe-deauthorizations", jo
 // TODO 689 (2026-12-01): sign-ups that never paid are removed after 30 days, at most 20 a day. 08:45 UTC is
 // 3:45 a.m. Eastern, after the database dump of 06:15, so the day's backup holds what is removed.
 RecurringJob.AddOrUpdate<UnpaidSignupRemovalJob>("unpaid-signup-removal", job => job.RunAsync(), "45 8 * * *");
+// 683 (audit 2026-11-26, O02-07; the owner's decision 25): once a night, ONE email to iPro's mailbox naming the accounts
+// newly more than 30 days past the date they were paid up to (SuperAdmin -> Agents, "Cancelled more than 30 days ago").
+// Nothing is deleted. 09:50 UTC is 4:50 a.m. Eastern, an hour no other daily job uses.
+RecurringJob.AddOrUpdate<CancelledAccountsDueJob>("cancelled-accounts-due", job => job.RunAsync(), "50 9 * * *");
 }
 
 using (var scope = app.Services.CreateScope())

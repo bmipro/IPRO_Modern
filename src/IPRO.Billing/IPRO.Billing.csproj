@@ -18,8 +18,8 @@
     <PackageReference Include="Hangfire.Core" />
   </ItemGroup>
   <ItemGroup>
-    <!-- The webhook handlers are internal-not-private so the integration tests can drive them
-         directly: HandleWebhookAsync's PayPal signature verification requires a live API call. -->
+    <!-- Internal members (the webhook handlers, HandleVerifiedWebhookAsync: a PayPal notice after its signature
+         check, and the billing math helpers) are reachable from the integration tests. -->
     <InternalsVisibleTo Include="IPRO.IntegrationTests" />
   </ItemGroup>
 </Project>

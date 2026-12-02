@@ -33,6 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,6 +47,18 @@ jobs:
           git merge-base --is-ancestor "$sha" origin/main || { echo "::error::$sha is not on main"; exit 1; }
           serving=$(curl -fsS --max-time 10 'https://ipro-staging-admin-h7dtcrc2dncdbahk.canadaeast-01.azurewebsites.net/health/version' 2>/dev/null || echo '')
           [ "$serving" = "$sha" ] || { echo "::error::staging serves '${serving:-nothing}', not $sha: deploy it to staging and check it there first"; exit 1; }
+
+      # 683 O01-03 (the owner's decision 27, 2026-12-02): the whole test suite runs on GitHub for every push to main
+      # (tests.yml). A commit whose run did not succeed is not released, whatever was run on the work PC.
+      - name: The commit passed the tests on GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A ROLLBACK to a commit from before this workflow existed (before batch 14) has no run and cannot get one:
+          # it is released with a warning, as before decision 27 (the batch 14 review).
+          if ! git cat-file -e "$RELEASE_SHA:.github/workflows/tests.yml" 2>/dev/null; then echo "::warning::$RELEASE_SHA is from before the GitHub test runs (decision 27): released without one"; exit 0; fi
+          passed=$(gh api "repos/${{ github.repository }}/actions/workflows/tests.yml/runs?head_sha=$RELEASE_SHA&status=success" --jq '.total_count' 2>/dev/null || echo 0)
+          [ "${passed:-0}" -gt 0 ] || { echo "::error::$RELEASE_SHA has no passed run of the Tests workflow on GitHub: wait for it to finish, or open that commit's failed Tests run and press Re-run jobs"; exit 1; }
 
       - name: Set up .NET Core
         uses: actions/setup-dotnet@v4

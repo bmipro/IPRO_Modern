@@ -6,11 +6,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IPRO.IntegrationTests;
 
-// A throwaway MySQL database with the REAL schema: created fresh, taken through the same
-// MigrateAsync both apps run at startup, dropped on dispose. Tests run against the actual
-// constraints the production database has -- the whole point of this suite is that the 2026-08-14
-// invoice loss lived in the gap between what the code assumed and what the schema enforced, a gap
-// no mocked or in-memory database can reproduce.
+// A throwaway MySQL database: created fresh, dropped on dispose. Its schema is built from the EF
+// model (EnsureCreatedAsync, see CreateSchemaAsync), NOT the way production builds its own
+// (MigrateAsync plus the start-up schema steps in both Program.cs files). The two differ: column
+// lengths, decimal scales, foreign keys and indexes the model has and production lacks, and the
+// other way round. 683 (audit 2026-11-26, D03-02): SchemaParity683Tests builds one database each
+// way and fails on any difference not in its list of known ones, so the gap is written down and
+// cannot grow unseen. A real MySQL still matters: the 2026-08-14 invoice loss lived in the gap
+// between what the code assumed and what the schema enforced, which no in-memory database shows.
 //
 // Requires local MySQL (ops\Start-LocalEnv.ps1 brings it up). Override the connection with the
 // IPRO_TEST_DB_TEMPLATE environment variable ({0} is replaced with the database name).
@@ -32,6 +35,11 @@ public sealed class TestDatabase : IAsyncDisposable
             ? $"server=127.0.0.1;port=3306;database={name};user=root;SslMode=None;AllowPublicKeyRetrieval=True;Default Command Timeout={CommandTimeoutSeconds}"
             : string.Format(template, name);
     }
+
+    // 683 (audit 2026-11-26, D03-02): the connection string for a new database named the way this class names
+    // its own (so the sweep below drops it if a run is stopped), for SchemaParity683Tests, which builds one
+    // database the way production does. The database itself is made by whoever connects (MigrateAsync).
+    public static string ConnectionStringForNewDatabase() => ConnectionString($"ipro_test_{Guid.NewGuid():N}"[..30]);
 
     // 619: a run that is stopped leaves its databases behind (94 of them by 2026-10-29). The first test of each
     // run drops the ones more than a day old, by this class's exact name shape, so another run's are safe.

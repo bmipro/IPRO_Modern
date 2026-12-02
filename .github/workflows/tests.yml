@@ -1,0 +1,90 @@
+name: Tests (the full integration suite, on GitHub)
+# 683 O01-03 (the owner's decision 27, 2026-12-02, option 2): every push to main runs the whole test suite
+# here, beside the staging deploy (staging does NOT wait for it). Both production release workflows refuse a
+# commit whose run of THIS workflow did not succeed ("The commit passed the tests on GitHub"). The full run
+# on the work PC before each push stays; this is the check that does not depend on it.
+#
+# Windows, like the work PC: the accessibility tests drive headless Edge, and source-pin tests read the
+# files with the line endings a Windows checkout gives. MySQL is the same portable 8.0.44 the work PC runs,
+# checked against the work PC's own mysqld.exe before it is started.
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+concurrency:
+  group: tests-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    env:
+      MYSQL_ZIP_URL: https://cdn.mysql.com/archives/mysql-8.0/mysql-8.0.44-winx64.zip
+      MYSQLD_SHA256: 3e9d1a551823c39f23056b92499f90dea107ba824f89ee799a05aa7bfd491afc
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up .NET Core
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.x'
+      - name: Cache MySQL 8.0.44
+        id: mysql-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}\mysql-zip
+          key: mysql-8.0.44-winx64
+      - name: Download MySQL 8.0.44
+        if: steps.mysql-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\mysql-zip" | Out-Null
+          Invoke-WebRequest -Uri $env:MYSQL_ZIP_URL -OutFile "$env:RUNNER_TEMP\mysql-zip\mysql.zip"
+      - name: Start MySQL
+        shell: pwsh
+        run: |
+          $base = "$env:RUNNER_TEMP\mysql"
+          Expand-Archive "$env:RUNNER_TEMP\mysql-zip\mysql.zip" -DestinationPath $base
+          $bin = "$base\mysql-8.0.44-winx64\bin"
+          $hash = (Get-FileHash "$bin\mysqld.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $env:MYSQLD_SHA256) { Write-Host "::error::mysqld.exe is not the expected 8.0.44 build ($hash)"; exit 1 }
+          $ini = "$base\my.ini"
+          $basedir = "$base\mysql-8.0.44-winx64".Replace('\', '/')
+          $datadir = "$base\data".Replace('\', '/')
+          @(
+            '[mysqld]',
+            "basedir=$basedir",
+            "datadir=$datadir",
+            'port=3306',
+            'bind-address=127.0.0.1',
+            'mysqlx=OFF',
+            'skip-log-bin',
+            'innodb_flush_log_at_trx_commit=2',
+            'innodb_buffer_pool_size=1G',
+            'innodb_redo_log_capacity=1G',
+            'max_connections=500'
+          ) | Set-Content -Encoding ascii $ini
+          & "$bin\mysqld.exe" --defaults-file=$ini --initialize-insecure --console
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::MySQL could not initialise"; exit 1 }
+          Start-Process -FilePath "$bin\mysqld.exe" -ArgumentList "--defaults-file=$ini" -WindowStyle Hidden
+          for ($i = 1; $i -le 60; $i++) {
+            & "$bin\mysqladmin.exe" -u root -h 127.0.0.1 -P 3306 ping 2>$null | Out-Null
+            if ($LASTEXITCODE -eq 0) { Write-Host "MySQL answering after $i check(s)"; exit 0 }
+            Start-Sleep -Seconds 2
+          }
+          Write-Host "::error::MySQL did not start"; exit 1
+      - name: Restore dependencies
+        run: dotnet restore IPRO.sln
+      - name: Build
+        run: dotnet build IPRO.sln --no-restore -nologo
+      - name: Run the tests
+        run: dotnet test tests/IPRO.IntegrationTests --no-build -nologo --logger "trx;LogFileName=tests.trx" --results-directory TestResults
+      - name: Keep the results of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: TestResults
+          retention-days: 14

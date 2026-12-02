@@ -23,8 +23,8 @@ This directory is the operating manual for the current IPRO application. The ins
 - [Legacy Template Migration](LEGACY_TEMPLATE_MIGRATION.md)
 - [Legacy Training Workflow Map](LEGACY_TRAINING_WORKFLOW_MAP.md)
 
-The project's working notes (the to-do list, session handoffs, audits, runbooks and plans) are kept in a private
-repository since 2026-11-17.
+The project's working notes (the to-do list, session handoffs, audits, runbooks and plans) live in a separate
+private repository, not in this one.
 
 ## Portal Addresses
 

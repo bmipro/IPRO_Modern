@@ -1646,6 +1646,14 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
             return false;
         }
 
+        return await HandleVerifiedWebhookAsync(eventType, document, amount);
+    }
+
+    // 683 (audit 2026-11-26, B01-11): everything after the signature check, so the tests can hand it PayPal's own
+    // notice bodies. The mapping (which field is the subscription, which the transaction, which handler each event
+    // goes to) sat behind the live signature call, so tests drove the handlers with ids PayPal never sends.
+    internal async Task<bool> HandleVerifiedWebhookAsync(string eventType, JsonDocument document, decimal amount)
+    {
         var resource = document.RootElement.TryGetProperty("resource", out var resourceElement)
             ? resourceElement
             : document.RootElement;

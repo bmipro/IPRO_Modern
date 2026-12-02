@@ -37,13 +37,13 @@ public class AdviserReplyToTests
         var service = BuildAzure(m => { captured = m; return Task.FromResult("op-1"); });
 
         var ok = await service.SendAsync("client@example.com", "Client", "s", "<p>x</p>",
-            replyToEmail: "adviser.reply@example.com", replyToName: "Bahman Motamed");
+            replyToEmail: "adviser.reply@example.com", replyToName: "Sam Adviser");
 
         Assert.True(ok);
         Assert.NotNull(captured);
         var replyTo = Assert.Single(captured!.ReplyTo);
         Assert.Equal("adviser.reply@example.com", replyTo.Address);
-        Assert.Equal("Bahman Motamed", replyTo.DisplayName);
+        Assert.Equal("Sam Adviser", replyTo.DisplayName);
     }
 
     [Fact]

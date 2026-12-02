@@ -6,8 +6,8 @@ namespace IPRO.Utility;
 //
 // Gmail ignores dots in the local part and everything from '+' on, and treats googlemail.com as
 // gmail.com: john.smith+ipro@gmail.com, johnsmith@gmail.com and JohnSmith@googlemail.com are ONE
-// mailbox. Found the hard way -- a test sent to bahmanmotamed@gmail.com arrived at
-// bahman.motamed@gmail.com.
+// mailbox. Found the hard way -- a test sent to firstlast@gmail.com arrived at
+// first.last@gmail.com.
 //
 // Our data model does not know that. Client uniqueness is per exact string and suppression is a
 // per-CLIENT-ROW flag, so one person entered twice under variants gets every send twice, and

@@ -386,7 +386,7 @@ One initially-suspected issue turned out to already be handled correctly: both D
 
 **Fix**: added `formnovalidate` to the bottom Publish button (`src/IPRO.Web/Views/Website/Index.cshtml`) so it always bypasses the settings form's unrelated required-field checks, matching the top-right button's behavior.
 
-**Bug 2 — subscribing with a promo code named `PROMO100` (100% off, permanent) 500'd on `/Billing/Subscribe`.** Root cause: PayPal's Subscriptions API rejects a `$0.00` price on a permanent (`REGULAR`) billing cycle outright — only a temporary `TRIAL` cycle may be free, and a permanent 100%-off code has no `RecurringDurationCycles`, so it always built a single `REGULAR` cycle at `$0.00`, which PayPal always rejects with `UNPROCESSABLE_ENTITY`. This wasn't a fluke or a transient PayPal issue — a permanent, fully-discounted recurring promo code can never work against PayPal's Subscriptions API.
+**Bug 2 — subscribing with a promo code that took 100% off for good 500'd on `/Billing/Subscribe`.** Root cause: PayPal's Subscriptions API rejects a `$0.00` price on a permanent (`REGULAR`) billing cycle outright — only a temporary `TRIAL` cycle may be free, and a permanent 100%-off code has no `RecurringDurationCycles`, so it always built a single `REGULAR` cycle at `$0.00`, which PayPal always rejects with `UNPROCESSABLE_ENTITY`. This wasn't a fluke or a transient PayPal issue — a permanent, fully-discounted recurring promo code can never work against PayPal's Subscriptions API.
 
 **Fix**: two layers. (1) `PromotionCodesController.Edit` (`src/IPRO.Admin`) now blocks *saving* a permanent recurring discount that would bring the restricted package's monthly or annual price to $0 or less, with a message suggesting a limited duration (e.g. `1` = "first cycle free") or a smaller discount instead. (2) `PayPalBillingService.CreateSubscriptionAsync` now catches a PayPal plan-creation failure and returns a normal failed-result message instead of letting the exception reach the unhandled-exception middleware as a raw 500 — defense in depth for any promo code already saved in a bad state before this fix, or any other PayPal plan-creation edge case.
 
@@ -424,7 +424,7 @@ One initially-suspected issue turned out to already be handled correctly: both D
 
 ## Feature: Fully-Comped Promo Codes Bypass PayPal Entirely
 
-**2026-07-19.** Follow-up to the `PROMO100` 500 incident above. Rather than only blocking a permanent 100%-off code from being saved, a permanent promo code that discounts **both** the recurring price and the setup fee to $0 (a genuine "free forever" comp) now activates the package directly, without ever creating a PayPal plan, subscription, or order — there is nothing to check out.
+**2026-07-19.** Follow-up to the 100%-off promo code incident above. Rather than only blocking a permanent 100%-off code from being saved, a permanent promo code that discounts **both** the recurring price and the setup fee to $0 (a genuine "free forever" comp) now activates the package directly, without ever creating a PayPal plan, subscription, or order — there is nothing to check out.
 
 **Why not just force PayPal to accept it**: PayPal's Subscriptions API has no representation for a permanent $0 recurring plan (see the incident above); padding the price to $0.01 or similar would be a hack, not a fix, and would misrepresent the transaction. A genuinely free-forever account is more correctly modeled as a comped subscription with no PayPal object attached at all.
 

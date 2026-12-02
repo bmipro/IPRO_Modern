@@ -58,6 +58,18 @@ public class AgentsController : Controller
         }
         if (status == "active")   all = all.Where(a => a.IsActive);
         if (status == "inactive") all = all.Where(a => !a.IsActive);
+        // 683 (audit 2026-11-26, O02-07; the owner's decision 25): nothing listed the accounts cancelled more than 30
+        // days ago, which the privacy policy says are then deleted. This filter shows them with Delete beside each (the
+        // erasure preview, which keeps iPro's invoices); the nightly CancelledAccountsDueJob emails iPro about new ones.
+        if (status == IPRO.Scheduler.CancelledAccountsDueJob.StatusFilter)
+        {
+            var due = await IPRO.Scheduler.CancelledAccountsDueJob.ListAsync(_db, DateTime.UtcNow);
+            var shown = all.Select(a => a.Id).ToHashSet();
+            var dueShown = due.Where(d => shown.Contains(d.AgentUserId)).ToList();
+            var dueIds = dueShown.Select(d => d.AgentUserId).ToHashSet();
+            all = all.Where(a => dueIds.Contains(a.Id));
+            ViewBag.CancelledDue = dueShown;
+        }
 
         ViewBag.PackageNames = (await _uow.BillingRules.GetAllAsync()).ToDictionary(p => p.Id, p => p.PackageName);   // 518: the name, not "Package 3"
         ViewBag.Search     = search;
