@@ -31,7 +31,9 @@ public class TrialReminderJob
     {
         var today = DateTime.UtcNow.Date;
 
-        var trialAgents = await _db.AgentUsers
+        // 683 (audit 2026-11-26, S01-10): read without tracking. The count is now written by one conditional
+        // statement per adviser (below), never by a save of these rows.
+        var trialAgents = await _db.AgentUsers.AsNoTracking()
             .Where(a => a.IsActive && a.TrialEndsAt != null)
             .ToListAsync();
         if (trialAgents.Count == 0) return;
@@ -83,34 +85,47 @@ public class TrialReminderJob
                 {
                     if (dueCount > agent.TrialRemindersSentCount)
                     {
-                        agent.TrialRemindersSentCount = dueCount;
-                        await _db.SaveChangesAsync();
+                        await MoveCountAsync(agent.Id, agent.TrialRemindersSentCount, dueCount);
                     }
                     continue;
                 }
 
                 if (dueCount > agent.TrialRemindersSentCount)
                 {
-                    var sent = graceEndedDue == 1 ? await SendGraceEndedEmailAsync(agent)
-                        : trialEndedDue == 1 ? await SendTrialEndedEmailAsync(agent, graceDays)
-                        : await SendReminderEmailAsync(agent, daysRemaining);
+                    // 683 (audit 2026-11-26, S01-10): the count is moved BEFORE the notice goes, by one statement
+                    // that only succeeds while the count is still the one this run read. It was saved after the
+                    // send, so a second copy of this job running beside the first (Hangfire hands a job that has
+                    // run for a long time to another worker; "Trigger now" starts one beside the daily run) sent
+                    // every adviser the same notice again. The run that moves the count sends; the other finds
+                    // it moved and goes on to the next adviser.
+                    // 683 (S01-09): after the last notice there is no later stage, whatever the package's reminder
+                    // days become inside the catch-up days.
+                    var previousCount = agent.TrialRemindersSentCount;
+                    var newCount = graceEndedDue == 1 ? AllNoticesSent : dueCount;
+                    if (!await MoveCountAsync(agent.Id, previousCount, newCount)) continue;
+
+                    bool sent;
+                    try
+                    {
+                        sent = graceEndedDue == 1 ? await SendGraceEndedEmailAsync(agent)
+                            : trialEndedDue == 1 ? await SendTrialEndedEmailAsync(agent, graceDays)
+                            : await SendReminderEmailAsync(agent, daysRemaining);
+                    }
+                    catch
+                    {
+                        // The send threw before it answered: the count goes back, as for a notice that was not sent.
+                        await MoveCountAsync(agent.Id, newCount, previousCount);
+                        throw;
+                    }
                     // 641: the counter moves only when the notice went out; a deferred or refused send used to
-                    // lose that notice for good. Tomorrow's run tries again.
+                    // lose that notice for good. Tomorrow's run tries again. (683, S01-10: the count taken above
+                    // is put back.)
                     if (!sent)
                     {
+                        await MoveCountAsync(agent.Id, newCount, previousCount);
                         _logger.LogWarning("Trial notice for agent {AgentId} was not sent; it will be tried again on the next run.", agent.Id);
                         continue;
                     }
-                    // 683 (S01-09): after the last notice there is no later stage, whatever the package's reminder
-                    // days become inside the catch-up days.
-                    agent.TrialRemindersSentCount = graceEndedDue == 1 ? AllNoticesSent : dueCount;
-
-                    // Persist THIS agent's counter immediately. Saving once after the loop meant a
-                    // transient failure at the end discarded every increment in the batch, and
-                    // Hangfire's default retry (up to 10 attempts) then re-sent trial reminders to
-                    // everyone already mailed -- the counter is the only thing preventing a replay
-                    // (2026-08-14 ultra-audit).
-                    await _db.SaveChangesAsync();
                 }
             }
             catch (Exception ex)
@@ -119,6 +134,13 @@ public class TrialReminderJob
             }
         }
     }
+
+    // 683 (audit 2026-11-26, S01-10): moves one adviser's notice count from the value this run holds to another,
+    // and says whether it did. One UPDATE with the old value in its WHERE: of two runs, the database lets one through.
+    private async Task<bool> MoveCountAsync(int agentId, int heldCount, int newCount) =>
+        await _db.AgentUsers
+            .Where(a => a.Id == agentId && a.TrialRemindersSentCount == heldCount)
+            .ExecuteUpdateAsync(u => u.SetProperty(a => a.TrialRemindersSentCount, newCount)) == 1;
 
     private static List<int> ParseOffsets(string? raw)
     {

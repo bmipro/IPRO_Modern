@@ -22,6 +22,15 @@ public class AiDailyDigestJob
         _logger = logger;
     }
 
+    // 683 (audit 2026-11-26, S01-10): one copy of this job at a time. It asks the AI service once per adviser, up to
+    // 15 seconds each, so a slow night can pass the time after which Hangfire's storage hands a running job to a
+    // second worker; that copy then made every AI call again beside the first. A second copy now waits for the
+    // first to end (up to LockSeconds; the storage treats the lock as free once it is that old) and then runs
+    // after it. No email is sent here and the Dashboard row is one per adviser, so a later run only refreshes it.
+    // Retries are left on: a run cut off by a restart must still write the advisers it had not reached.
+    public const int LockSeconds = 2 * 60 * 60;
+
+    [Hangfire.DisableConcurrentExecution(timeoutInSeconds: LockSeconds)]
     public async Task RunAsync()
     {
         var today = DateTime.UtcNow.Date;

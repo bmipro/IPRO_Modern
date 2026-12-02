@@ -155,8 +155,16 @@ public sealed class TwoStepGate
     // Checks what the person typed -- an authenticator code, an emailed code or a recovery code -- counted
     // as 583 counts passwords: 5 wrong in a row lock the second step for 15 minutes (one email, one log line),
     // and 20 since the last right one hold it until SuperAdmin unlocks it.
+    //
+    // 683 (audit 2026-11-26, KEY-3): when the authenticator secret cannot be opened because Key Vault (or the
+    // app's Azure identity, or the network) did not answer, the code cannot be checked at all. That was
+    // read as a WRONG code: the person typing the right code was counted, locked after 5 tries and held
+    // after 20, for an outage that was iPro's. Now such a try is given back and not counted; the answer
+    // is still Wrong (nobody is signed in, and every caller already treats Wrong as "not in"), and
+    // KeysOutOfReach says why so the page can say "try again in a few minutes" (MessageFor).
     public async Task<CodeResult> CheckCodeAsync(HttpContext http, TwoStepAccount account, string? typed)
     {
+        KeysOutOfReach = false;
         var now = _now();
         if (!await TwoStepStore.BeginCodeAsync(_db, account, now))
         {
@@ -174,7 +182,14 @@ public sealed class TwoStepGate
             }
             else if (row.Method == TwoStepMethods.App)
             {
-                var secret = UnprotectSecret(row.ProtectedSecret);
+                var secret = UnprotectSecret(row.ProtectedSecret, out var notReached);
+                if (notReached)
+                {
+                    // 683 (KEY-3): not a wrong code. The try BeginCodeAsync took goes back; nothing is counted.
+                    await TwoStepTries.GiveBackAsync(_db, account);
+                    KeysOutOfReach = true;
+                    return CodeResult.Wrong;
+                }
                 var step = secret == null ? null : Totp.MatchStep(secret, typed, now, row.LastUsedStep);
                 if (step != null && await TwoStepStore.ClaimAppStepAsync(_db, account, row.Stamp, step.Value)) result = CodeResult.Right;
             }
@@ -201,6 +216,14 @@ public sealed class TwoStepGate
         _lockNotices.QueueCodeLock(account);
         return held ? CodeResult.Held : CodeResult.Locked;
     }
+
+    // 683 (KEY-3): true after a CheckCodeAsync that could not check the code because the keys could not be
+    // reached (its answer was Wrong, and nothing was counted). The gate lives for one request.
+    public bool KeysOutOfReach { get; private set; }
+
+    // What to tell the person after CheckCodeAsync: TwoStepMessages.ForResult, or why nothing was checked.
+    public string MessageFor(CodeResult result, bool teamMember) =>
+        KeysOutOfReach && result == CodeResult.Wrong ? TwoStepMessages.CouldNotCheck : TwoStepMessages.ForResult(result, teamMember);
 
     // ---- the emailed code -----------------------------------------------------------------------------------
 
@@ -231,12 +254,25 @@ public sealed class TwoStepGate
 
     public string ProtectSecret(byte[] secret) => _secrets.Protect(Totp.ToBase32(secret));
 
-    public byte[]? UnprotectSecret(string? stored)
+    public byte[]? UnprotectSecret(string? stored) => UnprotectSecret(stored, out _);
+
+    // `notReached`: the secret is there but could not be opened just now (KeyRingReach): try later.
+    public byte[]? UnprotectSecret(string? stored, out bool notReached)
     {
+        notReached = false;
         if (string.IsNullOrEmpty(stored)) return null;
         try
         {
             return Totp.FromBase32(_secrets.Unprotect(stored));
+        }
+        catch (CryptographicException ex) when (KeyRingReach.NotReached(ex))
+        {
+            // 683 (audit 2026-11-26, KEY-3): Key Vault, the app's identity or the network did not answer. The
+            // keys are not gone. If this goes on after Key Vault answers again, restart the app: the
+            // framework remembers a key that failed to open for as long as the process runs.
+            notReached = true;
+            _logger.LogError(ex, "683 (KEY-3): an authenticator secret could not be opened because the key ring's keys could not be reached (Key Vault, the app's Azure identity or the network). The code was not counted as wrong. If this continues once Key Vault answers, restart the app");
+            return null;
         }
         catch (CryptographicException ex)
         {
@@ -297,6 +333,10 @@ public sealed class TwoStepGate
 public static class TwoStepMessages
 {
     public const string WrongCode = "That code is not right. Type the newest code and try again.";
+
+    // 683 (KEY-3): the code was not checked (TwoStepGate.KeysOutOfReach); it did not count as a wrong one.
+    public const string CouldNotCheck =
+        "We could not check your code just now. Try again in a few minutes, or use one of your recovery codes.";
 
     public const string LockedAdviser =
         "Sign-in is locked for 15 minutes after 5 wrong codes in a row. Try again after 15 minutes. If you cannot get a code, " +

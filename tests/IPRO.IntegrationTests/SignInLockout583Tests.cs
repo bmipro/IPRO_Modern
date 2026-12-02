@@ -106,7 +106,7 @@ public class SignInLockoutPortal583Tests
 
         string token;
         await using (var db = testDb.CreateContext())
-            token = (await new AgentService(new UnitOfWork(db), new PasswordHasher<AgentUser>()).InitiatePasswordResetAsync("sam@example.com"))!.PasswordResetToken!;
+            token = (await new AgentService(new UnitOfWork(db), new PasswordHasher<AgentUser>()).InitiatePasswordResetAsync("sam@example.com"))!.Token;   // 683 batch 13 (D03-04): the token comes back from the call; the row keeps only its hash
 
         await using (var db = testDb.CreateContext())
         {

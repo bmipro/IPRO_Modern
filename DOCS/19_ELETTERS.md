@@ -18,7 +18,7 @@ A personalized letter sent by email on your own letterhead — longer and more p
 4. Edit the subject and body.
 5. Select which clients receive it. Only clients with an email address on file can be selected — use the search box to filter a long list. A client who has unsubscribed from your emails can still be ticked, but is skipped when the letter goes out: Email Activity lists them as Failed, with the issue "Recipient has unsubscribed from these emails." **Select all** ticks the people who subscribed to your mailings (among the ones the search shows). The page then says how many others it left out, for example "14 of these 40 have not subscribed to your mailings", and **Select them too** ticks those as well: include them only if they agreed to receive your emails. You can always tick anyone one at a time.
 6. Choose **Send now** or **Schedule for later** (uses your profile's time zone).
-7. Click **Send Letter**.
+7. Click **Send Letter**. With **Send now** the page answers at once and says how many clients the letter is going to; the sending happens in the background, usually within a minute or two, and the E-Letters list shows the result as it completes (it updates by itself). One press is enough: the same letter to the same clients again within ten minutes sends nothing more.
 
 ## Personalized Fields
 

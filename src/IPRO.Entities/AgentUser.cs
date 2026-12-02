@@ -34,6 +34,8 @@ public class AgentUser
     public string RegistrationIpAddress { get; set; } = string.Empty;
     public bool MustChangePassword { get; set; }
     public DateTime? PasswordChangedAt { get; set; }
+    // 683 (audit 2026-11-26, D03-04): the SHA-256 of the reset token (64 hex characters), never the token:
+    // the token is only in the email (AccountLinkTokens). The name is kept; the column is the same one.
     public string? PasswordResetToken { get; set; }
     public DateTime? PasswordResetTokenExpiresAt { get; set; }
     // 583: wrong passwords in a row, the end of a sign-in lock, and when the lock email last went out.

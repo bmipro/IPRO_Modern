@@ -174,11 +174,17 @@ public class ClientPortalAccountController : Controller
     // ultra-audit's critical finding). The guard here mirrors EmailPreferencesController's, which
     // documents the identical attack. Requiring a non-null expiry is defence in depth: every real
     // invite sets one (ClientsController.InvitePortal), so this can only ever reject a forged call.
+    // 683 (audit 2026-11-26, D03-04): the row holds the SHA-256 of the invitation token, not the token (a
+    // reader of the database could have activated any pending invitation), so the token from the link is
+    // hashed and the hashes compared. ForLookup gives null for a missing token: the guard above, kept.
     private async Task<Client?> FindByInviteTokenAsync(string token)
     {
         if (string.IsNullOrWhiteSpace(token)) return null;
+        if (IPRO.Business.Services.AccountLinkTokens.ForLookup(token) is not { } forms) return null;
+        var hash = forms.Hash;
+        var earlier = forms.Earlier;
         var client = await _db.Clients.Include(c => c.AgentUser).FirstOrDefaultAsync(c =>
-            c.PortalInviteToken == token
+            (c.PortalInviteToken == hash || c.PortalInviteToken == earlier)
             && c.PortalInviteTokenExpiresAt != null
             && c.PortalInviteTokenExpiresAt > DateTime.UtcNow);
         // 586: an invitation opens on its adviser's own address or on iPro's shared one (where we send it),

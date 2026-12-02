@@ -51,7 +51,7 @@ Three different things stop your marketing emails to a client, and the client's 
 - **Reported spam**: the client marked one of your emails as spam. That counts as asking to stop, and only they can undo it.
 - **Email bounced**: an email to their address came back because the address does not exist or cannot receive mail. Nobody asked for anything; the address is wrong. Open the client, click **Edit**, correct the email address and save. Email to them is switched back on, and the **Newsletter subscribed** switch works again.
 
-Each time one of these happens you get an email saying which it was. You can always contact the client directly; only the newsletters, campaigns, e-cards, e-letters, polls and Did You Know emails sent from your portal are affected.
+When one of these happens you get an email saying which it was: at most one email an hour, listing everyone since the last one, each with the reason and what you can do (so a notice can arrive up to an hour after the event, and 120 addresses that bounce together arrive as one email, not 120). A very long list is cut at 200 names; the rest are under **Clients** with the newsletter filter set to **Not subscribed**, where each client's page says whether their email has stopped and why. You can always contact the client directly; only the newsletters, campaigns, e-cards, e-letters, polls and Did You Know emails sent from your portal are affected.
 
 ## Recently Deleted
 

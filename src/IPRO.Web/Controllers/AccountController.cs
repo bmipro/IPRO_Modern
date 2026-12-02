@@ -126,10 +126,12 @@ public class AccountController : Controller
         email = email?.Trim() ?? string.Empty;
         if (!string.IsNullOrWhiteSpace(email))
         {
-            var agent = await _agents.InitiatePasswordResetAsync(email);
-            if (agent != null)
+            // 683 (audit 2026-11-26, D03-04): the token comes from the call, not from the row (which keeps a hash).
+            var issued = await _agents.InitiatePasswordResetAsync(email);
+            if (issued != null)
             {
-                var resetUrl = $"{PortalUrlHelper.GetAgentPortalBaseUrl(_configuration)}/Account/ResetPassword?token={System.Net.WebUtility.UrlEncode(agent.PasswordResetToken)}";
+                var agent = issued.Agent;
+                var resetUrl = $"{PortalUrlHelper.GetAgentPortalBaseUrl(_configuration)}/Account/ResetPassword?token={System.Net.WebUtility.UrlEncode(issued.Token)}";
                 var fullName = $"{agent.FirstName} {agent.LastName}".Trim();
                 var html = $"""
                     <div style="font-family:Arial,sans-serif;max-width:640px;margin:auto;color:#17223a">
@@ -1313,6 +1315,7 @@ public class AccountController : Controller
         var result = await _twoStep.CheckCodeAsync(HttpContext, account, code);
         return result is TwoStepGate.CodeResult.Right or TwoStepGate.CodeResult.RightRecoveryCode
             ? null
+            : _twoStep.KeysOutOfReach ? TwoStepMessages.CouldNotCheck   // 683 (KEY-3): not checked, not counted
             : result == TwoStepGate.CodeResult.Wrong
                 ? "To change the login email, type a two-step sign-in code (or one of your recovery codes) too."
                 : TwoStepMessages.ForResult(result, false);

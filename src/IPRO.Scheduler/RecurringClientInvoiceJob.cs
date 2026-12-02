@@ -72,6 +72,14 @@ public class RecurringClientInvoiceJob
             {
                 try
                 {
+                    // 683 (audit 2026-11-26, S01-10): the schedule as the database has it NOW. Another copy of this
+                    // job may have made this period's invoice since the page was read (see the claim below);
+                    // looked at here first so that no invoice number is taken for an invoice that will not be made.
+                    var scheduleId = schedule.Id;
+                    var dateRead = schedule.NextRunDate;
+                    if (!await _db.RecurringInvoiceSchedules.AsNoTracking().AnyAsync(x => x.Id == scheduleId && x.IsActive && x.NextRunDate == dateRead))
+                        continue;
+
                     // 566: a line's amount is quantity x unit price less its own discount; a discount on the
                     // whole invoice comes off the sum, and tax is charged on what is left (ClientInvoiceMath).
                     var lineItems = schedule.LineItems.OrderBy(l => l.SortOrder).Select(l =>
@@ -122,6 +130,23 @@ public class RecurringClientInvoiceJob
                         LineItems = lineItems
                     };
 
+                    // 683 (audit 2026-11-26, S01-10): the period is claimed and its invoice saved in ONE transaction.
+                    // The date was moved on in the same save as the new invoice, with nothing in it about the date
+                    // the run had read: two copies of this job (Hangfire hands a job that has run for a long time
+                    // to another worker; the hourly run can start beside one still going; "Trigger now") each made
+                    // an invoice for the same period, each with its own number. The claim is one UPDATE that only
+                    // succeeds while the schedule still has the date this run read and is still switched on: the
+                    // database lets one run through, the other waits for it, finds the date moved and makes
+                    // nothing. Inside a transaction, so a run that dies between the claim and the save leaves the
+                    // date where it was and the period is made by the next run: never a period skipped with no
+                    // invoice, never two.
+                    await using var claim = await _db.Database.BeginTransactionAsync();
+                    var claimedDate = NextRunAfter(dateRead, schedule.Frequency, schedule.AnchorDay ?? dateRead.Day);
+                    var claimed = await _db.RecurringInvoiceSchedules
+                        .Where(x => x.Id == scheduleId && x.IsActive && x.NextRunDate == dateRead)
+                        .ExecuteUpdateAsync(u => u.SetProperty(x => x.NextRunDate, claimedDate));
+                    if (claimed == 0) continue;   // nothing saved; the transaction ends with nothing in it
+
                     _db.ClientInvoices.Add(invoice);
 
                     // 670 (2026-11-21): a schedule saved before 670 has no day of its own yet; it takes the day it is
@@ -144,6 +169,7 @@ public class RecurringClientInvoiceJob
                     // it. It also stops one bad schedule discarding the invoices already generated for
                     // everyone else in the batch.
                     await _db.SaveChangesAsync();
+                    await claim.CommitAsync();
                 }
                 catch (Exception ex)
                 {

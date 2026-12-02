@@ -86,7 +86,8 @@ Only clients with usable email addresses are included. All three audience choice
 1. Choose the audience.
 2. Select **Send now**.
 3. Confirm the send.
-4. The send enters the dispatch queue and then records recipients and delivery events.
+4. The page answers at once: it says the newsletter is being sent and to how many. The sending itself happens in the background and usually starts within a minute.
+5. The result (sent, could not be sent, still to go) appears in the send history on the newsletter's own page as it completes, and that page updates by itself. A send that fails or stops part-way says so there, in its own row.
 
 ## Schedule for Later
 
@@ -159,4 +160,5 @@ Every drip campaign email includes an unsubscribe link. A client who clicks it i
 
 - **Step 1** is sent within a minute of enrolling the recipients (since 2026-09-02). Before that, the first step waited for the hourly run.
 - Later steps are sent by the hourly run once their delay has passed.
+- Each adviser's campaigns send up to 200 emails an hour, and advisers take turns, so one large campaign does not hold up the others. A step to more people than that goes out over the following hours (a step to 1,500 clients takes about 8 hours), so two clients enrolled together may receive the same step some hours apart. This includes step 1: enrolling a large group sends the first 200 within a minute and the rest 200 an hour.
 - Each step's delivery is under **Email Activity → Campaigns**: one row per step, with the recipients and their delivered / opened status.

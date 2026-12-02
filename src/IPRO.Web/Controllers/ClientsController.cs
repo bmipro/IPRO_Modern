@@ -129,9 +129,11 @@ public class ClientsController : Controller
         // client is invited or active, so the agent always has it to hand.
         var clientPortalBase = await ClientPortalUrls.GetBaseUrlAsync(_db, AgentId, _configuration);
         ViewBag.ClientPortalLoginUrl = ClientPortalUrls.LoginUrl(clientPortalBase, AgentId, _configuration);
-        ViewBag.ClientPortalActivateUrl = string.IsNullOrWhiteSpace(client.PortalInviteToken)
-            ? null
-            : ClientPortalUrls.ActivateUrl(clientPortalBase, client.PortalInviteToken);
+        // 683 (audit 2026-11-26, D03-04): the client's row keeps only a SHA-256 of the invitation token, so
+        // the activation link cannot be built from it any more. It is shown once, on the page that follows
+        // the invitation (InvitePortal hands it over for this client only); after that the page offers a
+        // new invitation instead.
+        ViewBag.ClientPortalActivateUrl = TakeInviteLinkFor(id);
         ViewBag.PortalDocuments = await _db.PortalDocuments.AsNoTracking().Where(d => d.ClientId == id).OrderByDescending(d => d.UploadedAt).ToListAsync();
         ViewBag.LifeEventAccess = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.LifeEventReminders);
         ViewBag.TestimonialAccess = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.TestimonialManager);
@@ -144,6 +146,35 @@ public class ClientsController : Controller
         ViewBag.GoogleReview = await GoogleReviewPreference.GetAsync(_db, AgentId, businessType);
         ViewBag.GoogleReviewLastAsked = await GoogleReviewPreference.LastAskedAsync(_db, AgentId, id);
         return View(client);
+    }
+
+    // 683 (audit 2026-11-26, D03-04): the activation link, carried from InvitePortal to the next showing
+    // of that client's page and no further. It names the client it is for, so it
+    // is never shown on another client's page. A controller built without TempData (a test) shows none:
+    // the property is null without a request, and throws when the request's services have no MVC.
+    private const string InviteLinkKey = "PortalInviteLink";
+
+    private Microsoft.AspNetCore.Mvc.ViewFeatures.ITempDataDictionary? InviteLinkStore()
+    {
+        try { return TempData; }
+        catch (InvalidOperationException) { return null; }
+    }
+
+    private void KeepInviteLinkFor(int clientId, string activateUrl)
+    {
+        if (InviteLinkStore() is { } store) store[InviteLinkKey] = $"{clientId}|{activateUrl}";
+    }
+
+    // Looked at without taking (Peek): reading the entry marks it for removal whoever it is for, so another
+    // client's page opened first (a second tab) used the link up and it was never shown. It is removed
+    // only on the page of the client it names.
+    private string? TakeInviteLinkFor(int clientId)
+    {
+        if (InviteLinkStore() is not { } store || store.Peek(InviteLinkKey) is not string kept) return null;
+        var prefix = $"{clientId}|";
+        if (!kept.StartsWith(prefix, StringComparison.Ordinal) || kept.Length <= prefix.Length) return null;
+        store.Remove(InviteLinkKey);
+        return kept[prefix.Length..];
     }
 
     // The gate for what ADDS to the Client Portal (an upload here; InvitePortal has its own copy that
@@ -178,7 +209,10 @@ public class ClientsController : Controller
             return RedirectToAction(nameof(Details), new { id });
         }
 
-        client.PortalInviteToken = Guid.NewGuid().ToString("N");
+        // 683 (audit 2026-11-26, D03-04): the row keeps the token's SHA-256 only; the token itself goes in
+        // the email and, once, on the page that follows. A new invitation ends the one before it.
+        var inviteToken = IPRO.Business.Services.AccountLinkTokens.New();
+        client.PortalInviteToken = IPRO.Business.Services.AccountLinkTokens.Hash(inviteToken);
         client.PortalInviteTokenExpiresAt = DateTime.UtcNow.AddDays(7);
         client.PortalPasswordHash = null;
         client.PortalActivatedAt = null;
@@ -186,7 +220,7 @@ public class ClientsController : Controller
 
         // 457: on the agent's own domain (custom when serving, else the free subdomain), never the
         // platform host -- the client is this agent's client, and the portal is branded as theirs.
-        var activateUrl = ClientPortalUrls.ActivateUrl(await ClientPortalUrls.GetBaseUrlAsync(_db, AgentId, _configuration), client.PortalInviteToken);
+        var activateUrl = ClientPortalUrls.ActivateUrl(await ClientPortalUrls.GetBaseUrlAsync(_db, AgentId, _configuration), inviteToken);
         var companyName = AdviserSender.BusinessName(client.AgentUser);   // 530: the person when no business is on file
         // 542: a letter from the adviser -- greeted, signed, with the phone to call -- not a bare button.
         var html = ClientLetter.Html(client.AgentUser, client.FirstName,
@@ -197,16 +231,18 @@ public class ClientsController : Controller
             },
             "Activate My Account", activateUrl, ClientLetter.QuestionsLine(client.AgentUser),
             heading: $"{companyName} Client Portal", accent: ClientLetter.Green);
-        // 454: the provider's answer is kept and remembered. The token stays either way -- the
-        // activation link on the profile is the manual fallback when the email cannot be delivered.
+        // 454: the provider's answer is kept and remembered. The invitation stays either way -- the
+        // activation link shown on the profile straight after this (once: 683, D03-04) is the manual
+        // fallback when the email cannot be delivered.
         var result = await _email.SendDetailedAsync(client.Email, $"{client.FirstName} {client.LastName}".Trim(), $"{companyName} invited you to their client portal", html, customArgs: AdviserSender.Tags(client.AgentUser, EmailStreams.Notify, AdviserSender.ForClient(client.Id)), replyToEmail: AdviserSender.ReplyToEmail(client.AgentUser), replyToName: AdviserSender.ReplyToName(client.AgentUser));
         client.PortalInviteEmailedAt = result.Success ? DateTime.UtcNow : null;
         client.PortalInviteEmailError = result.Success ? null : Clip(result.Message, 500);
         await _db.SaveChangesAsync();
+        KeepInviteLinkFor(id, activateUrl);
 
         if (!result.Success)
         {
-            TempData["Error"] = $"The invite could not be emailed to {client.Email}: {result.Message} The activation link is shown below; share it with {client.FirstName} directly, or fix the address and click Resend Invite.";
+            TempData["Error"] = $"The invite could not be emailed to {client.Email}: {result.Message} The activation link is shown below this once; copy it now and share it with {client.FirstName} directly, or fix the address and click Resend Invite.";
             return RedirectToAction(nameof(Details), new { id });
         }
 

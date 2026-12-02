@@ -35,7 +35,7 @@ After 5 wrong passwords in a row, signing in with that name is locked for 15 min
 ### Important Behavior
 
 - The confirmation screen always shows the same message ("If that email is registered...") whether or not an account exists for that email, so no one can use this form to discover which emails have an account.
-- The reset link expires **1 hour** after the request and can only be used once. Request a new link if it expires. Asking again within that hour sends the **same** link, good for an hour from the latest request, so every reset email still in the inbox opens the same working page. An account is sent at most **one reset email a minute and five an hour**, whoever asks; a request over that shows the same confirmation screen and sends nothing, and the link already sent keeps working.
+- The reset link expires **1 hour** after the request and can only be used once. Request a new link if it expires. Asking again sends a **new** link, good for an hour, and the link in the earlier email stops working: always use the newest reset email in your inbox. An account is sent at most **one reset email a minute and five an hour**, whoever asks; a request over that shows the same confirmation screen and sends nothing, and the link already sent keeps working.
 - Successfully resetting the password signs the agent in immediately and clears any pending forced-password-change flag. With two-step sign-in on, the code page comes first: a reset never skips the code.
 
 ### Troubleshooting

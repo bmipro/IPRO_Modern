@@ -60,6 +60,8 @@ public static class EmailDeliverySchema
         ("Clients", "EmailPreferencesToken", "varchar(80) CHARACTER SET utf8mb4 NOT NULL DEFAULT ''"),
         // 538: why the client is suppressed (a bounce, a complaint, their own unsubscribe); see Client.cs.
         ("Clients", "EmailOptOutSource",     "varchar(100) CHARACTER SET utf8mb4 NOT NULL DEFAULT ''"),
+        // 683 (W06-04): the adviser is owed a notice about this client (UnsubscribeNoticeJob); see Client.cs.
+        ("Clients", "EmailOptOutNoticeOwedAt", "datetime(6) NULL"),
         // Default 0: an unsubscribe stops everything unless SuperAdmin ticks the box per design.
         ("ECardDesigns", "SendAfterUnsubscribe", "tinyint(1) NOT NULL DEFAULT 0")
     };
@@ -206,6 +208,9 @@ public static class EmailDeliverySchema
             }
 
             // 683 (W11-03): last, so nothing above waits on it.
+            // 683 (W06-04): the hourly notice job reads "owed" rows; almost every row is NULL.
+            if (await TableExistsAsync(db, "Clients") && await ColumnExistsAsync(db, "Clients", "EmailOptOutNoticeOwedAt"))
+                await EnsureIndexAsync(db, "Clients", "IX_Clients_EmailOptOutNoticeOwedAt", "`EmailOptOutNoticeOwedAt`");
             await EnsureMessageIdIndexesAsync(db);
         }
         finally

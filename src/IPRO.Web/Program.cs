@@ -50,7 +50,14 @@ builder.Services.AddHangfire(config => config
    .UseFilter(new AutomaticRetryAttribute { Attempts = 10, OnAttemptsExceeded = AttemptsExceededAction.Delete })
    .UseStorage(new MySqlStorage(connStr, new MySqlStorageOptions
     {
-        TablesPrefix = "Hangfire_"
+        TablesPrefix = "Hangfire_",
+        // 683 (audit 2026-11-26, S01-10): how long a fetched job stays hidden from the other workers. The
+        // storage's default is 30 minutes and it has no heartbeat: a job still running after that was handed to
+        // a second worker and ran twice at once (the nightly AI digest and the database dump can take that
+        // long). Three hours is above the longest run we accept. The same figure is how long a job whose
+        // process was killed (a deploy) waits before it is run again: a daily job cut off by a restart resumes
+        // up to three hours later, not thirty minutes; minutely and hourly jobs simply run at their next tick.
+        InvisibilityTimeout = TimeSpan.FromHours(3)
     })));
 
 // Config-hazard fix (2026-08-29, from the staging review round): every recurring job used to be
@@ -207,7 +214,8 @@ if (keyFolder != null && !string.IsNullOrWhiteSpace(keyCopyName) && !string.IsNu
     builder.Services.AddOptions<Microsoft.AspNetCore.DataProtection.KeyManagement.KeyManagementOptions>()
         .Configure<ILoggerFactory>((options, loggers) => options.XmlRepository = new IPRO.Web.Infrastructure.MirroredKeyRepository(
             keyFolder,
-            new IPRO.Web.Infrastructure.BlobKeyCopyStore(new Azure.Storage.Blobs.BlobContainerClient(keyCopyStorage, IPRO.Web.Infrastructure.KeyRingCopy.Container), keyCopyName),
+            // 683 (audit 2026-11-26, KEY-3): with a time limit, so storage that does not answer cannot hold the start for minutes.
+            new IPRO.Web.Infrastructure.BlobKeyCopyStore(IPRO.Web.Infrastructure.KeyRingCopy.CopyContainer(keyCopyStorage), keyCopyName),
             loggers,
             sharedKeyFolder));
 }
@@ -641,7 +649,7 @@ if (recurringJobsDisabled)
 }
 else
 {
-app.Logger.LogInformation("This instance owns the recurring schedule: Hangfire server active, {Count} recurring jobs registered.", 27);
+app.Logger.LogInformation("This instance owns the recurring schedule: Hangfire server active, {Count} recurring jobs registered.", 28);
 RecurringJob.AddOrUpdate<NewsLetterDispatchJob>("dispatch-newsletters", job => job.RunAsync(), Cron.Minutely);
 RecurringJob.AddOrUpdate<PollDispatchJob>("dispatch-polls", job => job.RunAsync(), Cron.Minutely);
 RecurringJob.AddOrUpdate<DidYouKnowEmailDispatchJob>("dispatch-did-you-know-emails", job => job.RunAsync(), Cron.Minutely);
@@ -692,6 +700,9 @@ RecurringJob.AddOrUpdate<HeldLeadNotificationJob>("held-lead-notifications", job
 // 632 B-1 (2026-11-24): a scheduled send that has sent nothing for an hour -- one email to iPro's mailbox,
 // then one a day while it stays stuck, and a red row here.
 RecurringJob.AddOrUpdate<StuckSendWatchJob>("stuck-send-watch", job => job.RunAsync(), "25 * * * *");
+// 683 (audit 2026-11-26, W06-04): once an hour, ONE email per adviser listing the clients whose email has stopped
+// since the last one (unsubscribed, bounced, reported spam). At 35 past, away from the jobs on the hour.
+RecurringJob.AddOrUpdate<UnsubscribeNoticeJob>("unsubscribe-notices", job => job.RunAsync(), "35 * * * *");
 // 683 (audit 2026-11-26, D01-02): a deleted adviser's Stripe connection is ended at Stripe too; asked again every
 // half hour until Stripe confirms (StripeDeauthorizationJob).
 RecurringJob.AddOrUpdate<StripeDeauthorizationJob>("stripe-deauthorizations", job => job.RunAsync(), "10,40 * * * *");
@@ -857,6 +868,8 @@ using (var scope = app.Services.CreateScope())
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsurePromotionCodeSchemaAsync", () => StartupSchemaRepair.EnsurePromotionCodeSchemaAsync(db), db, app.Logger);
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureClientInvoiceSchemaAsync", () => StartupSchemaRepair.EnsureClientInvoiceSchemaAsync(db), db, app.Logger);
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureClientPortalSchemaAsync", () => StartupSchemaRepair.EnsureClientPortalSchemaAsync(db), db, app.Logger);
+    // 683 (D03-04): reset and invitation tokens stored before this release become their SHA-256 (the portal only; never SuperAdmin).
+    await StartupGuard.RunStepAsync("StartupSchemaRepair.HashStoredAccountLinkTokensAsync", () => StartupSchemaRepair.HashStoredAccountLinkTokensAsync(db), db, app.Logger);
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureClientLifeEventSchemaAsync", () => StartupSchemaRepair.EnsureClientLifeEventSchemaAsync(db), db, app.Logger);
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureAgentDocumentSchemaAsync", () => StartupSchemaRepair.EnsureAgentDocumentSchemaAsync(db), db, app.Logger);
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureSocialPostSchemaAsync", () => StartupSchemaRepair.EnsureSocialPostSchemaAsync(db), db, app.Logger);

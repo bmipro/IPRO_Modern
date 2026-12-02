@@ -211,18 +211,29 @@ public class BounceComplaint538Tests
 
     // ---- what the adviser is told ----------------------------------------------------------------
 
+    // 683 batch 13 (W06-04): the notice is no longer sent at the moment of the suppression. The notifier marks the
+    // client's row and the hourly job sends it, so each case below runs the job; one adviser per case, because an
+    // adviser gets at most one notice email an hour. One client alone still reads exactly as it did (538).
     [Fact]
     public async Task The_notice_to_the_adviser_says_what_happened()
     {
         await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
         await using var db = testDb.CreateContext();
-        var agentId = await SeedAgentAsync(db);
         var mail = new RecordingEmail();
         var consent = new EmailConsentService(db, new ConfigurationBuilder().Build(), NullLogger<EmailConsentService>.Instance,
             new IUnsubscribeNotifier[] { new UnsubscribeNotifier(db, mail) });
+        // The tracker is emptied first, as between two requests: the job runs in its own scope in production.
+        Task HourlyNoticesAsync()
+        {
+            db.ChangeTracker.Clear();
+            return new IPRO.Scheduler.UnsubscribeNoticeJob(db, mail, new ConfigurationBuilder().Build(),
+                NullLogger<IPRO.Scheduler.UnsubscribeNoticeJob>.Instance).RunAsync();
+        }
 
-        var bounced = await SeedClientAsync(db, agentId, "typo@exmaple.test", subscribed: true, first: "Dana", last: "Whitcombe");
+        var bounced = await SeedClientAsync(db, await SeedAgentAsync(db), "typo@exmaple.test", subscribed: true, first: "Dana", last: "Whitcombe");
         await consent.SuppressAllAsync(bounced, "ses:bounced:invoice");
+        Assert.Empty(mail.Sent);   // nothing at the moment it happens
+        await HourlyNoticesAsync();
         var bounce = Assert.Single(mail.Sent);
         Assert.Equal("An email to Dana Whitcombe bounced", bounce.Subject);
         Assert.Contains("typo@exmaple.test", bounce.Html);
@@ -230,16 +241,20 @@ public class BounceComplaint538Tests
         Assert.Contains("correct it", bounce.Html);
         Assert.DoesNotContain("unsubscribed", bounce.Html);
 
-        var complained = await SeedClientAsync(db, agentId, "omar@example.test", subscribed: true, first: "Omar", last: "Haddad");
+        var complained = await SeedClientAsync(db, await SeedAgentAsync(db), "omar@example.test", subscribed: true, first: "Omar", last: "Haddad");
         await consent.SuppressAllAsync(complained, "sendgrid:spamreport:invoice");
+        Assert.Single(mail.Sent);
+        await HourlyNoticesAsync();
         var complaint = mail.Sent[1];
         Assert.Equal("Omar Haddad reported one of your emails as spam", complaint.Subject);
         Assert.Contains("marked one of your emails as spam", complaint.Html);
         Assert.DoesNotContain("has unsubscribed", complaint.Html);
 
         // The person's own unsubscribe reads exactly as it always did.
-        var left = await SeedClientAsync(db, agentId, "lee@example.test", subscribed: true, first: "Lee", last: "Park");
+        var left = await SeedClientAsync(db, await SeedAgentAsync(db), "lee@example.test", subscribed: true, first: "Lee", last: "Park");
         await consent.SuppressAllAsync(left, "one-click");
+        Assert.Equal(2, mail.Sent.Count);
+        await HourlyNoticesAsync();
         var unsubscribe = mail.Sent[2];
         Assert.Equal("Lee Park unsubscribed from your emails", unsubscribe.Subject);
         Assert.Contains("Lee Park has unsubscribed from your emails.", unsubscribe.Html);

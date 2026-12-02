@@ -204,6 +204,13 @@ public class NewsletterController : Controller
             await AgentSiteAddress.HostAsync(_db, previewAgent.Id, previewAgent.DomainName));
         var sends = (await _newsletters.GetSendsAsync(id)).OrderByDescending(s => s.ScheduledAt).ToList();
         ViewBag.Sends = sends;
+        // 683 (W05-03): a send that failed or stopped part-way says so in its own row (the newest sends only).
+        var sendNotes = new Dictionary<int, string>();
+        foreach (var ended in sends.OrderByDescending(s => s.Id).Take(SendProgress.MostWatched))
+        {
+            if (await EndedSendNoteAsync(ended) is { } note) sendNotes[ended.Id] = note;
+        }
+        ViewBag.SendNotes = sendNotes;
         ViewBag.Recipients = sends.Any()
             ? await _newsletters.GetRecipientsForSendAsync(sends.First().Id)
             : Enumerable.Empty<NewsLetterRecipient>();
@@ -494,7 +501,8 @@ public class NewsletterController : Controller
         model.Subject = nl.Subject;
         ValidateSendRequest(model);
         // 683 (W05-02): a send that would reach nobody is said here, before anything is made.
-        if (ModelState.IsValid && model.SendNow && await CountAudienceAsync(model) == 0)
+        var audienceNow = ModelState.IsValid && model.SendNow ? await CountAudienceAsync(model) : 0;
+        if (ModelState.IsValid && model.SendNow && audienceNow == 0)
             ModelState.AddModelError(NewsletterSendRules.AudienceField, NewsletterSendRules.Nobody);
         if (!ModelState.IsValid)
         {
@@ -502,15 +510,20 @@ public class NewsletterController : Controller
             return View(model);
         }
 
+        // 683 (audit 2026-11-26, W05-03): "send now" is a send that is due now. It used to be mailed inside this
+        // request (the whole list while the browser waited; past about four minutes Azure cuts the page off with an
+        // error although the mailing goes on). The minutely dispatch job takes it, as it takes every scheduled send.
+        // The time is taken in UTC as it is: turned into the adviser's clock and back, "now" could land an hour away
+        // in the hour the clocks go back, and a send that is not yet due is not taken.
         var agentTimeZone = await GetAgentTimeZoneAsync();
         var localSendAt = model.SendNow
-            ? AgentTimeZoneHelper.FromUtc(DateTime.UtcNow.AddMinutes(1), agentTimeZone)
+            ? AgentTimeZoneHelper.FromUtc(DateTime.UtcNow, agentTimeZone)
             : model.ScheduledAt!.Value;
 
         var scheduled = await _newsletters.TryScheduleSendAsync(
             model.NewsLetterId,
             AgentId,
-            AgentTimeZoneHelper.ToUtc(localSendAt, agentTimeZone),
+            model.SendNow ? DateTime.UtcNow : AgentTimeZoneHelper.ToUtc(localSendAt, agentTimeZone),
             model.AudienceType,
             model.ClientCategoryId,
             model.ClientId);
@@ -524,12 +537,9 @@ public class NewsletterController : Controller
 
         if (send != null && model.SendNow)
         {
-            await _dispatcher.DispatchSendAsync(send.Id);
-            // 683 (W05-02): what the page says is read from the send's own record. It used to claim the newsletter
-            // was sent whatever had happened: nobody mailed, or a send that had only started.
-            var sendId = send.Id;
-            var outcome = NewsletterSendRules.Outcome(await _db.NewsLetterSends.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sendId));
-            TempData[outcome.Ok ? "Success" : "Error"] = outcome.Text;
+            // 683 (W05-03): said at once, with how many it is going to. The result (sent, failed, still to go) is
+            // read from the send's own record by the newsletter's page as it completes (SendStatus, below).
+            TempData["Success"] = SendProgress.Started("newsletter", audienceNow, "subscriber", "subscribers");
             return RedirectToAction(nameof(Preview), new { id = model.NewsLetterId });
         }
 
@@ -537,6 +547,79 @@ public class NewsletterController : Controller
             ? "Newsletter could not be scheduled."
             : $"Newsletter send scheduled for {localSendAt:MMM d, yyyy h:mm tt} {GetShortTimeZoneLabel(agentTimeZone)}.";
         return RedirectToAction(nameof(Preview), new { id = model.NewsLetterId });
+    }
+
+    // 683 (audit 2026-11-26, W05-03): what the newsletter's page asks every few seconds while one of its sends is
+    // under way (wwwroot/js/send-progress.js). "Send now" no longer waits for the mailing, so the result is read
+    // here from the send's own rows: sent, failed and still to go while it runs, and its outcome once it has ended
+    // (the page then draws itself again). Only this adviser's newsletter, and only its newest sends.
+    [HttpGet]
+    public async Task<IActionResult> SendStatus(int id)
+    {
+        var gate = await RequireNewsletterAccessAsync();
+        if (gate != null) return gate;
+
+        var agentId = AgentId;
+        if (!await _db.NewsLetters.AsNoTracking().AnyAsync(n => n.Id == id && n.AgentUserId == agentId)) return NotFound();
+
+        var now = DateTime.UtcNow;
+        var sends = await _db.NewsLetterSends.AsNoTracking()
+            .Where(s => s.NewsLetterId == id && s.AgentUserId == agentId)
+            .OrderByDescending(s => s.Id)
+            .Take(SendProgress.MostWatched)
+            .ToListAsync();
+
+        var answer = new List<object>();
+        foreach (var send in sends)
+        {
+            if (!SendProgress.IsUnderWay(send.Status.ToString(), send.ScheduledAt, now))
+            {
+                // A send scheduled for later is neither under way nor ended: the page does not watch it.
+                if (send.Status != NewsLetterSendStatus.Scheduled)
+                    answer.Add(new { id = send.Id, state = SendProgress.Done, text = await EndedSendNoteAsync(send) ?? NewsletterSendRules.Outcome(send).Text });
+                continue;
+            }
+
+            var sendId = send.Id;
+            var byStatus = await _db.NewsLetterRecipients.AsNoTracking()
+                .Where(r => r.NewsLetterSendId == sendId)
+                .GroupBy(r => r.Status)
+                .Select(g => new { Status = g.Key, Count = g.Count() })
+                .ToListAsync();
+            var stillToGo = byStatus.Where(x => x.Status == NewsLetterRecipientStatus.Queued).Sum(x => x.Count);
+            var failed = byStatus.Where(x => x.Status is NewsLetterRecipientStatus.Failed or NewsLetterRecipientStatus.Bounced or NewsLetterRecipientStatus.Dropped).Sum(x => x.Count);
+            var sent = byStatus.Sum(x => x.Count) - stillToGo - failed;
+            answer.Add(new
+            {
+                id = send.Id,
+                state = SendProgress.Waiting,
+                text = SendProgress.Line(sent, failed, stillToGo, paused: send.Status == NewsLetterSendStatus.Scheduled)
+            });
+        }
+
+        return Json(new { sends = answer });
+    }
+
+    // 683 (W05-03): the sentence under an ended send that did not simply go to everyone, or null. A send that
+    // stopped part-way (its run died three times and it was retired as Failed) says how many had already been
+    // emailed, counted from its recipient rows: the send's own total is only written when a run ends properly.
+    private async Task<string?> EndedSendNoteAsync(NewsLetterSend send)
+    {
+        switch (send.Status)
+        {
+            case NewsLetterSendStatus.Failed:
+                var sendId = send.Id;
+                var rows = await _db.NewsLetterRecipients.AsNoTracking().CountAsync(r => r.NewsLetterSendId == sendId);
+                var emailed = await _db.NewsLetterRecipients.AsNoTracking().CountAsync(r => r.NewsLetterSendId == sendId && r.SentAt != null);
+                return emailed == 0
+                    ? "This send could not be completed and nobody was emailed."
+                    : $"This send stopped before it finished: {emailed} of {rows} were emailed. Email Activity shows who was not; check it before sending again.";
+            case NewsLetterSendStatus.Cancelled when send.TotalRecipients > 0:
+            case NewsLetterSendStatus.Sent when send.TotalSent < send.TotalRecipients:
+                return NewsletterSendRules.Outcome(send).Text;
+            default:
+                return null;
+        }
     }
 
     [HttpPost, ValidateAntiForgeryToken]

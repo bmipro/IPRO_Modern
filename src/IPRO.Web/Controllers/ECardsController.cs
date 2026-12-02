@@ -39,6 +39,16 @@ public class ECardsController : Controller
         ViewBag.AgentTimeZone = timeZone;
         // Every design, including retired ones -- the list has to render historical sends.
         ViewBag.Designs = await _db.ECardDesigns.AsNoTracking().ToDictionaryAsync(d => d.Key);
+        // 683 (W05-03): a card that failed says in its own row how many had already been emailed, counted from its
+        // recipient rows (a card whose run died part-way keeps no total of its own). The newest cards only.
+        var failedIds = cards.Where(c => c.Status == ECardStatuses.Failed).Take(SendProgress.MostWatched).Select(c => c.Id).ToList();
+        ViewBag.EmailedOfFailed = failedIds.Count == 0
+            ? new Dictionary<int, int>()
+            : await _db.ECardRecipients.AsNoTracking()
+                .Where(r => failedIds.Contains(r.ECardId) && r.Status == ECardRecipientStatuses.Sent)
+                .GroupBy(r => r.ECardId)
+                .Select(g => new { CardId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.CardId, x => x.Count);
         return View(cards);
     }
 
@@ -112,6 +122,17 @@ public class ECardsController : Controller
         List<ECardRecipient> recipients;
         await using (var creation = await _db.Database.BeginTransactionAsync())
         {
+            // 683 (audit 2026-11-26, W05-03): a second press of the button made a second card with its own recipient
+            // rows, and every client got it twice. The adviser's own row is locked first, so two presses arriving
+            // together go one after the other and the second one sees the first one's card (newsletters: L01-02).
+            var lockedAdviserId = AgentId;
+            await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT `Id` FROM `AgentUsers` WHERE `Id` = {lockedAdviserId} FOR UPDATE");
+            if (await IsRepeatAsync(card, clients.Select(c => c.Id).ToList()))
+            {
+                TempData["Error"] = SendProgress.Repeat("card");
+                return RedirectToAction(nameof(Index));
+            }
+
             _db.ECards.Add(card);
             await _db.SaveChangesAsync();
 
@@ -130,12 +151,10 @@ public class ECardsController : Controller
 
         if (sendNow)
         {
-            await _dispatcher.DispatchAsync(card.Id);
-            // 683 (W05-02): said from the card's own record; it used to claim every recipient whatever happened.
-            var cardId = card.Id;
-            var after = await _db.ECards.AsNoTracking().Where(c => c.Id == cardId).Select(c => new { c.Status, c.TotalSent, c.TotalRecipients }).FirstOrDefaultAsync();
-            var outcome = NewsletterSendRules.Outcome("E-card", after?.Status, after?.TotalSent ?? 0, after?.TotalRecipients ?? recipients.Count);
-            TempData[outcome.Ok ? "Success" : "Error"] = outcome.Text;
+            // 683 (audit 2026-11-26, W05-03): the card is due now and the minutely dispatch job sends it. It used to
+            // be mailed inside this request, the whole list while the browser waited. The page says at once how many
+            // it is going to; the result is read from the card's own record as it completes (SendStatus, below).
+            TempData["Success"] = SendProgress.Started("card", recipients.Count, "client", "clients");
         }
         else
         {
@@ -143,6 +162,36 @@ public class ECardsController : Controller
         }
 
         return RedirectToAction(nameof(Index));
+    }
+
+    // 683 (W05-03): the same card (design, subject and message) to exactly the same clients, made in the last
+    // SendProgress.RepeatMinutes and not cancelled or failed. The same card to other clients is not a repeat.
+    private async Task<bool> IsRepeatAsync(ECard card, List<int> clientIds)
+    {
+        var agentId = AgentId;
+        var since = DateTime.UtcNow.AddMinutes(-SendProgress.RepeatMinutes);
+        var howMany = clientIds.Count;
+        // As for a newsletter (L01-02): a repeat is for the same time, give or take RepeatMinutes. The same card
+        // scheduled for the 24th and then for the 31st is two sends the adviser asked for.
+        var from = card.ScheduledAt.AddMinutes(-SendProgress.RepeatMinutes);
+        var to = card.ScheduledAt.AddMinutes(SendProgress.RepeatMinutes);
+        var occasion = card.Occasion;
+        var subject = card.Subject;
+        var message = card.Message;
+        var twins = await _db.ECards.AsNoTracking()
+            .Where(c => c.AgentUserId == agentId && c.CreatedAt >= since
+                        && c.Status != ECardStatuses.Cancelled && c.Status != ECardStatuses.Failed
+                        && c.Occasion == occasion && c.Subject == subject && c.Message == message
+                        && c.TotalRecipients == howMany
+                        && c.ScheduledAt > from && c.ScheduledAt < to)
+            .Select(c => c.Id)
+            .ToListAsync();
+        foreach (var twinId in twins)
+        {
+            var theirs = await _db.ECardRecipients.AsNoTracking().Where(r => r.ECardId == twinId).Select(r => r.ClientId).ToListAsync();
+            if (theirs.Count == howMany && !theirs.Except(clientIds).Any()) return true;
+        }
+        return false;
     }
 
     // 683 (audit 2026-11-26, W05-09): a scheduled card can be stopped before it goes. There was no way at all: a
@@ -178,6 +227,56 @@ public class ECardsController : Controller
             ? $"Card cancelled. It will not be sent to the {waiting} client(s) it was scheduled for."
             : $"Card cancelled. {alreadySent} had already been sent; the other {waiting} will not be.";
         return RedirectToAction(nameof(Index));
+    }
+
+    // 683 (audit 2026-11-26, W05-03): what the E-Cards page asks every few seconds while a card is under way
+    // (wwwroot/js/send-progress.js). "Send now" no longer waits for the mailing, so the result is read here from the
+    // card's own rows: sent, failed and still to go while it runs, and its outcome once it has ended (the page then
+    // draws itself again). Only this adviser's newest cards.
+    [HttpGet]
+    public async Task<IActionResult> SendStatus()
+    {
+        var gate = await RequireECardAccessAsync();
+        if (gate != null) return gate;
+
+        var agentId = AgentId;
+        var now = DateTime.UtcNow;
+        var cards = await _db.ECards.AsNoTracking()
+            .Where(c => c.AgentUserId == agentId)
+            .OrderByDescending(c => c.Id)
+            .Take(SendProgress.MostWatched)
+            .Select(c => new { c.Id, c.Status, c.ScheduledAt, c.TotalSent, c.TotalRecipients })
+            .ToListAsync();
+
+        var answer = new List<object>();
+        foreach (var card in cards)
+        {
+            if (!SendProgress.IsUnderWay(card.Status, card.ScheduledAt, now))
+            {
+                // A card scheduled for later is neither under way nor ended: the page does not watch it.
+                if (card.Status != ECardStatuses.Scheduled && card.Status != ECardStatuses.Draft)
+                    answer.Add(new { id = card.Id, state = SendProgress.Done, text = NewsletterSendRules.Outcome("E-card", card.Status, card.TotalSent, card.TotalRecipients).Text });
+                continue;
+            }
+
+            var cardId = card.Id;
+            var byStatus = await _db.ECardRecipients.AsNoTracking()
+                .Where(r => r.ECardId == cardId)
+                .GroupBy(r => r.Status)
+                .Select(g => new { Status = g.Key, Count = g.Count() })
+                .ToListAsync();
+            var sent = byStatus.Where(x => x.Status == ECardRecipientStatuses.Sent).Sum(x => x.Count);
+            var stillToGo = byStatus.Where(x => x.Status == ECardRecipientStatuses.Queued).Sum(x => x.Count);
+            var failed = byStatus.Sum(x => x.Count) - sent - stillToGo;
+            answer.Add(new
+            {
+                id = card.Id,
+                state = SendProgress.Waiting,
+                text = SendProgress.Line(sent, failed, stillToGo, paused: card.Status == ECardStatuses.Scheduled && (sent > 0 || failed > 0))
+            });
+        }
+
+        return Json(new { sends = answer });
     }
 
     [HttpGet]

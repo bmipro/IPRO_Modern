@@ -38,6 +38,15 @@ public class DatabaseDumpJob
         return false;
     }
 
+    // 683 (audit 2026-11-26, S01-10): one nightly dump at a time. As the data grows a dump can pass the time after
+    // which Hangfire's storage hands a running job to a second worker, and two dumps then read every table at once
+    // and left two files. A second copy now waits for the first to end (up to LockSeconds; the storage treats the
+    // lock as free once it is that old) and runs after it: one more file at worst, never two dumps at once.
+    // Retries are left on: a night's dump that failed is tried again. SuperAdmin's Backups page calls
+    // RunAndReportAsync itself, in the request, and is not held by this.
+    public const int LockSeconds = 2 * 60 * 60;
+
+    [Hangfire.DisableConcurrentExecution(timeoutInSeconds: LockSeconds)]
     public Task RunAsync() => RunAndReportAsync();
 
     // The uploaded file's URL (private; download through the Azure portal or the CLI).

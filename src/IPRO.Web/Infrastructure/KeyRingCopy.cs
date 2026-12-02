@@ -61,6 +61,23 @@ public static class KeyRingCopy
 {
     public const string Container = "data-protection-keys";
 
+    // 683 (audit 2026-11-26, KEY-3): the copy is read inside start-up (and again, under the ring's lock, about
+    // once a day) with the storage library's own patience: 100 seconds a call and three more tries, so a
+    // storage account that does not answer could hold the app's start for minutes. The copy's files are a
+    // few kilobytes: 10 seconds a call and two more tries is ample, and when they run out the ring goes on
+    // with the folder alone, as it always has (SettleRing).
+    public static readonly TimeSpan CopyCallTimeout = TimeSpan.FromSeconds(10);
+    public const int CopyCallRetries = 2;
+
+    public static BlobContainerClient CopyContainer(string storageConnectionString)
+    {
+        var options = new BlobClientOptions();
+        options.Retry.NetworkTimeout = CopyCallTimeout;
+        options.Retry.MaxRetries = CopyCallRetries;
+        options.Retry.MaxDelay = TimeSpan.FromSeconds(2);
+        return new BlobContainerClient(storageConnectionString, Container, options);
+    }
+
     // The portal's own folder on Azure App Service, beside the one Data Protection uses by default: only when
     // WEBSITE_INSTANCE_ID and HOME are both set. Null anywhere else, and then nothing here is used.
     public static DirectoryInfo? AzureKeyFolder(Func<string, string?> environment) => HomeFolder(environment, "iPro-DataProtection-Keys");

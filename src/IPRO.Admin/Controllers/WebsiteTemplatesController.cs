@@ -18,14 +18,19 @@ public class WebsiteTemplatesController : Controller
     private readonly ILogger<WebsiteTemplatesController> _logger;
     private readonly IConfiguration _configuration;
     private readonly IAdminAuditLogService _auditLog;
+    // 683 (audit 2026-11-26, A03-05): the retirement notices are queued for the portal's job server. Optional and
+    // last, so everything that builds this controller with the five services above keeps working; without it
+    // (no Hangfire here) Retire says the emails could not be queued.
+    private readonly Hangfire.IBackgroundJobClient? _jobs;
 
-    public WebsiteTemplatesController(IUnitOfWork uow, IEmailService email, ILogger<WebsiteTemplatesController> logger, IConfiguration configuration, IAdminAuditLogService auditLog)
+    public WebsiteTemplatesController(IUnitOfWork uow, IEmailService email, ILogger<WebsiteTemplatesController> logger, IConfiguration configuration, IAdminAuditLogService auditLog, Hangfire.IBackgroundJobClient? jobs = null)
     {
         _uow = uow;
         _email = email;
         _logger = logger;
         _configuration = configuration;
         _auditLog = auditLog;
+        _jobs = jobs;
     }
 
     private int CurrentAdminId => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "0");
@@ -34,6 +39,21 @@ public class WebsiteTemplatesController : Controller
     public async Task<IActionResult> Index()
     {
         var usage = await BuildUsageAsync();
+        // 683 (A03-05): for each retired template that still has sites, how many of the advisers to tell have been
+        // emailed. Read from the same rows the background job writes (one per adviser told), so it is the truth
+        // at this moment, not what the request hoped for. With no record at all (a template retired before these
+        // records existed, or one whose job has not emailed anyone yet) the page shows no count: "0 of N" would
+        // read as "nobody was told" and invite retiring it again. The count has no time limit.
+        var noticeProgress = new Dictionary<int, string>();
+        foreach (var retired in usage.Where(t => !t.Template.IsActive && t.WebsiteCount > 0))
+        {
+            var toTell = await IPRO.Scheduler.TemplateRetiredNoticeJob.AdvisersToTellAsync(_uow.Context, retired.Template.Id);
+            if (toTell.Count == 0) continue;
+            var told = await IPRO.Scheduler.TemplateRetiredNoticeJob.EverToldAsync(_uow.Context, retired.Template.Id);
+            if (told.Count == 0) continue;
+            noticeProgress[retired.Template.Id] = $"Retirement notice: {told.Count(id => toTell.Contains(id))} of {toTell.Count} active adviser(s) emailed";
+        }
+        ViewBag.NoticeProgress = noticeProgress;
         return View(usage.OrderByDescending(t => t.Template.IsDefault).ThenBy(t => t.Template.Name));
     }
 
@@ -249,10 +269,26 @@ public class WebsiteTemplatesController : Controller
 
         if (usage.WebsiteCount > 0)
         {
-            var sent = await NotifyAffectedAgentsAsync(template);
-            TempData["Success"] = sent
-                ? $"{template.Name} was retired. {usage.WebsiteCount} agent(s) still using it were emailed and will also see a migration notice; their websites remain online."
-                : $"{template.Name} was retired. {usage.WebsiteCount} agent(s) still using it will see a migration notice; their websites remain online. The notification email could not be sent — check Email Setup.";
+            // 683 (audit 2026-11-26, A03-05): the emails are sent by a background job, not in this request. They
+            // used to go one by one while the page waited, stopped at the first "not now" from the mail provider
+            // (100 an hour), reported "could not be sent" although most had been, kept no record of who was told,
+            // and went to deactivated accounts too. The job emails ACTIVE advisers only, records each one told,
+            // and carries on later when the provider asks for a wait; the Website Templates page shows "N of M
+            // emailed" from those records.
+            var toTell = await IPRO.Scheduler.TemplateRetiredNoticeJob.AdvisersToTellAsync(_uow.Context, template.Id);
+            var remains = $"{template.Name} was retired. {usage.WebsiteCount} agent site(s) still use it; those agents will see a migration notice and their websites remain online.";
+            if (toTell.Count == 0)
+            {
+                TempData["Success"] = $"{remains} None of them is an active adviser with an email address, so no email is sent.";
+            }
+            else if (QueueRetirementNotices(template.Id))
+            {
+                TempData["Success"] = $"{remains} {toTell.Count} active adviser(s) are being emailed in the background; this page shows how many have been emailed once the first has gone.";
+            }
+            else
+            {
+                TempData["Warning"] = $"{remains} The notification emails could not be queued, so nobody has been emailed.";
+            }
         }
         else
         {
@@ -262,37 +298,18 @@ public class WebsiteTemplatesController : Controller
         return RedirectToAction(nameof(Index));
     }
 
-    private async Task<bool> NotifyAffectedAgentsAsync(WebsiteTemplate template)
+    // Queues the background job; false when there is no job client here or the queue could not be reached.
+    private bool QueueRetirementNotices(int templateId)
     {
-        var affectedAgentIds = (await _uow.AgentWebsites.GetAllAsync())
-            .Where(w => w.TemplateId == template.Id)
-            .Select(w => w.AgentUserId)
-            .Distinct()
-            .ToList();
-        if (affectedAgentIds.Count == 0) return true;
-
-        var recipients = (await _uow.AgentUsers.GetAllAsync())
-            .Where(a => affectedAgentIds.Contains(a.Id) && !string.IsNullOrWhiteSpace(a.Email))
-            .Select(a => new EmailRecipient(a.Email, $"{a.FirstName} {a.LastName}".Trim()))
-            .ToList();
-        if (recipients.Count == 0) return true;
-
-        const string subject = "Your website template has been retired";
-        var html = $"""
-            <p>Hi there,</p>
-            <p>The website template you are currently using, <strong>{System.Net.WebUtility.HtmlEncode(template.Name)}</strong>, has been retired.</p>
-            <p>Your website remains online and completely unchanged for now. Whenever you're ready, visit <strong>My Website</strong> in your agent portal to preview and switch to an active template. Your pages, content, and settings are kept when you switch.</p>
-            <p>&mdash; The iPro team</p>
-            """;
-        var text = $"The website template you are currently using, {template.Name}, has been retired. Your website remains online and unchanged. Visit My Website in your agent portal to preview and switch to an active template whenever you're ready.";
-
+        if (_jobs == null) return false;
         try
         {
-            return await _email.SendBulkAsync(recipients, subject, html, text);
+            Hangfire.BackgroundJobClientExtensions.Enqueue<IPRO.Scheduler.TemplateRetiredNoticeJob>(_jobs, job => job.RunAsync(templateId, 0));
+            return true;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to send template retirement notice for template {TemplateId} to {Count} agents.", template.Id, recipients.Count);
+            _logger.LogError(ex, "The retirement notices for template {TemplateId} could not be queued.", templateId);
             return false;
         }
     }

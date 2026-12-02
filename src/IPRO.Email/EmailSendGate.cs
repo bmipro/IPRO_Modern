@@ -41,9 +41,14 @@ public sealed class EmailSendGate
     // 498: and the morning follow-ups email (FollowUpReminderJob). It is not marketing, but it goes to
     // many advisers in the same hour and nobody is waiting on it, so it queues behind the reserve
     // too: a morning's reminders must never cost someone their password reset.
+    // 683 (audit 2026-11-26, W06-04 and A03-05): and two notices to advisers that can come many at once: the hourly
+    // "your clients' email has stopped" notice (UnsubscribeNotifier.BulkEntity) and SuperAdmin's "your website
+    // template has been retired" (TemplateRetiredNoticeJob.BulkEntity). Untagged, a burst of either used the slots
+    // kept back for sign-in codes and password resets.
     private static readonly HashSet<string> BulkEntities = new(StringComparer.OrdinalIgnoreCase)
     {
-        "newsletter", "drip_step", "ecard", "eletter", "poll", "didyouknow", "follow_up_reminder"
+        "newsletter", "drip_step", "ecard", "eletter", "poll", "didyouknow", "follow_up_reminder",
+        "unsubscribe_notice", "template_retired_notice"
     };
 
     private readonly Func<DateTime> _now;

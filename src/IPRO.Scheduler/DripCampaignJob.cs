@@ -53,24 +53,111 @@ public class DripCampaignJob
 
         // 641: only advisers who may send (SendingAdvisers): a suspended or lapsed adviser's mail is held, not sent.
         var maySend = await SendingAdvisers.WhoMaySendAsync(_db, now);
-        var dueIds = await DripEnrollmentClaims.Due(_db, now)
-            .Where(e => maySend.Contains(e.AgentUserId))
-            .OrderBy(e => e.NextSendAt)
-            .Take(100)
-            .Select(e => e.Id)
-            .ToListAsync();
 
-        foreach (var id in dueIds)
+        // 683 (audit 2026-11-26, S01-08; the owner's decision of 2026-12-01, entry 16): the run used to take the 100
+        // oldest due emails across ALL advisers and stop: 2,400 a day for the whole platform, and one adviser's large
+        // campaign delayed everyone else's. Now the run keeps going until nothing is due, and advisers take turns:
+        // each turn is a few of that adviser's oldest due emails, round and round, up to EmailsPerAdviserPerHour
+        // each. It stops when the mail provider defers a send (its allowance is the ceiling above this number), when
+        // the time is up (RunBudget), or when failure bookkeeping cannot be saved. What is left stays due for the
+        // next hourly run. The same `now` is used for the whole run, so an email handled in this run is not due
+        // again in it (a sent step's next date is later than `now`, a failed one is pushed an hour, a deferred one
+        // stops the run); `seen` is the second guard against going round on one row.
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var takenBy = new Dictionary<int, int>();
+        var finished = new HashSet<int>();
+        var seen = new HashSet<int>();
+        var stop = false;
+        while (!stop)
         {
-            if (!await ProcessEnrollmentAsync(id))
+            var advisers = await DripEnrollmentClaims.Due(_db, now)
+                .Where(e => maySend.Contains(e.AgentUserId))
+                .Select(e => e.AgentUserId)
+                .Distinct()
+                .ToListAsync();
+            advisers = advisers.Where(a => !finished.Contains(a)).OrderBy(a => a).ToList();
+            if (advisers.Count == 0) break;
+
+            foreach (var adviserId in advisers)
             {
-                // Failure bookkeeping itself could not be saved: the tracker is cleared and the
-                // batch stops. The remaining enrollments run next tick.
-                break;
+                var taken = takenBy.GetValueOrDefault(adviserId);
+                var turn = Math.Min(TurnSize, EmailsPerAdviserPerHour - taken);
+                var dueIds = turn <= 0
+                    ? new List<int>()
+                    : await DripEnrollmentClaims.Due(_db, now)
+                        .Where(e => maySend.Contains(e.AgentUserId))
+                        .Where(e => e.AgentUserId == adviserId)
+                        .OrderBy(e => e.NextSendAt).ThenBy(e => e.Id)
+                        .Take(turn)
+                        .Select(e => e.Id)
+                        .ToListAsync();
+                dueIds = dueIds.Where(id => seen.Add(id)).ToList();
+                if (dueIds.Count == 0)
+                {
+                    // Nothing new for this adviser: their share is used, or nothing more is due.
+                    finished.Add(adviserId);
+                    continue;
+                }
+
+                foreach (var id in dueIds)
+                {
+                    if (!await ProcessEnrollmentAsync(id, now))
+                    {
+                        // Failure bookkeeping itself could not be saved: the tracker is cleared and the
+                        // run stops. The remaining enrollments run next tick.
+                        stop = true;
+                        break;
+                    }
+                    takenBy[adviserId] = takenBy.GetValueOrDefault(adviserId) + 1;
+                    if (_sendingDeferred) { stop = true; break; }   // 493
+                    if (_atHourLimit.Contains(adviserId))
+                    {
+                        // The adviser's hour is used (counted across this run and the "send immediately" runs).
+                        finished.Add(adviserId);
+                        break;
+                    }
+                    if (clock.Elapsed > RunBudget) { stop = true; break; }
+                }
+
+                // Each enrollment is loaded tracked with its client and campaign; over a long run the tracker would
+                // grow with every one of them and every save would look through them all. Every outcome above is
+                // already saved when ProcessEnrollmentAsync returns, so nothing unsaved is dropped that matters.
+                if (_db.ChangeTracker.Entries().Count() > MostTrackedBeforeClear) _db.ChangeTracker.Clear();
+                if (stop) break;
             }
-            if (_sendingDeferred) break;   // 493
+        }
+
+        if (clock.Elapsed > RunBudget)
+        {
+            _logger.LogWarning("Drip: the hourly run stopped after {Minutes} minutes with emails still due; they go out in the next run.", (int)clock.Elapsed.TotalMinutes);
         }
     }
+
+    // 683 (S01-08): campaign emails one adviser may send in an hour (the owner's decision of 2026-12-01, entry 16:
+    // 200, not 500, because bursts from one sender look suspicious to mail providers). Counted in two places that
+    // agree: per run here, and across runs on the adviser's allowance row (the hourly run AND the one-off "send
+    // immediately" runs at enrolment draw on the same hour, so enrolling 1,500 people sends 200 at once and the
+    // rest 200 an hour).
+    public const int EmailsPerAdviserPerHour = 200;
+    // How many of one adviser's emails are sent before the next adviser's turn.
+    public const int TurnSize = 25;
+    // The hourly run ends itself after this long, well before the next one starts; what is left is the next run's.
+    public static readonly TimeSpan RunBudget = TimeSpan.FromMinutes(20);
+    // The allowance row's purpose, and its window: a little under the hour, so that an hourly run starting a few
+    // seconds earlier than the last one still finds the window over.
+    public const string HourAllowancePurpose = "campaign-email";
+    public static readonly TimeSpan HourAllowanceWindow = TimeSpan.FromMinutes(55);
+    // The window as a one-off "send immediately" run sees it: it opens a new 200 only when the last window began
+    // more than this long ago, so it never opens one in the minutes before the next hourly run.
+    public static readonly TimeSpan OneOffAllowanceWindow = TimeSpan.FromMinutes(65);
+    // Handed to the allowance as "not sooner than this after the last send": a day in the past, which is never.
+    private static readonly TimeSpan NoGapBetweenSends = TimeSpan.FromDays(-1);
+
+    // The change tracker is emptied between turns once it holds more than this many rows.
+    private const int MostTrackedBeforeClear = 500;
+
+    // Advisers whose hour was found used during this run.
+    private readonly HashSet<int> _atHourLimit = new();
 
     // One enrollment, right now. Enqueued by the enrol action so "send immediately" is true rather
     // than "on the next hourly tick". The claim makes this safe against the hourly run; a step that
@@ -86,7 +173,8 @@ public class DripCampaignJob
     // soon as an outcome (a send, or its failure) is on disk; if that never happens the claim goes
     // stale, is taken over with the attempt counter bumped, and after MaxAttempts the enrollment is
     // named Failed by the next hourly run rather than silently excluded forever.
-    private async Task<bool> ProcessEnrollmentAsync(int enrollmentId)
+    // runStartedAt: the hourly run's own start, null for the one-off run of one enrollment (see the hour below).
+    private async Task<bool> ProcessEnrollmentAsync(int enrollmentId, DateTime? runStartedAt = null)
     {
         var now = DateTime.UtcNow;
         var held = await DripEnrollmentClaims.TryClaimAsync(_db, enrollmentId, now);
@@ -147,6 +235,32 @@ public class DripCampaignJob
             if (string.IsNullOrWhiteSpace(enrollment.UnsubscribeToken))
             {
                 enrollment.UnsubscribeToken = Guid.NewGuid().ToString("N");
+            }
+
+            // 683 (S01-08): the adviser's hour (EmailsPerAdviserPerHour), taken in one statement on their allowance
+            // row, so the hourly run and the one-off "send immediately" runs cannot both pass. When the hour is
+            // used nothing is changed: the step stays due, the claim is released below, and a later hourly run
+            // sends it. Taken just before the send; an email that is then deferred or fails has still used one.
+            //
+            // Only the COUNT in the window decides (NoGapBetweenSends). The allowance also has a "not sooner than"
+            // test on the time of the last send, and each caller brings its own clock: when two workers' takes for
+            // one adviser crossed (the queue has five workers, and enrolment queues one job per client), the one
+            // with the earlier clock matched no row and was read as "hour used": a first step waited an hour.
+            //
+            // The hourly run counts its window from the RUN's start, not from the adviser's first email in it: a
+            // turn that came at 10:07 in one run and at 11:00 in the next found a window opened at 10:07 still
+            // open, and the adviser was refused for that whole run. A one-off run uses the time it is and a
+            // longer window, so an enrolment just before the hour cannot open a second 200 beside the run's.
+            var hourTaken = runStartedAt is DateTime runStart
+                ? await AdviserSendAllowances.TryTakeAsync(_db, enrollment.AgentUserId, HourAllowancePurpose,
+                    NoGapBetweenSends, EmailsPerAdviserPerHour, HourAllowanceWindow, runStart)
+                : await AdviserSendAllowances.TryTakeAsync(_db, enrollment.AgentUserId, HourAllowancePurpose,
+                    NoGapBetweenSends, EmailsPerAdviserPerHour, OneOffAllowanceWindow, DateTime.UtcNow);
+            if (!hourTaken)
+            {
+                _atHourLimit.Add(enrollment.AgentUserId);
+                persisted = true;
+                return true;
             }
 
             var clientName = $"{enrollment.Client.FirstName} {enrollment.Client.LastName}".Trim();

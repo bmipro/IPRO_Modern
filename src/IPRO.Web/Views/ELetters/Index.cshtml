@@ -11,6 +11,11 @@
         IPRO.Entities.ELetterStatuses.Cancelled => "bg-secondary-subtle text-secondary-emphasis",
         _ => "bg-warning-subtle text-warning-emphasis"
     };
+
+    // 683 (W05-03): which letters are under way now, and how many a failed letter had already reached.
+    var nowUtc = DateTime.UtcNow;
+    var anyUnderWay = Model.Any(l => IPRO.Web.Infrastructure.SendProgress.IsUnderWay(l.Status, l.ScheduledAt, nowUtc));
+    var emailedOfFailed = ViewBag.EmailedOfFailed as IDictionary<int, int> ?? new Dictionary<int, int>();
 }
 
 <div class="d-flex justify-content-between align-items-center mb-4">
@@ -34,7 +39,13 @@
 }
 else
 {
-  <div class="card border-0 shadow-sm">
+  @* 683 (W05-03): "Send now" answers at once, so a letter that is under way shows its progress here and the page
+     draws itself again when it ends (send-progress.js asks the address below). *@
+  <div class="card border-0 shadow-sm" data-send-progress-url="/portal/ELetters/SendStatus">
+    @if (anyUnderWay)
+    {
+      <div class="card-body py-2 small text-muted">A letter is being sent. This page updates by itself as it completes.</div>
+    }
     <div class="table-responsive">
       <table class="table align-middle mb-0">
         <thead class="table-light">
@@ -57,7 +68,18 @@ else
               <td class="fw-semibold">@letter.Subject</td>
               <td class="small text-muted">@(template?.Name ?? "Blank letter")</td>
               <td>@letter.TotalSent / @letter.TotalRecipients sent</td>
-              <td><span class="badge @StatusClass(letter.Status)">@letter.Status</span></td>
+              <td>
+                <span class="badge @StatusClass(letter.Status)">@letter.Status</span>
+                @if (IPRO.Web.Infrastructure.SendProgress.IsUnderWay(letter.Status, letter.ScheduledAt, nowUtc))
+                {
+                  <div class="small text-muted mt-1" role="status" data-send-progress="@letter.Id">@IPRO.Web.Infrastructure.SendProgress.UnderWay</div>
+                }
+                else if (letter.Status == IPRO.Entities.ELetterStatuses.Failed)
+                {
+                  var emailed = emailedOfFailed.TryGetValue(letter.Id, out var reached) ? reached : 0;
+                  <div class="small text-danger mt-1"><i class="fas fa-exclamation-circle me-1" aria-hidden="true"></i>@(emailed == 0 ? "Nobody was emailed. Tracking shows why." : $"Stopped before it finished: {emailed} of {letter.TotalRecipients} were emailed. Tracking shows who was not.")</div>
+                }
+              </td>
               <td class="text-nowrap small text-muted">
                 @if (letter.SentAt.HasValue)
                 {
@@ -86,4 +108,8 @@ else
       </table>
     </div>
   </div>
+  if (anyUnderWay)
+  {
+    <script src="~/js/send-progress.js" asp-append-version="true" nonce="@Context.GetCspNonce()"></script>
+  }
 }

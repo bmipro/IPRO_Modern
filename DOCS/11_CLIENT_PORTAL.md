@@ -9,9 +9,9 @@ The Client Portal is a secure, separate login for an agent's own clients — dis
 3. The client receives an email from you with a link to set their own password and activate their account. The link works for 7 days.
 4. The status updates to "Invited, pending activation" until they complete setup, then to "Active since &lt;date&gt;".
 
-If a client loses their invite email, click **Resend Invite** — this generates a fresh activation link and clears any half-finished setup.
+If a client loses their invite email, click **Resend Invite** — this generates a fresh activation link and clears any half-finished setup. The earlier link stops working.
 
-While the invite is pending, the card also says whether the invite email actually went out ("Invite emailed Sep 2, 3:10 pm") or why it could not ("The invite could not be emailed: ..."). The activation link is shown in both cases, so you can pass it to the client directly.
+While the invite is pending, the card also says whether the invite email actually went out ("Invite emailed Sep 2, 3:10 pm") or why it could not ("The invite could not be emailed: ..."). The activation link itself is shown **once**, on the client's profile straight after you click **Invite to Portal** or **Resend Invite**, so you can copy it and pass it to the client directly. For safety iPro does not keep the link where it could be read back later: if you need it again, click **Resend Invite** for a new one.
 
 ## Where the portal lives (the address to give a client)
 

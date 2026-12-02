@@ -588,6 +588,17 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
             return await ActivateSubscriptionBillingAsync(userId, subscriptionBilling, subscriptionInvoice, "PayPal subscription approved.");
         }
 
+        // 683 (audit 2026-11-26, B01-06): PayPal's own notices can finish the checkout before the buyer is back. The
+        // sale notice marks the invoice paid, so neither look-up above finds anything, and the buyer who had just
+        // paid was told "We could not find a pending invoice". Their own subscription, already active, is the same
+        // good news; nothing is activated again here (a return address opened again later must change nothing).
+        if (subscriptionBilling == null &&
+            await _db.Billings.AsNoTracking().AnyAsync(b =>
+                b.AgentUserId == userId && b.PayPalSubscriptionId == orderId && b.Status == BillingStatus.Active))
+        {
+            return new BillingChangeResult { Success = true, Message = "PayPal subscription approved." };
+        }
+
         var invoice = await _uow.Invoices.FirstOrDefaultAsync(i =>
             i.AgentUserId == userId && i.PayPalTransactionId == orderId && !i.IsPaid);
         if (invoice == null)
@@ -751,15 +762,47 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
 
         var change = await _uow.SubscriptionChanges.FirstOrDefaultAsync(c =>
             c.BillingId == billing.Id && c.AgentUserId == userId && c.Status == SubscriptionChangeStatus.Pending);
+        // 683 (audit 2026-11-26, B01-06): the pending change is applied by ONE door, and the database says which. The
+        // buyer's return, PayPal's ACTIVATED notice, its sale notice and the hourly catch-up all arrive here, and two
+        // of them within the same second is the ordinary case (PayPal sends both notices as the buyer approves). Each
+        // read the change as Pending and each applied it: the promotion redemption and the "Subscription started"
+        // notice could go twice. The change is now taken with a conditional write, inside the transaction that saves
+        // the rest: the second door waits on the row, finds it taken, and saves only its own facts (an invoice it
+        // settled, the dates). If the save fails the claim is rolled back with it, and the next door applies it.
+        await using var applying = change != null && _db.Database.CurrentTransaction == null
+            ? await _db.Database.BeginTransactionAsync()
+            : null;
+        if (change != null)
+        {
+            var changeId = change.Id;
+            var taken = await _db.SubscriptionChanges
+                .Where(c => c.Id == changeId && c.Status == SubscriptionChangeStatus.Pending)
+                .ExecuteUpdateAsync(set => set
+                    .SetProperty(c => c.Status, SubscriptionChangeStatus.Applied)
+                    .SetProperty(c => c.AppliedAt, (DateTime?)now));
+            await _db.Entry(change).ReloadAsync();   // the row as the write left it (ours, or the other door's)
+            if (taken == 0 && change.Status == SubscriptionChangeStatus.Cancelled)
+            {
+                // 683 (B01-06, review L3): not another door, but a request that CANCELLED this checkout in the same
+                // instant (a new checkout, Cancel Checkout, the stale sweep); it saves the change and the billing
+                // together, so the billing is cancelled too. Going on would write Active over that row. Nothing is
+                // saved and nothing this method changed in memory is kept: the checkout stays as that request left it.
+                _db.ChangeTracker.Clear();
+                _logger.LogWarning(
+                    "Billing {BillingId} (PayPal {SubscriptionId}, agent {AgentUserId}) was not activated: its checkout was cancelled by another request at the same moment. " +
+                    "If the buyer approved it, the PayPal subscription may be live; a payment on it lands in the refund queue.",
+                    billing.Id, billing.PayPalSubscriptionId, userId);
+                return BillingChangeResult.Failed(
+                    "That checkout was replaced or cancelled a moment ago, so it was not activated. Please also check your PayPal account for a subscription to cancel; " +
+                    "any payment taken is flagged for refund. Contact support if unsure, then choose your package again.");
+            }
+            if (taken == 0) change = null;           // another door applied it
+        }
         // 551: a pending Subscribe applied here is a subscription STARTING -- the owner's second notice. Exactly
         // once: the return page and the ACTIVATED webhook both arrive here, and the later one finds no pending change.
         var startsSubscription551 = change?.ChangeType == SubscriptionChangeType.Subscribe;
         if (change != null)
         {
-            change.Status = SubscriptionChangeStatus.Applied;
-            change.AppliedAt = now;
-            _uow.SubscriptionChanges.Update(change);
-
             if (change.PromotionCodeId.HasValue)
             {
                 await RecordPromoRedemptionAsync(change.PromotionCodeId.Value, userId, billing, now);
@@ -767,6 +810,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         }
 
         await _uow.SaveChangesAsync();
+        if (applying != null) await applying.CommitAsync();
         // No receipt for a $0 adjustment settled as a bookkeeping step -- a "payment received"
         // email for $0.00 confuses more than it informs. The fully-comped promo path
         // (paymentConfirmed: true) keeps its explicit "no cost" receipt.
@@ -2045,7 +2089,9 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         return true;
     }
 
-    internal async Task<bool> HandleSubscriptionPaymentCompletedWebhookAsync(string subscriptionId, string transactionId, decimal amount)
+    // checkoutJustCancelled: only the handler itself passes it, on its one second look at a sale whose checkout was
+    // cancelled by another request while it was being activated (683, B01-06, review L3).
+    internal async Task<bool> HandleSubscriptionPaymentCompletedWebhookAsync(string subscriptionId, string transactionId, decimal amount, bool checkoutJustCancelled = false)
     {
         if (string.IsNullOrWhiteSpace(subscriptionId))
         {
@@ -2086,9 +2132,12 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         // adjustment invoices are now born paid, but rows minted before that fix still exist in
         // production, and marking one paid with a $60 transaction sends a $0.00 receipt while the
         // $60 goes uninvoiced.
+        // 683 (audit 2026-11-26, B01-04): the fallback used to be "the oldest unpaid invoice above $0", whatever the
+        // sale's size: any small sale marked any larger invoice paid in full. A sale below an invoice's total now
+        // settles it only when the invoice was written for that charge (OldestInvoiceThisSaleSettlesAsync).
         var pendingInvoice = amount > 0
             ? unpaidInvoices.FirstOrDefault(i => Math.Abs(i.Total - amount) <= 0.02m)
-                ?? unpaidInvoices.FirstOrDefault(i => i.Total > 0)
+                ?? await OldestInvoiceThisSaleSettlesAsync(unpaidInvoices, amount)
             : unpaidInvoices.FirstOrDefault();
         if (pendingInvoice != null)
         {
@@ -2239,31 +2288,51 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
             // makes this idempotent); AppliedAt stays NULL on purpose -- this is a money-recovery
             // marker, not an agent action, and both the H6 waiver consumption and the M16 dunning
             // suppression key on AppliedAt.
-            if (amount > 0m && !string.IsNullOrWhiteSpace(transactionId))
+            await QueueCapturedSaleRefundAsync(billing, pendingInvoice, transactionId, amount);
+        }
+        else if (billing.Status == BillingStatus.Pending)
+        {
+            // 683 (audit 2026-11-26, B01-06): PayPal promises no order for its notices, and the sale can be the first
+            // news of a checkout. The lines below (written for a Failed row whose payment recovered) then turned the
+            // Pending checkout Active on their own: its pending change was never applied, so the promotion redemption
+            // was not recorded, the subscription it replaced was not cancelled at PayPal, "Subscription started" was
+            // not sent, and nothing repaired it (the ACTIVATED notice returns on an Active row; the hourly catch-up
+            // reads Pending rows only). A sale on a Pending checkout now goes through the same activation as the
+            // ACTIVATED notice, with the invoice this sale settled; whichever notice is first, the result is the same.
+            // As in the hourly catch-up, a checkout OLDER than a plan that is already Active is not activated (it
+            // would cancel that newer plan at PayPal): the payment is recorded and a person is told.
+            var newerActive = await _uow.Billings.FirstOrDefaultAsync(b =>
+                b.AgentUserId == billing.AgentUserId && b.Status == BillingStatus.Active && b.Id > billing.Id);
+            if (newerActive == null && !checkoutJustCancelled)
             {
-                await _uow.SubscriptionChanges.AddAsync(new SubscriptionChange
+                // The activation settles a $0 invoice only when it is the one handed to it: a $0 checkout invoice
+                // beside the one this sale settled is closed here, as the ACTIVATED notice would have closed it.
+                foreach (var nothingOwed in unpaidInvoices.Where(i => !i.IsPaid && i.Total <= 0))
                 {
-                    AgentUserId = billing.AgentUserId,
-                    CurrentBillingRuleId = billing.BillingRuleId,
-                    RequestedBillingRuleId = billing.BillingRuleId,
-                    BillingId = billing.Id,
-                    ChangeType = SubscriptionChangeType.Cancel,
-                    Status = SubscriptionChangeStatus.Applied,
-                    Period = billing.Period,
-                    EffectiveDate = DateTime.UtcNow,
-                    AppliedAt = null,
-                    AmountDue = 0m,
-                    Currency = billing.Currency,
-                    RefundNetAmount = pendingInvoice?.SubTotal ?? amount,
-                    RefundTaxAmount = pendingInvoice?.TaxAmount ?? 0m,
-                    RefundGrossAmount = pendingInvoice?.Total ?? amount,
-                    RefundStatus = RefundStatus.Pending,
-                    RefundPayPalTransactionId = SettlingTransactionRef(transactionId),
-                    RefundWindowEndsAt = PrepaidValue.RefundWindowEndsAt(DateTime.UtcNow),
-                    RefundResolutionNote =
-                        $"PayPal captured {amount:0.00} {billing.Currency} (txn {transactionId}) against {billing.Status} subscription {billing.PayPalSubscriptionId} -- the agent received nothing for it. Refund at PayPal, then verify the subscription is stopped there. [captured-after-end net]"
-                });
+                    nothingOwed.IsPaid = true;
+                    _uow.Invoices.Update(nothingOwed);
+                }
+                var activation = await ActivateSubscriptionBillingAsync(billing.AgentUserId, billing, pendingInvoice, "PayPal subscription activated.");
+                if (activation.Success) return true;
+
+                // 683 (B01-06, review L3): another request cancelled this checkout in the same instant. The
+                // activation saved nothing and dropped what this handler had changed in memory, the invoice it had
+                // settled included. The sale is real money: it is handled again from the start, once, against the
+                // checkout as that request left it (cancelled: the invoice is recorded and the refund queued, above).
+                return await HandleSubscriptionPaymentCompletedWebhookAsync(subscriptionId, transactionId, amount, checkoutJustCancelled: true);
             }
+
+            _logger.LogError(
+                "PAYMENT.SALE.COMPLETED {TransactionId} arrived for Pending billing {BillingId} (PayPal {SubscriptionId}, agent {AgentUserId}), " +
+                "but the agent's newer billing {NewerBillingId} is already Active (none: the checkout was cancelled a moment ago). " +
+                "The payment is recorded and queued for refund; the checkout is NOT activated: " +
+                "PayPal may be billing two subscriptions. Cancel the unwanted one at PayPal and refund the charge.",
+                transactionId, billing.Id, billing.PayPalSubscriptionId, billing.AgentUserId, newerActive?.Id);
+
+            // 683 (B01-06, review L2): this payment bought the adviser nothing, and an error line is not a place a
+            // person works from. It goes to SuperAdmin's refund queue exactly as a sale on an ended subscription
+            // does; once per sale (the transaction-id check at the top makes a second delivery a no-op).
+            await QueueCapturedSaleRefundAsync(billing, pendingInvoice, transactionId, amount);
         }
         else
         {
@@ -2291,6 +2360,75 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         }
 
         return true;
+    }
+
+    // The refund-queue row for a sale PayPal took on a subscription the adviser gets nothing for (the Wave-2 B
+    // comment in the sale handler says why and what the row is). One place, so every such sale is queued the same way:
+    // a sale on an ended subscription, and (683, B01-06, review L2) a sale on a Pending checkout that is not activated.
+    private async Task QueueCapturedSaleRefundAsync(IPRO.Entities.Billing billing, IPRO.Entities.Invoice? pendingInvoice, string transactionId, decimal amount)
+    {
+        if (amount > 0m && !string.IsNullOrWhiteSpace(transactionId))
+        {
+            await _uow.SubscriptionChanges.AddAsync(new SubscriptionChange
+            {
+                AgentUserId = billing.AgentUserId,
+                CurrentBillingRuleId = billing.BillingRuleId,
+                RequestedBillingRuleId = billing.BillingRuleId,
+                BillingId = billing.Id,
+                ChangeType = SubscriptionChangeType.Cancel,
+                Status = SubscriptionChangeStatus.Applied,
+                Period = billing.Period,
+                EffectiveDate = DateTime.UtcNow,
+                AppliedAt = null,
+                AmountDue = 0m,
+                Currency = billing.Currency,
+                RefundNetAmount = pendingInvoice?.SubTotal ?? amount,
+                RefundTaxAmount = pendingInvoice?.TaxAmount ?? 0m,
+                RefundGrossAmount = pendingInvoice?.Total ?? amount,
+                RefundStatus = RefundStatus.Pending,
+                RefundPayPalTransactionId = SettlingTransactionRef(transactionId),
+                RefundWindowEndsAt = PrepaidValue.RefundWindowEndsAt(DateTime.UtcNow),
+                RefundResolutionNote =
+                    $"PayPal captured {amount:0.00} {billing.Currency} (txn {transactionId}) against {billing.Status} subscription {billing.PayPalSubscriptionId} -- the agent received nothing for it. Refund at PayPal, then verify the subscription is stopped there. [captured-after-end net]"
+            });
+        }
+    }
+
+    // 683 (audit 2026-11-26, B01-04): which unpaid invoice a sale settles when no invoice's total equals it. Oldest
+    // first, as before, but a sale BELOW an invoice's total is that invoice's money in two cases only:
+    //  - the invoice is a failed-payment marker: the sale is the retry of the charge it stands for (and a marker left
+    //    unpaid keeps the "Payment failed" banner and email alive for a payment that has arrived);
+    //  - the sale is one of the charges the invoice was written for. A sign-up invoice carries the setup fee and the
+    //    first period, and PayPal takes them as two sales: the first to arrive settles the invoice, the other is
+    //    recorded on it by the six-hour rule in the handler.
+    // Any other smaller sale leaves the invoice unpaid and gets an invoice of its own. A sale ABOVE an invoice's
+    // total settles it as it always did (not part of this finding).
+    private async Task<IPRO.Entities.Invoice?> OldestInvoiceThisSaleSettlesAsync(List<IPRO.Entities.Invoice> unpaidOldestFirst, decimal amount)
+    {
+        foreach (var candidate in unpaidOldestFirst.Where(i => i.Total > 0))
+        {
+            if (amount > candidate.Total) return candidate;
+            if ((candidate.PayPalTransactionId ?? string.Empty).Contains("PAYPAL_FAILED:")) return candidate;
+            if (await IsChargeOnInvoiceAsync(candidate, amount)) return candidate;
+        }
+        return null;
+    }
+
+    // True when the sale equals one money line of the invoice with that invoice's tax on it: the same sum PayPal was
+    // given for the setup fee and for the period (AddTax), to the cent, with the two cents the total match allows.
+    private async Task<bool> IsChargeOnInvoiceAsync(IPRO.Entities.Invoice invoice, decimal amount)
+    {
+        var lines = (await _uow.InvoiceLineItems.FindAsync(l => l.InvoiceId == invoice.Id))
+            .OrderBy(l => l.SortOrder)
+            .ToList();
+        // The tax line is written last (CreateInvoiceWithLinesAsync); what is left must be the invoice's subtotal, or
+        // these are not lines this method understands and the sale is not matched to them.
+        if (invoice.TaxAmount > 0 && lines.Count > 0 && Math.Abs(lines[^1].Amount - invoice.TaxAmount) <= 0.005m)
+        {
+            lines.RemoveAt(lines.Count - 1);
+        }
+        if (Math.Abs(lines.Sum(l => l.Amount) - invoice.SubTotal) > 0.02m) return false;
+        return lines.Any(l => l.Amount > 0 && Math.Abs(AddTax(l.Amount, invoice.TaxRate) - amount) <= 0.02m);
     }
 
     public async Task<List<IPRO.Entities.Invoice>> GetInvoicesAsync(int userId)
@@ -2364,6 +2502,13 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         agent.PackageId = billingRuleId;
     }
 
+    // 683 (B01-04): how far away a new subscription's start must be for its first period to be invoiced on the start
+    // date instead of at checkout (BeginPaidChangeAsync). It is the sale handler's six-hour rule seen from the other
+    // side: a sale within six hours of a settled invoice, for no more than its total, is recorded on that invoice.
+    // A period charged inside those six hours must therefore be ON the checkout invoice (as it always was), and one
+    // charged after them must not be. The two numbers have to stay the same.
+    internal static readonly TimeSpan PeriodInvoicedAtStartBeyond = TimeSpan.FromHours(6);
+
     private async Task<BillingChangeResult> BeginPaidChangeAsync(
         int userId,
         BillingRule? currentPackage,
@@ -2419,9 +2564,22 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         // so an agent who closed the PayPal tab was silently stuck (review pass). Unpaid until the
         // checkout completes, settled the moment it does; the webhook's oldest-unpaid fallback
         // skips $0 rows either way.
-        var invoice = await CreateInvoiceAsync(billing.Id, userId, requestedPackage, period, amountDue, setupFee, false,
+        //
+        // 683 (audit 2026-11-26, B01-04): the checkout invoice holds what PayPal takes at approval. A new subscription
+        // that starts later (a re-subscription inside time already paid for) is charged its setup fee at approval and
+        // its first period on the start date. The invoice used to carry both: the fee's sale marked all of it paid
+        // (a receipt for a period not yet charged), and the period's sale, days or weeks later, then made a second
+        // invoice for the same period. With a setup fee and a start that far away, the invoice is now the fee alone,
+        // and the sale on the start date makes the period's invoice (the handler's ordinary renewal path, at the rate
+        // on this invoice). Nothing PayPal is told changes. Without a setup fee nothing is taken at approval and the
+        // invoice stays as it was: the period, unpaid until the start date's sale equals it.
+        var periodInvoicedAtStart = changeType == SubscriptionChangeType.Subscribe
+            && setupFee > 0
+            && deferredStart.HasValue
+            && deferredStart.Value > DateTime.UtcNow + PeriodInvoicedAtStartBeyond;
+        var invoice = await CreateInvoiceAsync(billing.Id, userId, requestedPackage, period, periodInvoicedAtStart ? 0m : amountDue, setupFee, false,
             recurringLineLabel: ChangeInvoiceRecurringLabel(changeType, requestedPackage.PackageName, period, billing.NextBillingDate),
-            promoRecurringLabel: promoRecurringLabel,
+            promoRecurringLabel: periodInvoicedAtStart ? null : promoRecurringLabel,
             promoSetupLabel: promoSetupLabel);
 
         await _uow.SubscriptionChanges.AddAsync(new SubscriptionChange
@@ -4080,7 +4238,8 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
                 var invoice = (await _uow.Invoices.FindAsync(i => i.BillingId == billing.Id && !i.IsPaid))
                     .OrderByDescending(i => i.IssuedAt)
                     .FirstOrDefault();
-                await ActivateSubscriptionBillingAsync(billing.AgentUserId, billing, invoice, "PayPal subscription activated.");
+                // 683 (B01-06, review L3): a checkout cancelled by another request at that moment is not activated.
+                if (!(await ActivateSubscriptionBillingAsync(billing.AgentUserId, billing, invoice, "PayPal subscription activated.")).Success) continue;
                 activated++;
                 _logger.LogWarning(
                     "Lost activation caught up: PayPal reports subscription {SubscriptionId} ACTIVE but billing {BillingId} (agent {AgentUserId}) was still Pending {Age:0.0} hours after checkout; activated now.",

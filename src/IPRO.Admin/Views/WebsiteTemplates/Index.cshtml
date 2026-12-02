@@ -1,6 +1,7 @@
 @model IEnumerable<IPRO.Admin.Models.WebsiteTemplateUsageViewModel>
 @{
     ViewData["Title"] = "Website Templates";
+    var noticeProgress = ViewBag.NoticeProgress as IDictionary<int, string> ?? new Dictionary<int, string>();
 }
 
 <div class="d-flex justify-content-between align-items-center mb-4">
@@ -63,6 +64,11 @@
           </td>
           <td>
             <span class="badge @(template.IsActive ? "bg-success" : "bg-secondary")">@(template.IsActive ? "Active" : "Retired")</span>
+            @* 683 (A03-05): how many of the advisers still on a retired template have been emailed, from the job's own records. *@
+            @if (noticeProgress.TryGetValue(template.Id, out var noticeLine))
+            {
+              <div class="small text-muted mt-1">@noticeLine</div>
+            }
           </td>
           <td>
             @if (template.IsDefault)

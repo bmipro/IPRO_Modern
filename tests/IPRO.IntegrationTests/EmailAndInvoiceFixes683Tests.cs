@@ -132,8 +132,11 @@ public class EmailAndInvoiceFixes683Tests
         {
             NewsLetterId = newsletter.Id, AudienceType = NewsLetterAudienceType.IndividualClient, ClientId = listed[0].Id, SendNow = true
         }));
+        // 683 batch 13 (W05-03): "send now" answers at once and says how many; the minutely job does the mailing.
+        Assert.Empty(email.To);
+        Assert.Equal("The newsletter is being sent to 1 subscriber. This page shows the result as it completes, usually within a minute or two.", third.TempData["Success"]);
+        await DispatchDueAsync(db, email);
         Assert.Equal(new[] { listed[0].Email }, email.To);
-        Assert.Equal("Newsletter sent to 1 subscriber.", third.TempData["Success"]);
 
         // The page offers only who can be reached.
         var page = Newsletters(db, agentId, email);
@@ -199,8 +202,12 @@ public class EmailAndInvoiceFixes683Tests
 
         var first = Newsletters(db, agentId, email);
         Assert.IsType<RedirectToActionResult>(await first.Send(Everyone()));
-        Assert.Equal(3, email.To.Count);
+        // 683 batch 13 (W05-03): nothing is mailed inside the request any more; the due send is dispatched as the
+        // minutely job does it (DispatchDueAsync), here and after each accepted press below.
+        Assert.Empty(email.To);
         Assert.NotNull(first.TempData["Success"]);
+        await DispatchDueAsync(db, email);
+        Assert.Equal(3, email.To.Count);
 
         // The second press: nothing is made, nobody is mailed again, and the page says why.
         var second = Newsletters(db, agentId, email);
@@ -215,6 +222,7 @@ public class EmailAndInvoiceFixes683Tests
         // Another audience is not a repeat: the same newsletter to one client goes, once.
         var one = Newsletters(db, agentId, email);
         Assert.IsType<RedirectToActionResult>(await one.Send(Only(listed[0])));
+        await DispatchDueAsync(db, email);
         Assert.Equal(4, email.To.Count);
         Assert.Equal(listed[0].Email, email.To[^1]);
         var oneAgain = Newsletters(db, agentId, email);
@@ -224,6 +232,7 @@ public class EmailAndInvoiceFixes683Tests
         // ...and to a different client is a different send.
         var another = Newsletters(db, agentId, email);
         Assert.IsType<RedirectToActionResult>(await another.Send(Only(listed[1])));
+        await DispatchDueAsync(db, email);
         Assert.Equal(5, email.To.Count);
         Assert.Equal(3, await db.NewsLetterSends.CountAsync());
 
@@ -236,6 +245,7 @@ public class EmailAndInvoiceFixes683Tests
         var later = Newsletters(db, agentId, email);
         Assert.IsType<RedirectToActionResult>(await later.Send(Everyone()));
         Assert.Null(later.TempData["Error"]);
+        await DispatchDueAsync(db, email);
         Assert.Equal(8, email.To.Count);
 
         // The page's own part (a courtesy; the server is the guard): a second submit is ignored.
@@ -820,6 +830,22 @@ public class EmailAndInvoiceFixes683Tests
         return Prepared(new NewsletterController(new NewsLetterService(uow, Consent(db), db), new ClientService(uow, db), new GrantAll(), uow, db,
             new NewsLetterDispatcher(uow, db, email, configuration, NullLogger<NewsLetterDispatcher>.Instance), email, null!, null!, Consent(db), configuration,
             NullLogger<NewsletterController>.Instance), agentId);
+    }
+
+    // 683 batch 13 (W05-03): "send now" leaves the send due and the minutely job dispatches it. This does that part
+    // for the tests above: every send that is waiting and due goes through the dispatcher, once.
+    private static async Task DispatchDueAsync(IPRODbContext db, IEmailService email)
+    {
+        db.ChangeTracker.Clear();
+        var now = DateTime.UtcNow;
+        var due = await db.NewsLetterSends.AsNoTracking()
+            .Where(s => s.Status == NewsLetterSendStatus.Scheduled && s.ScheduledAt <= now)
+            .OrderBy(s => s.Id).Select(s => s.Id).ToListAsync();
+        foreach (var sendId in due)
+        {
+            await new NewsLetterDispatcher(new UnitOfWork(db), db, email, new ConfigurationBuilder().Build(), NullLogger<NewsLetterDispatcher>.Instance).DispatchSendAsync(sendId);
+        }
+        db.ChangeTracker.Clear();
     }
 
     private static CampaignsController Campaigns(IPRODbContext db, int agentId) =>

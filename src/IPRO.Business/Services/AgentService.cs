@@ -83,7 +83,7 @@ public class AgentService : IAgentService
         await SignInLockout.ClearAsync(_uow.Context, new SignInAccount(SignInAccountKind.Adviser, id), DateTime.UtcNow);
     }
 
-    public async Task<AgentUser?> InitiatePasswordResetAsync(string email)
+    public async Task<PasswordResetIssued?> InitiatePasswordResetAsync(string email)
     {
         var normalizedEmail = email.Trim().ToLowerInvariant();
         var user = await _uow.AgentUsers.FirstOrDefaultAsync(u => u.Email == normalizedEmail);
@@ -94,18 +94,24 @@ public class AgentService : IAgentService
         // that inbox an email a minute, each one killing the link in the one before, so the adviser could
         // never finish a reset (their only way out of a sign-in lock), and use up the platform's hourly
         // email allowance for everyone. Now an account gets one of these emails a minute and five an hour
-        // (null here: the page answers as it does for an address it does not know), and a link that has not
-        // expired is kept, so every email still in the inbox opens the same working page.
+        // (null here: the page answers as it does for an address it does not know).
         var now = DateTime.UtcNow;
         if (!await AdviserSendAllowances.TryTakeAsync(_uow.Context, user.Id, AdviserSendAllowances.PasswordReset,
                 PasswordResetAtMostEvery, PasswordResetsAnHour, TimeSpan.FromHours(1), now))
             return null;
 
-        if (string.IsNullOrEmpty(user.PasswordResetToken) || user.PasswordResetTokenExpiresAt is not { } expires || expires <= now)
-            user.PasswordResetToken = Guid.NewGuid().ToString("N");
+        // 683 (audit 2026-11-26, D03-04): the row held the token as it is emailed, so whoever could read
+        // the database could reset any adviser's password. It now holds the SHA-256 only
+        // (AccountLinkTokens) and the token goes back to the caller for the email, nowhere else. A stored
+        // hash cannot be emailed again, so each email that is allowed out carries a NEW link and the one
+        // before it stops working (W01-02 kept the same link); the limit above still holds that to one a
+        // minute and five an hour, and a request it refuses changes nothing, so the newest email in the
+        // inbox always opens a working page.
+        var token = AccountLinkTokens.New();
+        user.PasswordResetToken = AccountLinkTokens.Hash(token);
         user.PasswordResetTokenExpiresAt = now.AddHours(1);
         await _uow.SaveChangesAsync();   // tracked: the token's two columns only (593, UpdateAsync)
-        return user;
+        return new PasswordResetIssued(user, token);
     }
 
     public static readonly TimeSpan PasswordResetAtMostEvery = TimeSpan.FromMinutes(1);
@@ -113,7 +119,12 @@ public class AgentService : IAgentService
 
     public async Task<AgentUser?> GetByValidPasswordResetTokenAsync(string token)
     {
-        var user = await _uow.AgentUsers.FirstOrDefaultAsync(u => u.PasswordResetToken == token);
+        // 683 (audit 2026-11-26, D03-04): the row holds the token's SHA-256, so the token from the link is
+        // hashed and the hashes compared; no token (or nothing that could be one) matches no row.
+        if (AccountLinkTokens.ForLookup(token) is not { } forms) return null;
+        var hash = forms.Hash;
+        var earlier = forms.Earlier;
+        var user = await _uow.AgentUsers.FirstOrDefaultAsync(u => u.PasswordResetToken == hash || u.PasswordResetToken == earlier);
         if (user == null || user.PasswordResetTokenExpiresAt == null || user.PasswordResetTokenExpiresAt <= DateTime.UtcNow)
         {
             return null;

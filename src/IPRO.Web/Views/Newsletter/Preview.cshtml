@@ -18,6 +18,10 @@
     var agentTimeZone = ViewBag.AgentTimeZone as string ?? IPRO.Web.Infrastructure.AgentTimeZoneHelper.DefaultTimeZone;
     var agentTimeZoneLabel = ViewBag.AgentTimeZoneLabel as string ?? "Eastern";
     var agentNow = ViewBag.AgentNow as DateTime? ?? IPRO.Web.Infrastructure.AgentTimeZoneHelper.FromUtc(DateTime.UtcNow, agentTimeZone);
+    // 683 (W05-03): which sends are under way now, and the sentence under one that failed or stopped part-way.
+    var nowUtc = DateTime.UtcNow;
+    var anyUnderWay = sends.Any(s => IPRO.Web.Infrastructure.SendProgress.IsUnderWay(s.Status.ToString(), s.ScheduledAt, nowUtc));
+    var sendNotes = ViewBag.SendNotes as IDictionary<int, string> ?? new Dictionary<int, string>();
 }
 
 <div class="d-flex justify-content-between align-items-start mb-4">
@@ -132,10 +136,16 @@
 
 @if (sends.Any())
 {
-  <div class="card border-0 shadow-sm mt-4">
+  @* 683 (W05-03): "Send now" answers at once, so a send that is under way shows its progress here and the page
+     draws itself again when it ends (send-progress.js asks the address below). *@
+  <div class="card border-0 shadow-sm mt-4" data-send-progress-url="/portal/Newsletter/SendStatus/@Model.Id">
     <div class="card-header bg-white border-0 p-4 pb-0">
       <h5 class="fw-bold mb-1"><i class="fas fa-history me-2 text-primary"></i>Send History</h5>
       <div class="text-muted small">The same newsletter content can be reused; each send run keeps its own schedule, audience, and tracking.</div>
+      @if (anyUnderWay)
+      {
+        <div class="text-muted small mt-1">A send is under way. This page updates by itself as it completes.</div>
+      }
     </div>
     <div class="card-body p-4">
       <div class="table-responsive">
@@ -170,7 +180,17 @@
             <tr>
               <td class="fw-semibold">@IPRO.Web.Infrastructure.AgentTimeZoneHelper.FromUtc(send.ScheduledAt, agentTimeZone).ToString("MMM d, yyyy h:mm tt")</td>
               <td>@send.AudienceLabel</td>
-              <td><span class="badge @sendStatusClass">@send.Status</span></td>
+              <td>
+                <span class="badge @sendStatusClass">@send.Status</span>
+                @if (IPRO.Web.Infrastructure.SendProgress.IsUnderWay(send.Status.ToString(), send.ScheduledAt, nowUtc))
+                {
+                  <div class="small text-muted mt-1" role="status" data-send-progress="@send.Id">@IPRO.Web.Infrastructure.SendProgress.UnderWay</div>
+                }
+                else if (sendNotes.TryGetValue(send.Id, out var sendNote))
+                {
+                  <div class="small text-danger mt-1"><i class="fas fa-exclamation-circle me-1" aria-hidden="true"></i>@sendNote</div>
+                }
+              </td>
               <td>@send.TotalRecipients</td>
               <td>@send.TotalSent</td>
               <td>@send.TotalOpened</td>
@@ -261,6 +281,11 @@
       </div>
     </div>
   </div>
+}
+
+@if (anyUnderWay)
+{
+  <script src="~/js/send-progress.js" asp-append-version="true" nonce="@Context.GetCspNonce()"></script>
 }
 
 <style>

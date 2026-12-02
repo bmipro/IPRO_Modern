@@ -94,6 +94,10 @@ public class OverdueInvoiceReminderJob
 
         foreach (var invoice in candidates)
         {
+            // 683 (audit 2026-11-26, S01-10): the stage's row is this run's claim (see below). Kept out here so a
+            // send that did not go can give the stage back.
+            ClientInvoiceReminderSend? claim = null;
+            var stageSettled = false;
             try
             {
                 if (!accessByAgent.TryGetValue(invoice.AgentUserId, out var hasAccess) || !hasAccess) continue;
@@ -113,24 +117,61 @@ public class OverdueInvoiceReminderJob
 
                 var url = BuildInvoiceUrl(invoice.ViewToken);
                 var (subject, html) = ClientInvoiceReminderEmail.Build(invoice, url, stage, settings, today);
+
+                // 683 (audit 2026-11-26, S01-10): the stage is taken BEFORE the email goes. The stages already sent
+                // were read once for the whole batch and the stage's row was written after the send, so a second
+                // copy of this job (Hangfire hands a job that has run for a long time to another worker, and
+                // "Trigger now" starts one beside the daily run) sent the same reminder to the same client again.
+                // The table is unique on (invoice, stage): the database lets one run insert the row, and the other
+                // is refused and moves on. A send that did not go (a temporary failure, or one that threw) gives
+                // the stage back, so the next run tries it again.
+                var taken = new ClientInvoiceReminderSend
+                {
+                    ClientInvoiceId = invoice.Id,
+                    AgentUserId = invoice.AgentUserId,
+                    Stage = stage,
+                    SentAt = nowUtc
+                };
+                _db.ClientInvoiceReminderSends.Add(taken);
+                try
+                {
+                    await _db.SaveChangesAsync();
+                }
+                catch (Exception claimError)
+                {
+                    // Not left in the context: the next invoice's save would write this stage with no email behind it.
+                    _db.Entry(taken).State = EntityState.Detached;
+                    if (claimError is not DbUpdateException) throw;
+                    var invoiceId = invoice.Id;
+                    if (await _db.ClientInvoiceReminderSends.AsNoTracking().AnyAsync(r => r.ClientInvoiceId == invoiceId && r.Stage == stage))
+                    {
+                        sent.Add(stage);   // another run has this stage
+                        continue;
+                    }
+                    throw;
+                }
+                claim = taken;
+
                 var result = await _email.SendDetailedAsync(invoice.Client.Email, $"{invoice.Client.FirstName} {invoice.Client.LastName}".Trim(), subject, html, customArgs: AdviserSender.Tags(invoice.AgentUser, EmailStreams.Notify), replyToEmail: AdviserSender.ReplyToEmail(invoice.AgentUser), replyToName: AdviserSender.ReplyToName(invoice.AgentUser));
+
+                // 683 (S01-10): the email went, or its address is refused for good: from here the stage stays taken,
+                // whatever fails below. A reminder that went is never sent again.
+                stageSettled = result.Success || !result.IsTransient;
 
                 // 452: every reminder is recorded on the invoice like the original send. A permanent
                 // rejection still stamps the marker and the stage -- retrying a dead address every run
                 // is a bounce a day against our sending reputation -- while a transient failure leaves
                 // both clear so the next run tries again.
                 await ClientInvoiceEmailLog.RecordAsync(_db, invoice, ClientInvoiceEmailKind.Reminder, invoice.Client.Email, subject, result.Success, result.ProviderMessageId, result.Message);
-                if (result.Success || !result.IsTransient)
+                if (stageSettled)
                 {
                     invoice.LastReminderSentAt = nowUtc;
-                    _db.ClientInvoiceReminderSends.Add(new ClientInvoiceReminderSend
-                    {
-                        ClientInvoiceId = invoice.Id,
-                        AgentUserId = invoice.AgentUserId,
-                        Stage = stage,
-                        SentAt = nowUtc
-                    });
                     sent.Add(stage);
+                }
+                else
+                {
+                    // 683 (S01-10): the stage taken above is given back with this save.
+                    _db.ClientInvoiceReminderSends.Remove(claim);
                 }
 
                 // Persist THIS invoice's marker immediately (2026-08-14 ultra-audit): saving once after
@@ -141,6 +182,23 @@ public class OverdueInvoiceReminderJob
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Invoice reminder for invoice {InvoiceId} failed", invoice.Id);
+
+                // 683 (S01-10): the stage was taken and no email is known to have gone (the send threw, or it failed
+                // for now and the save that gives the stage back failed too): the stage is given back for the
+                // next run.
+                if (claim != null && !stageSettled)
+                {
+                    try
+                    {
+                        _db.Entry(claim).State = EntityState.Detached;
+                        var claimId = claim.Id;
+                        await _db.ClientInvoiceReminderSends.Where(r => r.Id == claimId).ExecuteDeleteAsync();
+                    }
+                    catch (Exception releaseError)
+                    {
+                        _logger.LogError(releaseError, "Invoice reminder for invoice {InvoiceId}: the stage taken for a send that failed could not be given back", invoice.Id);
+                    }
+                }
             }
         }
     }

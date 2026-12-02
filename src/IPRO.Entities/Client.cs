@@ -64,6 +64,12 @@ public class Client
     [System.ComponentModel.DataAnnotations.MaxLength(EmailOptOut.SourceMaxLength)]
     public string EmailOptOutSource { get; set; } = string.Empty;
 
+    // 683 (audit 2026-11-26, W06-04): set when the adviser is owed a notice that this client's email has stopped
+    // (an unsubscribe, a bounce, a spam report); cleared by UnsubscribeNoticeJob once the hourly notice that lists
+    // them was accepted by the mail provider. Null on every row from before this release: nobody is told about old
+    // suppressions.
+    public DateTime? EmailOptOutNoticeOwedAt { get; set; }
+
     // Set only if, AFTER unsubscribing, the client explicitly asks to keep receiving personal
     // greetings on the preferences page. Never set by default: the RFC 8058 one-click POST is fired
     // by Gmail with no human present, so it must suppress everything, and this is the deliberate
@@ -79,6 +85,9 @@ public class Client
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     public string? PortalPasswordHash { get; set; }
+    // 683 (audit 2026-11-26, D03-04): the SHA-256 of the invitation token (64 hex characters), never the
+    // token: the token is only in the email and, once, on the adviser's screen (AccountLinkTokens). Not
+    // empty still means "invited". The name is kept; the column is the same one.
     public string? PortalInviteToken { get; set; }
     // Null means either never issued or issued before this field existed - treated as
     // non-expiring so pre-existing outstanding invites keep working rather than being silently

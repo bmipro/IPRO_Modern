@@ -155,13 +155,26 @@ public class GoogleCalendarSyncJob
 
     private async Task RevokeClosedAccountsAsync()
     {
-        var owed = await _db.GoogleRevocations.OrderBy(r => r.Id).Take(50).ToListAsync();
+        // 683 (audit 2026-11-26, KEY-3): never tried first, then tried longest ago (was: by Id). Rows kept
+        // because the keys could not be reached would otherwise fill the 50 and hold every later row back.
+        var owed = await _db.GoogleRevocations.OrderBy(r => r.LastAttemptAt != null).ThenBy(r => r.LastAttemptAt).ThenBy(r => r.Id).Take(50).ToListAsync();
         foreach (var revocation in owed)
         {
             try
             {
                 await _googleCalendar.RevokeTokenAsync(_tokenProtector.Unprotect(revocation.EncryptedRefreshToken));
                 _db.GoogleRevocations.Remove(revocation);
+            }
+            catch (System.Security.Cryptography.CryptographicException ex) when (KeyRingReach.NotReached(ex))
+            {
+                // 683 (audit 2026-11-26, KEY-3): the token is not unreadable for good; Key Vault (or the app's
+                // Azure identity, or the network) did not answer when its key was opened. Dropping the row
+                // here left the closed account's access at Google never withdrawn, and nobody was told. The
+                // row stays, uncounted, and the next run (or the first one after a restart) tries again. When
+                // it was tried is noted, so rows that are waiting go behind the ones not yet tried.
+                revocation.LastAttemptAt = DateTime.UtcNow;
+                _logger.LogWarning(ex, "683 (KEY-3): a closed account's Google token could not be opened because the key ring's keys could not be reached; it is kept and tried again. If this continues once Key Vault answers, restart the app");
+                continue;
             }
             catch (System.Security.Cryptography.CryptographicException ex)
             {

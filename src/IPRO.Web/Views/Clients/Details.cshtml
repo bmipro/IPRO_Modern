@@ -226,13 +226,23 @@
           <div class="small text-warning mb-2"><i class="fas fa-clock me-1"></i>Invited, pending activation</div>
           @if (!string.IsNullOrWhiteSpace(Model.PortalInviteEmailError))
           {
-            <div class="small text-danger mb-2"><i class="fas fa-triangle-exclamation me-1"></i>The invite could not be emailed: @Model.PortalInviteEmailError Share the activation link below directly, or fix the address and resend.</div>
+            <div class="small text-danger mb-2"><i class="fas fa-triangle-exclamation me-1"></i>The invite could not be emailed: @Model.PortalInviteEmailError Fix the address and resend, or resend and pass on the activation link yourself.</div>
           }
           else if (Model.PortalInviteEmailedAt.HasValue)
           {
             <div class="small text-muted mb-2">Invite emailed @Local(Model.PortalInviteEmailedAt.Value).ToString("MMM d, yyyy h:mm tt")</div>
           }
-          <div class="small text-muted mb-2">Activation link (the one in the email; valid 7 days): <a href="@ViewBag.ClientPortalActivateUrl" target="_blank" rel="noopener">@ViewBag.ClientPortalActivateUrl</a></div>
+          @* 683 (audit 2026-11-26, D03-04): the activation link is no longer kept where it can be read back, so
+             it is shown once, on the page that follows the invitation; afterwards a new invitation gives a new one. *@
+          var inviteLinkShownOnce = ViewBag.ClientPortalActivateUrl as string;
+          if (!string.IsNullOrEmpty(inviteLinkShownOnce))
+          {
+            <div class="small border rounded p-2 mb-2"><strong>Activation link</strong> (the one in the email; valid 7 days). It is shown this once: copy it now if you want to pass it to @Model.FirstName yourself.<br /><a href="@inviteLinkShownOnce" target="_blank" rel="noopener">@inviteLinkShownOnce</a></div>
+          }
+          else
+          {
+            <div class="small text-muted mb-2">The activation link is in the invite email (valid 7 days). For safety it is not kept on this page. To get a link you can pass on yourself, click Resend Invite: the new link is shown here once, and the earlier one stops working.</div>
+          }
           <div class="small text-muted mb-2">Sign-in address once activated: <a href="@ViewBag.ClientPortalLoginUrl" target="_blank" rel="noopener">@ViewBag.ClientPortalLoginUrl</a></div>
           <form asp-action="InvitePortal" asp-route-id="@Model.Id" method="post">
             @Html.AntiForgeryToken()

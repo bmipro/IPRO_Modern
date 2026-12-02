@@ -1230,6 +1230,21 @@ public static class StartupSchemaRepair
         await EnsureAdviserIndexesAsync(db);
     }
 
+    // 683 (audit 2026-11-26, D03-04): the password-reset and portal-invitation tokens were stored as they are
+    // emailed. From this release the columns hold the SHA-256 only (AccountLinkTokens). This replaces the
+    // tokens already stored (Guid "N": exactly 32 characters) by their hash, so a link emailed before the
+    // release still opens. A hash is 64 characters, so a second start changes nothing. Called by the PORTAL
+    // only (IPRO.Web): the Admin app must not run it while a portal that compares plain tokens is still live.
+    public static async Task HashStoredAccountLinkTokensAsync(IPRODbContext db)
+    {
+        await db.Database.ExecuteSqlRawAsync(
+            "UPDATE `AgentUsers` SET `PasswordResetToken` = LOWER(SHA2(LOWER(`PasswordResetToken`), 256)) " +
+            "WHERE `PasswordResetToken` IS NOT NULL AND CHAR_LENGTH(`PasswordResetToken`) = 32");
+        await db.Database.ExecuteSqlRawAsync(
+            "UPDATE `Clients` SET `PortalInviteToken` = LOWER(SHA2(LOWER(`PortalInviteToken`), 256)) " +
+            "WHERE `PortalInviteToken` IS NOT NULL AND CHAR_LENGTH(`PortalInviteToken`) = 32");
+    }
+
     // 683 (audit 2026-11-26, L01-03; the owner's decision 20 of 2026-12-01): a client's Country was free text and
     // the tax on the adviser's invoices read it, so "CAN", "CDN" or "Ontario, Canada" made untaxed invoices. The
     // rule now reads those spellings as Canada (ClientCountries.MeansCanada) and the forms and the import store

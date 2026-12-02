@@ -256,7 +256,7 @@ public class TwoStepSignIn593Tests
         // would otherwise reset, guess five more, and reset again.
         string token;
         await using (var db = testDb.CreateContext())
-            token = (await new AgentService(new UnitOfWork(db), new PasswordHasher<AgentUser>()).InitiatePasswordResetAsync("guess@example.com"))!.PasswordResetToken!;
+            token = (await new AgentService(new UnitOfWork(db), new PasswordHasher<AgentUser>()).InitiatePasswordResetAsync("guess@example.com"))!.Token;   // 683 batch 13 (D03-04): the token comes back from the call; the row keeps only its hash
         var reset = new TwoStepBrowser(testDb);
         Assert.Equal(TwoStepGate.VerifyPath, Assert.IsType<RedirectResult>(await reset.AccountAsync(c => c.ResetPassword(token, "a-brand-new-one", "a-brand-new-one"))).Url);
         Assert.Equal(TwoStepMessages.LockedAdviser, await reset.VerifyErrorAsync(reset.CodeFor(secret)));
@@ -279,7 +279,7 @@ public class TwoStepSignIn593Tests
 
         string token;
         await using (var db = testDb.CreateContext())
-            token = (await new AgentService(new UnitOfWork(db), new PasswordHasher<AgentUser>()).InitiatePasswordResetAsync("sam@example.com"))!.PasswordResetToken!;
+            token = (await new AgentService(new UnitOfWork(db), new PasswordHasher<AgentUser>()).InitiatePasswordResetAsync("sam@example.com"))!.Token;   // 683 batch 13 (D03-04): the token comes back from the call; the row keeps only its hash
 
         var browser = new TwoStepBrowser(testDb);
         Assert.Equal(TwoStepGate.VerifyPath, Assert.IsType<RedirectResult>(await browser.AccountAsync(c => c.ResetPassword(token, "a-brand-new-one", "a-brand-new-one"))).Url);
@@ -808,7 +808,7 @@ public class TwoStepReview593Tests
         // Forgot password: every session made before it ends.
         string token;
         await using (var db = testDb.CreateContext())
-            token = (await new AgentService(new UnitOfWork(db), new PasswordHasher<AgentUser>()).InitiatePasswordResetAsync("keys@example.com"))!.PasswordResetToken!;
+            token = (await new AgentService(new UnitOfWork(db), new PasswordHasher<AgentUser>()).InitiatePasswordResetAsync("keys@example.com"))!.Token;   // 683 batch 13 (D03-04): the token comes back from the call; the row keeps only its hash
         var reset = new TwoStepBrowser(testDb);
         Assert.IsType<RedirectResult>(await reset.AccountAsync(c => c.ResetPassword(token, "third-password-1", "third-password-1")));
         await using (var db = testDb.CreateContext())

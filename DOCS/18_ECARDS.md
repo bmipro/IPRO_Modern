@@ -19,7 +19,7 @@ Two kinds of card to pick from:
    - **Some cards have the whole greeting printed in the picture**: the songbird thank-you, and the red-rose anniversary, the city-lights congratulations and the Christmas sleigh if your library offers them. That wording can't be changed, so there is no message box for them.
 5. Select which clients should receive it. Only clients with an email address on file can be selected — use the search box to filter a long list. A client who has unsubscribed from your emails can still be ticked, but is skipped when the card goes out: Email Activity lists them as Failed, with the issue "Recipient has unsubscribed from these emails." (The one exception: a client whose page says **Greetings only** can still receive a card whose design iPro has marked as a personal greeting.)
 6. Choose **Send now** or **Schedule for later** (uses your profile's time zone).
-7. Click **Send E-Card**.
+7. Click **Send E-Card**. With **Send now** the page answers at once and says how many clients the card is going to; the sending happens in the background, usually within a minute or two, and the E-Cards list shows the result as it completes (it updates by itself). One press is enough: the same card to the same clients again within ten minutes sends nothing more.
 
 ## What Recipients See
 

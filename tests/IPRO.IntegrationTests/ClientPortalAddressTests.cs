@@ -110,9 +110,14 @@ public class ClientPortalAddressTests
 
         var sent = Assert.Single(email.Sent);
         db.ChangeTracker.Clear();
-        var token = (await db.Clients.AsNoTracking().SingleAsync(c => c.Id == client.Id)).PortalInviteToken;
-        Assert.False(string.IsNullOrWhiteSpace(token));
-        Assert.Contains($"https://www.inviter.test/ClientPortalAccount/Activate?token={token}", sent.Body);
+        // 683 batch 13 (D03-04): the row keeps only the SHA-256 of the token, so the link is read from the email
+        // and its token must hash to what is stored.
+        var stored = (await db.Clients.AsNoTracking().SingleAsync(c => c.Id == client.Id)).PortalInviteToken;
+        Assert.False(string.IsNullOrWhiteSpace(stored));
+        var link = System.Text.RegularExpressions.Regex.Match(sent.Body, @"https://www\.inviter\.test/ClientPortalAccount/Activate\?token=([A-Za-z0-9_-]+)");
+        Assert.True(link.Success, "the invite email carries the activation link on the adviser's own domain");
+        Assert.Equal(stored, IPRO.Business.Services.AccountLinkTokens.Hash(link.Groups[1].Value));
+        Assert.DoesNotContain(stored!, sent.Body);
         Assert.DoesNotContain("app.example.test", sent.Body);
     }
 

@@ -44,14 +44,20 @@ public class SecurityHeadersMiddleware
             headers["Pragma"] = "no-cache";
         }
 
+        // 683 (audit 2026-11-26, W10-06): the files SuperAdmin really loads from another site, each by its full
+        // address (IPRO.Utility.CdnFiles: Bootstrap, Font Awesome, and Chart.js for the two report charts), in
+        // place of all of cdn.jsdelivr.net and all of cdnjs. base-uri and object-src are new; form-action is left
+        // out (the Microsoft sign-in leaves this site). See IPRO.Web's SecurityHeadersMiddleware.
         headers["Content-Security-Policy"] =
             "default-src 'self'; " +
-            $"script-src 'self' 'nonce-{nonce}' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; " +
-            "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; " +
+            $"script-src 'self' 'nonce-{nonce}' {IPRO.Utility.CdnFiles.AdminScriptSources}; " +
+            $"style-src 'self' 'unsafe-inline' {IPRO.Utility.CdnFiles.StyleSources}; " +
             _imgSrc +
-            "font-src 'self' https://cdnjs.cloudflare.com; " +
+            $"font-src 'self' {IPRO.Utility.CdnFiles.FontSources}; " +
             "connect-src 'self'; " +
             "frame-src 'none'; " +
+            "base-uri 'self'; " +
+            "object-src 'none'; " +
             "frame-ancestors 'self';";
 
         headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";

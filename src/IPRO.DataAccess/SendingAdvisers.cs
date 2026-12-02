@@ -14,7 +14,7 @@ namespace IPRO.DataAccess;
 // (PackageEntitlementService.IsAccessGatedAsync: an Active billing, a cancelled or expired one still paid through, or
 // a trial inside its grace days) plus IsActive. Mail held this way is not cancelled: it stays scheduled and goes out
 // if the adviser is reinstated or subscribes. It is a query, not a list, so each job filters inside its own SQL and a
-// held adviser's backlog never crowds out everyone else's (DripCampaignJob takes 100 at a time).
+// held adviser's backlog never crowds out everyone else's (DripCampaignJob gives each adviser turns of 25, up to 200 an hour).
 public static class SendingAdvisers
 {
     public static async Task<IQueryable<int>> WhoMaySendAsync(IPRODbContext db, DateTime now, CancellationToken ct = default)

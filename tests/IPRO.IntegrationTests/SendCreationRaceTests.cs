@@ -26,9 +26,11 @@ namespace IPRO.IntegrationTests;
 // Activity's Issue column reads it, so the adviser can send again.
 public class SendCreationRaceTests
 {
+    // 683 batch 13 (W05-03): "send now" no longer calls the dispatcher in the request (the minutely job sends); the
+    // fourth value is what the action does after the commit now: it says the send has started.
     [Theory]
-    [InlineData(@"src\IPRO.Web\Controllers\ELettersController.cs", "_db.ELetters.Add(letter)", "_db.ELetterRecipients.AddRange(recipients)", "_dispatcher.DispatchAsync(letter.Id)")]
-    [InlineData(@"src\IPRO.Web\Controllers\ECardsController.cs", "_db.ECards.Add(card)", "_db.ECardRecipients.AddRange(recipients)", "_dispatcher.DispatchAsync(card.Id)")]
+    [InlineData(@"src\IPRO.Web\Controllers\ELettersController.cs", "_db.ELetters.Add(letter)", "_db.ELetterRecipients.AddRange(recipients)", "SendProgress.Started(\"letter\"")]
+    [InlineData(@"src\IPRO.Web\Controllers\ECardsController.cs", "_db.ECards.Add(card)", "_db.ECardRecipients.AddRange(recipients)", "SendProgress.Started(\"card\"")]
     public void The_send_and_its_recipient_rows_become_visible_together(string file, string addParent, string addRows, string dispatch)
     {
         var src = File.ReadAllText(FindRepoFile(file));

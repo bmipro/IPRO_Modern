@@ -34,7 +34,8 @@ public class SeventhBatch683Tests
         var agentId = await Lock583.SeedAgentAsync(testDb, "w0102", "w0102@example.test");
         var otherId = await Lock583.SeedAgentAsync(testDb, "w0102b", "w0102b@example.test");
 
-        async Task<AgentUser?> AskAsync(string email = "w0102@example.test")
+        // 683 batch 13 (D03-04): the call gives back the adviser and the token; the row keeps only the token's hash.
+        async Task<IPRO.Business.Interfaces.PasswordResetIssued?> AskAsync(string email = "w0102@example.test")
         {
             await using var db = testDb.CreateContext();
             return await new AgentService(new UnitOfWork(db), new PasswordHasher<AgentUser>()).InitiatePasswordResetAsync(email);
@@ -60,36 +61,51 @@ public class SeventhBatch683Tests
             return await db.AgentUsers.AsNoTracking().SingleAsync(a => a.Id == agentId);
         }
 
+        async Task<bool> OpensAsync(string linkToken)
+        {
+            await using var db = testDb.CreateContext();
+            return await new AgentService(new UnitOfWork(db), new PasswordHasher<AgentUser>()).GetByValidPasswordResetTokenAsync(linkToken) != null;
+        }
+
         var first = await AskAsync();
         Assert.NotNull(first);
-        var token = first!.PasswordResetToken;
+        var token = first!.Token;
         Assert.False(string.IsNullOrEmpty(token));
+        var storedFirst = (await StoredAsync()).PasswordResetToken;
+        Assert.Equal(AccountLinkTokens.Hash(token), storedFirst);
 
         // Asked again at once (a stranger's script, or an impatient second click): no second email, and the
         // link already in the inbox still works.
         Assert.Null(await AskAsync());
         Assert.Null(await AskAsync("W0102@Example.Test "));
-        Assert.Equal(token, (await StoredAsync()).PasswordResetToken);
+        Assert.Equal(storedFirst, (await StoredAsync()).PasswordResetToken);
+        Assert.True(await OpensAsync(token));
 
-        // A minute later it is sent again: the SAME link, good for an hour from now.
+        // 683 batch 13 (D03-04): a minute later it is sent again. Only a hash is stored, so the same link cannot
+        // be emailed twice: the second email carries a NEW link, good for an hour, and the first one stops.
         await AgeAsync(TimeSpan.FromSeconds(61));
         await using (var db = testDb.CreateContext())
             await db.AgentUsers.Where(a => a.Id == agentId).ExecuteUpdateAsync(u => u.SetProperty(a => a.PasswordResetTokenExpiresAt, DateTime.UtcNow.AddMinutes(5)));
         var second = await AskAsync();
-        Assert.Equal(token, second!.PasswordResetToken);
-        Assert.True(second.PasswordResetTokenExpiresAt > DateTime.UtcNow.AddMinutes(55));
-        await using (var db = testDb.CreateContext())
-            Assert.NotNull(await new AgentService(new UnitOfWork(db), new PasswordHasher<AgentUser>()).GetByValidPasswordResetTokenAsync(token!));
+        Assert.NotEqual(token, second!.Token);
+        Assert.True(second.Agent.PasswordResetTokenExpiresAt > DateTime.UtcNow.AddMinutes(55));
+        Assert.True(await OpensAsync(second.Token));
+        Assert.False(await OpensAsync(token));
 
         // Five in the hour, then no more however far apart they are asked.
+        var newest = second.Token;
         for (var i = 3; i <= AgentService.PasswordResetsAnHour; i++)
         {
             await AgeAsync(TimeSpan.FromSeconds(61));
-            Assert.NotNull(await AskAsync());
+            var next = await AskAsync();
+            Assert.NotNull(next);
+            newest = next!.Token;
         }
         await AgeAsync(TimeSpan.FromMinutes(10));
         Assert.Null(await AskAsync());
-        Assert.Equal(token, (await StoredAsync()).PasswordResetToken);
+        // The request that was refused changed nothing: the newest email still opens.
+        Assert.Equal(AccountLinkTokens.Hash(newest), (await StoredAsync()).PasswordResetToken);
+        Assert.True(await OpensAsync(newest));
 
         // Another account is not affected by this one's count.
         Assert.NotNull(await AskAsync("w0102b@example.test"));
@@ -102,7 +118,9 @@ public class SeventhBatch683Tests
             await db.AgentUsers.Where(a => a.Id == agentId).ExecuteUpdateAsync(u => u.SetProperty(a => a.PasswordResetTokenExpiresAt, DateTime.UtcNow.AddMinutes(-1)));
         var fresh = await AskAsync();
         Assert.NotNull(fresh);
-        Assert.NotEqual(token, fresh!.PasswordResetToken);
+        Assert.NotEqual(newest, fresh!.Token);
+        Assert.True(await OpensAsync(fresh.Token));
+        Assert.False(await OpensAsync(newest));
         await using (var db = testDb.CreateContext())
             Assert.Equal(1, await db.AdviserSendAllowances.AsNoTracking().Where(a => a.AgentUserId == agentId).Select(a => a.SentInWindow).SingleAsync());
 

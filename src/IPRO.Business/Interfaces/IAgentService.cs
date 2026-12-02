@@ -14,7 +14,9 @@ public interface IAgentService
     Task<AgentUser> RegisterAsync(AgentUser user, string plainPassword);
     Task UpdateAsync(AgentUser user);
     Task ChangePasswordAsync(int id, string plainPassword);
-    Task<AgentUser?> InitiatePasswordResetAsync(string email);
+    // 683 (audit 2026-11-26, D03-04): the adviser's row keeps only a SHA-256 of the reset token, so the
+    // token for the email comes back beside the adviser; it is not on the row.
+    Task<PasswordResetIssued?> InitiatePasswordResetAsync(string email);
     Task<AgentUser?> GetByValidPasswordResetTokenAsync(string token);
     Task<bool> ResetPasswordByTokenAsync(string token, string newPassword);
     Task DeactivateAsync(int id);
@@ -25,3 +27,6 @@ public interface IAgentService
     Task<IEnumerable<AgentUser>> GetAllAsync();
     Task<IEnumerable<AgentUser>> GetActiveAsync();
 }
+
+// The adviser a reset link was made for, and the token that goes in the email (and nowhere else).
+public sealed record PasswordResetIssued(AgentUser Agent, string Token);

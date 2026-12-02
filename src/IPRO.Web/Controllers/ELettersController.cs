@@ -38,6 +38,16 @@ public class ELettersController : Controller
         ViewBag.AgentTimeZone = await GetAgentTimeZoneAsync();
         // Every template, including retired ones -- the list has to label historical letters.
         ViewBag.Templates = await _db.ELetterTemplates.AsNoTracking().ToDictionaryAsync(t => t.Key);
+        // 683 (W05-03): a letter that failed says in its own row how many had already been emailed, counted from
+        // its recipient rows (a letter whose run died part-way keeps no total of its own). The newest letters only.
+        var failedIds = letters.Where(l => l.Status == ELetterStatuses.Failed).Take(SendProgress.MostWatched).Select(l => l.Id).ToList();
+        ViewBag.EmailedOfFailed = failedIds.Count == 0
+            ? new Dictionary<int, int>()
+            : await _db.ELetterRecipients.AsNoTracking()
+                .Where(r => failedIds.Contains(r.ELetterId) && r.Status == ELetterRecipientStatuses.Sent)
+                .GroupBy(r => r.ELetterId)
+                .Select(g => new { LetterId = g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.LetterId, x => x.Count);
         return View(letters);
     }
 
@@ -108,6 +118,17 @@ public class ELettersController : Controller
         List<ELetterRecipient> recipients;
         await using (var creation = await _db.Database.BeginTransactionAsync())
         {
+            // 683 (audit 2026-11-26, W05-03): a second press of the button made a second letter with its own
+            // recipient rows, and every client got it twice. The adviser's own row is locked first, so two presses
+            // arriving together go one after the other and the second one sees the first one's letter (newsletters: L01-02).
+            var lockedAdviserId = AgentId;
+            await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT `Id` FROM `AgentUsers` WHERE `Id` = {lockedAdviserId} FOR UPDATE");
+            if (await IsRepeatAsync(letter, clients.Select(c => c.Id).ToList()))
+            {
+                TempData["Error"] = SendProgress.Repeat("letter");
+                return RedirectToAction(nameof(Index));
+            }
+
             _db.ELetters.Add(letter);
             await _db.SaveChangesAsync();
 
@@ -126,12 +147,10 @@ public class ELettersController : Controller
 
         if (sendNow)
         {
-            await _dispatcher.DispatchAsync(letter.Id);
-            // 683 (W05-02): said from the letter's own record; it used to claim every recipient whatever happened.
-            var letterId = letter.Id;
-            var after = await _db.ELetters.AsNoTracking().Where(l => l.Id == letterId).Select(l => new { l.Status, l.TotalSent, l.TotalRecipients }).FirstOrDefaultAsync();
-            var outcome = NewsletterSendRules.Outcome("Letter", after?.Status, after?.TotalSent ?? 0, after?.TotalRecipients ?? recipients.Count);
-            TempData[outcome.Ok ? "Success" : "Error"] = outcome.Text;
+            // 683 (audit 2026-11-26, W05-03): the letter is due now and the minutely dispatch job sends it. It used
+            // to be mailed inside this request, the whole list while the browser waited. The page says at once how
+            // many it is going to; the result is read from the letter's own record as it completes (SendStatus, below).
+            TempData["Success"] = SendProgress.Started("letter", recipients.Count, "client", "clients");
         }
         else
         {
@@ -139,6 +158,35 @@ public class ELettersController : Controller
         }
 
         return RedirectToAction(nameof(Index));
+    }
+
+    // 683 (W05-03): the same letter (subject and body) to exactly the same clients, made in the last
+    // SendProgress.RepeatMinutes and not cancelled or failed. The same letter to other clients is not a repeat.
+    private async Task<bool> IsRepeatAsync(ELetter letter, List<int> clientIds)
+    {
+        var agentId = AgentId;
+        var since = DateTime.UtcNow.AddMinutes(-SendProgress.RepeatMinutes);
+        var howMany = clientIds.Count;
+        // As for a newsletter (L01-02): a repeat is for the same time, give or take RepeatMinutes. The same letter
+        // scheduled for the 24th and then for the 31st is two sends the adviser asked for.
+        var from = letter.ScheduledAt.AddMinutes(-SendProgress.RepeatMinutes);
+        var to = letter.ScheduledAt.AddMinutes(SendProgress.RepeatMinutes);
+        var subject = letter.Subject;
+        var body = letter.Body;
+        var twins = await _db.ELetters.AsNoTracking()
+            .Where(l => l.AgentUserId == agentId && l.CreatedAt >= since
+                        && l.Status != ELetterStatuses.Cancelled && l.Status != ELetterStatuses.Failed
+                        && l.Subject == subject && l.Body == body
+                        && l.TotalRecipients == howMany
+                        && l.ScheduledAt > from && l.ScheduledAt < to)
+            .Select(l => l.Id)
+            .ToListAsync();
+        foreach (var twinId in twins)
+        {
+            var theirs = await _db.ELetterRecipients.AsNoTracking().Where(r => r.ELetterId == twinId).Select(r => r.ClientId).ToListAsync();
+            if (theirs.Count == howMany && !theirs.Except(clientIds).Any()) return true;
+        }
+        return false;
     }
 
     // 683 (audit 2026-11-26, W05-09): a scheduled letter can be stopped before it goes. There was no way at all: a
@@ -174,6 +222,56 @@ public class ELettersController : Controller
             ? $"Letter cancelled. It will not be sent to the {waiting} client(s) it was scheduled for."
             : $"Letter cancelled. {alreadySent} had already been sent; the other {waiting} will not be.";
         return RedirectToAction(nameof(Index));
+    }
+
+    // 683 (audit 2026-11-26, W05-03): what the E-Letters page asks every few seconds while a letter is under way
+    // (wwwroot/js/send-progress.js). "Send now" no longer waits for the mailing, so the result is read here from the
+    // letter's own rows: sent, failed and still to go while it runs, and its outcome once it has ended (the page
+    // then draws itself again). Only this adviser's newest letters.
+    [HttpGet]
+    public async Task<IActionResult> SendStatus()
+    {
+        var gate = await RequireELetterAccessAsync();
+        if (gate != null) return gate;
+
+        var agentId = AgentId;
+        var now = DateTime.UtcNow;
+        var letters = await _db.ELetters.AsNoTracking()
+            .Where(l => l.AgentUserId == agentId)
+            .OrderByDescending(l => l.Id)
+            .Take(SendProgress.MostWatched)
+            .Select(l => new { l.Id, l.Status, l.ScheduledAt, l.TotalSent, l.TotalRecipients })
+            .ToListAsync();
+
+        var answer = new List<object>();
+        foreach (var letter in letters)
+        {
+            if (!SendProgress.IsUnderWay(letter.Status, letter.ScheduledAt, now))
+            {
+                // A letter scheduled for later is neither under way nor ended: the page does not watch it.
+                if (letter.Status != ELetterStatuses.Scheduled && letter.Status != ELetterStatuses.Draft)
+                    answer.Add(new { id = letter.Id, state = SendProgress.Done, text = NewsletterSendRules.Outcome("Letter", letter.Status, letter.TotalSent, letter.TotalRecipients).Text });
+                continue;
+            }
+
+            var letterId = letter.Id;
+            var byStatus = await _db.ELetterRecipients.AsNoTracking()
+                .Where(r => r.ELetterId == letterId)
+                .GroupBy(r => r.Status)
+                .Select(g => new { Status = g.Key, Count = g.Count() })
+                .ToListAsync();
+            var sent = byStatus.Where(x => x.Status == ELetterRecipientStatuses.Sent).Sum(x => x.Count);
+            var stillToGo = byStatus.Where(x => x.Status == ELetterRecipientStatuses.Queued).Sum(x => x.Count);
+            var failed = byStatus.Sum(x => x.Count) - sent - stillToGo;
+            answer.Add(new
+            {
+                id = letter.Id,
+                state = SendProgress.Waiting,
+                text = SendProgress.Line(sent, failed, stillToGo, paused: letter.Status == ELetterStatuses.Scheduled && (sent > 0 || failed > 0))
+            });
+        }
+
+        return Json(new { sends = answer });
     }
 
     // Renders the letter with merge tokens resolved against a real client where one is picked,

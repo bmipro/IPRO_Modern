@@ -66,7 +66,8 @@ public class TwoStepController : Controller
 
         var result = await _gate.CheckCodeAsync(HttpContext, signIn.Person.Account, code);
         if (result is TwoStepGate.CodeResult.Locked or TwoStepGate.CodeResult.Held or TwoStepGate.CodeResult.Wrong)
-            return View(VerifyModel(signIn, TwoStepMessages.ForResult(result, signIn.Person.Member != null), null));
+            // 683 (audit 2026-11-26, KEY-3): MessageFor says "we could not check your code" when the keys were out of reach.
+            return View(VerifyModel(signIn, _gate.MessageFor(result, signIn.Person.Member != null), null));
 
         _gate.ClearPending(HttpContext);
         // A recovery code is for a lost phone: this browser is not remembered on the strength of one.
@@ -433,7 +434,7 @@ public class TwoStepController : Controller
         if (passwordResult == PasswordResult.Locked) return TwoStepMessages.PasswordLocked;
         if (passwordResult == PasswordResult.Wrong) return TwoStepMessages.WrongPassword;
         var result = await _gate.CheckCodeAsync(HttpContext, person.Account, code);
-        return result is TwoStepGate.CodeResult.Right or TwoStepGate.CodeResult.RightRecoveryCode ? null : TwoStepMessages.ForResult(result, person.Member != null);
+        return result is TwoStepGate.CodeResult.Right or TwoStepGate.CodeResult.RightRecoveryCode ? null : _gate.MessageFor(result, person.Member != null);   // 683 (KEY-3)
     }
 
     // The session goes on as the same person with the new stamp (or none). As the other re-issues of the
