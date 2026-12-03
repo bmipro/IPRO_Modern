@@ -152,7 +152,9 @@
           <dt class="col-5 text-muted">Address</dt>
           <dd class="col-7">
             @(string.IsNullOrWhiteSpace(fullAddress) ? "-" : fullAddress)
-            @if (IPRO.Business.Services.ClientInvoiceTaxRules.CountryProblem(Model) is { } countryProblem)
+            @* TODO 707 (4): the note is about invoice tax, so an adviser whose plan has no Client Invoicing is not shown it. *@
+            @if ((ViewBag.InvoicingAccess as IPRO.Business.Interfaces.PackageFeatureAccess)?.IsIncluded != false
+                 && IPRO.Business.Services.ClientInvoiceTaxRules.CountryProblem(Model) is { } countryProblem)
             {
               @* 683 (audit 2026-11-26, L01-03): the country on file is not one iPro can read and the province is
                  Canadian, so the province decides the tax on this client's invoices; the adviser is told here. *@

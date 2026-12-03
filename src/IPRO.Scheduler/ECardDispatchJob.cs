@@ -57,6 +57,11 @@ public class ECardDispatchJob
             }
             catch (Exception ex)
             {
+                // 683 (audit 2026-11-26, S01-12): the dispatcher shares this context and lets a failed
+                // recipient save escape with its rows still tracked; every later card in the pass then
+                // failed at its own save (a resumed one after mailing its first recipient). Start the
+                // next card clean; the dispatcher loads afresh per card.
+                _db.ChangeTracker.Clear();
                 // Per-item isolation: one bad card must not stop the rest of the pass. The claim it
                 // holds is deliberately NOT released here -- leaving it set is what lets the sweep
                 // pick the card up again in 15 minutes rather than losing it.

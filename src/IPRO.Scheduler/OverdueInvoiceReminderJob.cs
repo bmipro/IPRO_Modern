@@ -199,6 +199,16 @@ public class OverdueInvoiceReminderJob
                         _logger.LogError(releaseError, "Invoice reminder for invoice {InvoiceId}: the stage taken for a send that failed could not be given back", invoice.Id);
                     }
                 }
+
+                // 683 (audit 2026-11-26, S01-13): a save that failed left this invoice's email-log row Added and its
+                // marker Modified in the context, so every later invoice's claim save failed with them and the rest
+                // of the batch was not reminded. Not a Clear(): the batch's invoices and their clients are still in
+                // use. Only what this invoice left pending is dropped.
+                foreach (var entry in _db.ChangeTracker.Entries().ToList())
+                {
+                    if (entry.State == EntityState.Added) entry.State = EntityState.Detached;
+                    else if (entry.State is EntityState.Modified or EntityState.Deleted) entry.State = EntityState.Unchanged;
+                }
             }
         }
     }

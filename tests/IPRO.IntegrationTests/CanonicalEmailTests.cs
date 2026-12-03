@@ -42,7 +42,7 @@ public class CanonicalEmailTests
     [InlineData("john.smith+a+b@gmail.com",    "johnsmith@gmail.com")]
     [InlineData("JohnSmith@GoogleMail.com",    "johnsmith@gmail.com")]
     [InlineData("  John.Smith@Gmail.COM  ",    "johnsmith@gmail.com")]
-    [InlineData("bahman.motamed@gmail.com",    "bahmanmotamed@gmail.com")]   // the one that started this
+    [InlineData("pat.sample.test@gmail.com",    "patsampletest@gmail.com")]   // the one that started this
     public void Gmail_variants_collapse_to_one_address(string input, string expected)
     {
         Assert.Equal(expected, CanonicalEmail.Canonical(input));

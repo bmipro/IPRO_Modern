@@ -72,23 +72,17 @@ public static class WebsiteTemplateSeeder
 
         // Backfill: a Classic Sidebar row seeded before SidebarPosition existed won't have it in its
         // LayoutJson, so FromTemplate would silently fall back to "none" instead of the new "left" default.
-        foreach (var template in templates.Where(t => t.TemplateKey == ClassicSidebarTemplateKey))
+        // 683 (audit 2026-11-26, TODO 712): it also turned a sidebar SuperAdmin had set to "none" back on at every
+        // start. Only a LayoutJson with no sidebarPosition at all is filled in now; a saved "none" is a choice. The
+        // step that made a template the default again when SuperAdmin had un-ticked the last one is gone too: a
+        // first start still makes the shipped template the default (above), and a site falls back without one.
+        foreach (var template in templates.Where(t => t.TemplateKey == ClassicSidebarTemplateKey && !HasSidebarPosition(t.LayoutJson)))
         {
             var design = WebsiteTemplateDesign.FromTemplate(template);
             if (design.SidebarPosition == "none")
             {
                 design.SidebarPosition = "left";
                 template.LayoutJson = design.ToLayoutJson();
-            }
-        }
-
-        if (!templates.Any(t => t.IsDefault))
-        {
-            var defaultTemplate = templates.FirstOrDefault(t => t.TemplateKey == DefaultTemplateKey)
-                ?? templates.FirstOrDefault();
-            if (defaultTemplate != null)
-            {
-                defaultTemplate.IsDefault = true;
             }
         }
         await db.SaveChangesAsync();
@@ -163,6 +157,21 @@ public static class WebsiteTemplateSeeder
         IsDefault = false,
         CreatedAt = DateTime.UtcNow
     };
+
+    private static bool HasSidebarPosition(string? layoutJson)
+    {
+        if (string.IsNullOrWhiteSpace(layoutJson)) return false;
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(layoutJson);
+            return document.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                && document.RootElement.TryGetProperty("sidebarPosition", out _);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return false;
+        }
+    }
 
     private static string NormalizeTemplateKey(string name)
     {

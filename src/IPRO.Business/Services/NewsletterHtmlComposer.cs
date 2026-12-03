@@ -16,7 +16,7 @@ public static class NewsletterHtmlComposer
             : newsletter.Edition!;
         var site = ECardHtmlComposer.SiteHost(agent, siteHost);
         var siteUrl = site.Length == 0 ? null : $"https://{site}";
-        // "Ms. Raniah Motamed" or "Raniah Motamed, CFP" -- see AgentNameFormatter.
+        // "Ms. Jane Example" or "Jane Example, CFP" -- see AgentNameFormatter.
         var agentName = AgentNameFormatter.FullName(agent);
 
         var absoluteBannerUrl = ToAbsoluteUrl(newsletter.BannerUrl, baseUrl);

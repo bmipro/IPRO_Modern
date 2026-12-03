@@ -500,7 +500,7 @@ public class AuditBatch1678Tests
 
         await using (var jobDb = testDb.CreateContext())
         {
-            await new RecurringClientInvoiceJob(jobDb, new ClientInvoiceService(new UnitOfWork(jobDb)), NullLogger<RecurringClientInvoiceJob>.Instance).RunAsync();
+            await new RecurringClientInvoiceJob(jobDb, new ClientInvoiceService(new UnitOfWork(jobDb)), new Lock583.GrantAll(), NullLogger<RecurringClientInvoiceJob>.Instance).RunAsync();
         }
 
         Assert.Equal(1, await db.ClientInvoices.CountAsync(i => i.AgentUserId == other));

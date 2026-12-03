@@ -116,6 +116,9 @@ public class FrontDoorTruth496Tests
             row.FeatureName = "PayPal integration";
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
+        // 683 batch 16 (D01-18): the renames and the support repair run once and are recorded; production as 496 left
+        // it had no record of them.
+        await db.SeededItems.Where(s => s.Kind == SeedLedger.FixUps).ExecuteDeleteAsync();
 
         await PackageEntitlementSeeder.SeedAsync(db);   // the next start-up
         db.ChangeTracker.Clear();

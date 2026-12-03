@@ -191,6 +191,10 @@ public class DripCampaignJob
         }
 
         var persisted = false;
+        // 683 (audit 2026-11-26, S01-14): set once the email is known to have gone. A save that fails after that is
+        // not a send failure: it was handled as one (an attempt counted, the next step an hour away instead of its
+        // DelayDays), and when the step was not yet advanced the same step was emailed again an hour later.
+        var sent = false;
         try
         {
             if (!enrollment.DripCampaign.IsActive)
@@ -299,6 +303,7 @@ public class DripCampaignJob
                 return true;
             }
 
+            sent = true;
             enrollment.SendAttempts = 0;
             enrollment.LastSentAt = DateTime.UtcNow;
             enrollment.LastError = string.Empty;
@@ -323,8 +328,16 @@ public class DripCampaignJob
         }
         catch (Exception ex)
         {
-            HandleSendFailure(enrollment, transient: true, ex.Message);
-            _logger.LogError(ex, "Drip campaign enrollment {EnrollmentId} send attempt failed (attempt {Attempts})", enrollment.Id, enrollment.SendAttempts);
+            if (sent)
+            {
+                // 683 (S01-14): the email went; only the step's advance is retried, never the send.
+                _logger.LogError(ex, "Drip campaign enrollment {EnrollmentId}: the step was sent but its advance could not be saved; trying the save again", enrollment.Id);
+            }
+            else
+            {
+                HandleSendFailure(enrollment, transient: true, ex.Message);
+                _logger.LogError(ex, "Drip campaign enrollment {EnrollmentId} send attempt failed (attempt {Attempts})", enrollment.Id, enrollment.SendAttempts);
+            }
             try
             {
                 await _db.SaveChangesAsync();

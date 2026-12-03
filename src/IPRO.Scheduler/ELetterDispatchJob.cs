@@ -57,6 +57,10 @@ public class ELetterDispatchJob
             }
             catch (Exception ex)
             {
+                // 683 (audit 2026-11-26, S01-12): the dispatcher shares this context and lets a failed
+                // recipient save escape with its rows still tracked; every later letter in the pass then
+                // failed at its own save. Start the next letter clean; the dispatcher loads afresh.
+                _db.ChangeTracker.Clear();
                 // Per-item isolation: one bad letter must not stop the rest of the pass. The claim it
                 // holds is deliberately NOT released here -- leaving it set is what lets the sweep
                 // pick the letter up again in 15 minutes rather than losing it.

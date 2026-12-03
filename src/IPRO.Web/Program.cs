@@ -207,7 +207,7 @@ if (keyFolder != null && !string.IsNullOrWhiteSpace(keyCopyName) && !string.IsNu
     if (keyVaultKey == null && !string.IsNullOrWhiteSpace(keyVaultSetting))
         Console.WriteLine("[KeyRing] Azure__DataProtectionKeyId is not a Key Vault key address (https://<vault>.vault.azure.net/keys/<name>); the key ring is not locked.");
     IPRO.Web.Infrastructure.KeyRingVault.Use(dataProtection, keyVaultKey,
-        new Azure.Security.KeyVault.Keys.Cryptography.KeyResolver(new Azure.Identity.ManagedIdentityCredential(Azure.Identity.ManagedIdentityId.SystemAssigned)));
+        new Azure.Security.KeyVault.Keys.Cryptography.KeyResolver(new Azure.Identity.ManagedIdentityCredential(Azure.Identity.ManagedIdentityId.SystemAssigned), IPRO.Web.Infrastructure.KeyVaultRetry.Options()));
     // 681: the ring lives in the portal's own folder; the shared one (Kudu's too) is looked at only by an app with no key
     // in its own folder and none in its storage copy (683, KEY-1).
     var sharedKeyFolder = IPRO.Web.Infrastructure.KeyRingCopy.SharedKeyFolder(Environment.GetEnvironmentVariable);
@@ -219,6 +219,8 @@ if (keyFolder != null && !string.IsNullOrWhiteSpace(keyCopyName) && !string.IsNu
             loggers,
             sharedKeyFolder));
 }
+// TODO 714 (2) (2026-12-03): soon after start, every key in the ring is opened once and any that does not open is logged.
+builder.Services.AddHostedService<IPRO.Web.Infrastructure.KeyRingCheckService>();
 builder.Services.AddScoped<IContactImporter, ContactImporter>();
 builder.Services.AddSingleton<ITenantResolver>(_ => 
     new DomainTenantResolver(builder.Configuration["App:AdminDomain"]?? "admin.iprosystem.com"));

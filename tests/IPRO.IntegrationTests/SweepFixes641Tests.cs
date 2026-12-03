@@ -86,7 +86,7 @@ public class SweepFixes641Tests
         db.ChangeTracker.Clear();
 
         var service = new ClientInvoiceService(new IPRO.DataAccess.Repositories.UnitOfWork(db));
-        await new IPRO.Scheduler.RecurringClientInvoiceJob(db, service, NullLogger<IPRO.Scheduler.RecurringClientInvoiceJob>.Instance).RunAsync();
+        await new IPRO.Scheduler.RecurringClientInvoiceJob(db, service, new Lock583.GrantAll(), NullLogger<IPRO.Scheduler.RecurringClientInvoiceJob>.Instance).RunAsync();
 
         await using var fresh = testDb.CreateContext();
         var invoice = Assert.Single(await fresh.ClientInvoices.Where(i => i.AgentUserId == agentId).ToListAsync());

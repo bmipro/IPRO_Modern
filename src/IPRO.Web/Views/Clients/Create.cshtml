@@ -119,11 +119,20 @@
     </div>
     <div class="col-md-3">
       <label asp-for="Province" class="form-label fw-semibold">Province</label>
+      @* TODO 707 (3): the three territories were missing, and a stored province that is not on the list (an import's
+         "Ontario", say) matched no option, so saving the page posted an empty province and the tax fell to the
+         adviser's own province. Such a value is now offered first, as it was typed, and stays chosen. *@
+      @{ var provinceCodes = new[] { "AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "QC", "SK", "YT" }; }
       <select asp-for="Province" class="form-select">
         <option value="">Select...</option>
+        @if (!string.IsNullOrWhiteSpace(Model?.Province) && !provinceCodes.Contains(Model.Province, StringComparer.OrdinalIgnoreCase))
+        {
+          <option value="@Model.Province" selected="selected">@Model.Province (as typed)</option>
+        }
         <option>AB</option><option>BC</option><option>MB</option><option>NB</option>
-        <option>NL</option><option>NS</option><option>ON</option><option>PE</option>
-        <option>QC</option><option>SK</option>
+        <option>NL</option><option>NS</option><option>NT</option><option>NU</option>
+        <option>ON</option><option>PE</option><option>QC</option><option>SK</option>
+        <option>YT</option>
       </select>
     </div>
     <div class="col-md-4">

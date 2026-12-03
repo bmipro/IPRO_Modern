@@ -238,7 +238,7 @@ public class InvoiceDiscounts566Tests
         Assert.Equal(0.13m, Assert.IsAssignableFrom<IDictionary<int, ClientInvoiceTaxRule>>((object)recurring.ViewBag.TaxByClient)[clientId].Rate);
 
         var service = new ClientInvoiceService(new IPRO.DataAccess.Repositories.UnitOfWork(db));
-        await new IPRO.Scheduler.RecurringClientInvoiceJob(db, service, NullLogger<IPRO.Scheduler.RecurringClientInvoiceJob>.Instance).RunAsync();
+        await new IPRO.Scheduler.RecurringClientInvoiceJob(db, service, new Lock583.GrantAll(), NullLogger<IPRO.Scheduler.RecurringClientInvoiceJob>.Instance).RunAsync();
         await using var fresh = testDb.CreateContext();
         var invoice = await fresh.ClientInvoices.SingleAsync(i => i.AgentUserId == agentId);
         Assert.Equal((InvoiceDiscountType.Percent, 10m, 14.50m, 130.50m, 9.36m, 139.86m),

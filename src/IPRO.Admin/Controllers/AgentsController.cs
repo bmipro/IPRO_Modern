@@ -785,7 +785,7 @@ public class AgentsController : Controller
         // Activate on the adviser's page are the only doors.
         model.IsActive = agent.IsActive;
 
-        ValidateAgentEdit(model);
+        ValidateAgentEdit(model, agent.Country);
         await ValidateUniqueAgentFieldsAsync(id, model);
         if (!ModelState.IsValid)
         {
@@ -1368,7 +1368,19 @@ public class AgentsController : Controller
         }
     }
 
-    private void ValidateAgentEdit(AgentEditViewModel agent)
+    // 683 (audit 2026-11-26, A01-06): the adviser's country and province decide iPro's own sales tax, and this form took
+    // any text for both: "CAN" was sold tax-free, and Canada with "Ontaro" saved here and was refused only at the
+    // adviser's next checkout. The owner's decision (2026-12-03, entry 32): a fixed list on this form. These are the
+    // sign-up form's own choices (Register and Profile); a stored value not on them is kept, shown "(as typed)".
+    public static readonly string[] AdviserCountryOptions = { "Canada", "United States", "Other" };
+
+    public static readonly string[] AdviserProvinceOptions =
+    {
+        "Alberta", "British Columbia", "Manitoba", "New Brunswick", "Newfoundland", "Northwest Territories", "Nova Scotia",
+        "Nunavut", "Ontario", "Prince Edward Island", "Quebec", "Saskatchewan", "Yukon Territory"
+    };
+
+    private void ValidateAgentEdit(AgentEditViewModel agent, string? storedCountry)
     {
         if (string.IsNullOrWhiteSpace(agent.UserName)) ModelState.AddModelError("", "Username is required.");
         if (string.IsNullOrWhiteSpace(agent.Email)) ModelState.AddModelError("", "Email is required.");
@@ -1379,6 +1391,13 @@ public class AgentsController : Controller
         if (string.IsNullOrWhiteSpace(agent.Province)) ModelState.AddModelError("", "Province is required.");
         if (string.IsNullOrWhiteSpace(agent.PostalCode)) ModelState.AddModelError("", "Postal code is required.");
         if (string.IsNullOrWhiteSpace(agent.Country)) ModelState.AddModelError("", "Country is required.");
+        // 683 (A01-06): a new country comes from the list; the stored one may stay as it is.
+        else if (!AdviserCountryOptions.Contains(agent.Country, StringComparer.OrdinalIgnoreCase)
+                 && !string.Equals(agent.Country, storedCountry?.Trim(), StringComparison.OrdinalIgnoreCase))
+            ModelState.AddModelError("", "Choose the country from the list.");
+        // 683 (A01-06): a Canadian address needs a real province, as checkout asks (TaxAddress).
+        if (TaxAddress.Problem(agent.Country, agent.Province) != null)
+            ModelState.AddModelError("", "Choose a Canadian province or territory from the list: iPro charges its sales tax by province.");
         if (string.IsNullOrWhiteSpace(agent.Phone)) ModelState.AddModelError("", "Business phone is required.");
         if (string.IsNullOrWhiteSpace(agent.BusinessType)) ModelState.AddModelError("", "Business type is required.");
         if (agent.PackageId <= 0) ModelState.AddModelError("", "Package is required.");

@@ -11,12 +11,15 @@ public class RecurringClientInvoiceJob
 {
     private readonly IPRODbContext _db;
     private readonly IClientInvoiceService _invoiceService;
+    private readonly IPackageEntitlementService _entitlements;
+    internal const int LockedOutHoldDays = 7;
     private readonly ILogger<RecurringClientInvoiceJob> _logger;
 
-    public RecurringClientInvoiceJob(IPRODbContext db, IClientInvoiceService invoiceService, ILogger<RecurringClientInvoiceJob> logger)
+    public RecurringClientInvoiceJob(IPRODbContext db, IClientInvoiceService invoiceService, IPackageEntitlementService entitlements, ILogger<RecurringClientInvoiceJob> logger)
     {
         _db = db;
         _invoiceService = invoiceService;
+        _entitlements = entitlements;
         _logger = logger;
     }
 
@@ -49,10 +52,40 @@ public class RecurringClientInvoiceJob
             .Where(a => advisers.Contains(a.Id))
             .Select(a => new { a.Id, a.TimeZone })
             .ToDictionaryAsync(a => a.Id, a => a.TimeZone);
+        // 683 (audit 2026-11-26, S01-23; the owner's decision of 2026-12-03, entry 31): drafts were made, and invoice
+        // numbers taken, for an adviser who was deactivated or had lost Client Invoicing (a lapsed trial, a
+        // subscription PayPal gave up on). Such an adviser's schedules now make nothing: their date moves past today,
+        // so when access returns the schedule starts again from its next date and the periods missed meanwhile are
+        // not drafted (the adviser can make one by hand). A payment that failed while the subscription is still
+        // Active keeps Client Invoicing (PackageEntitlementService), so those drafts are made as before.
+        var activeAdvisers = (await _db.AgentUsers.AsNoTracking()
+            .Where(a => advisers.Contains(a.Id) && a.IsActive)
+            .Select(a => a.Id)
+            .ToListAsync()).ToHashSet();
+        var invoicing = await _entitlements.HasAccessBulkAsync(advisers, PackageFeatureCodes.ClientInvoicing);
         var dueSchedules = new List<RecurringInvoiceSchedule>();
         foreach (var candidate in candidates)
         {
-            if (AgentLocalTime.FromUtc(now, zones.GetValueOrDefault(candidate.AgentUserId)).Date < candidate.NextRunDate.Date) continue;
+            var adviserToday = AgentLocalTime.FromUtc(now, zones.GetValueOrDefault(candidate.AgentUserId)).Date;
+            if (adviserToday < candidate.NextRunDate.Date) continue;
+            if (!activeAdvisers.Contains(candidate.AgentUserId) || !invoicing.GetValueOrDefault(candidate.AgentUserId))
+            {
+                // Batch 16 review: a lockout of hours (a plan change, a quick suspend and reinstate) must not lose the
+                // period. The schedule is held for LockedOutHoldDays; only a longer lockout skips it.
+                if ((adviserToday - candidate.NextRunDate.Date).TotalDays < LockedOutHoldDays) continue;
+                var heldId = candidate.Id;
+                var heldDate = candidate.NextRunDate;
+                var heldAnchor = candidate.AnchorDay ?? heldDate.Day;
+                var nextDate = NextRunOnOrAfter(heldDate, candidate.Frequency, heldAnchor, adviserToday.AddDays(1));
+                await _db.RecurringInvoiceSchedules.Where(x => x.Id == heldId && x.IsActive && x.NextRunDate == heldDate)
+                    .ExecuteUpdateAsync(u => u
+                        .SetProperty(x => x.NextRunDate, nextDate)
+                        .SetProperty(x => x.AnchorDay, (int?)heldAnchor)
+                        .SetProperty(x => x.UpdatedAt, DateTime.UtcNow));
+                _logger.LogWarning("Recurring invoice schedule {ScheduleId} (agent {AgentId}) made no invoice: the adviser is deactivated or has no Client Invoicing; the next date is now {NextRunDate:yyyy-MM-dd}",
+                    heldId, candidate.AgentUserId, nextDate);
+                continue;
+            }
             // A schedule outside the bounds is paused, not retried at the head of every run.
             if (RecurringScheduleRules.ParkReason(candidate.NextRunDate, candidate.DueInDays, now) is { } reason)
             {

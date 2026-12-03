@@ -542,9 +542,9 @@ A user-reported chain of four related bugs, all on the same day, around the "age
 
 Related to the incident above (same underlying "agent portal is reachable from the agent's own custom/temporary domain" fact), but a distinct root cause. Reported as a recurring Google Calendar reconnect failure for agent 22 — the earlier fix that session (adding the redirect URI to Google Cloud Console) didn't hold.
 
-**Root cause**: `GoogleCalendarController.Connect()`/`Callback()` built the OAuth `redirect_uri` via `Url.ActionLink(...)`, which reflects whatever host the request actually arrived on. The agent was on `raniahmotamed.247advisers.com/Account/Profile` (confirmed by asking directly what URL was in the browser's address bar) — a host Google's OAuth client had never had registered, since only the canonical portal host and the `azurewebsites.net` fallback were. Every other feature that builds an absolute portal URL already goes through `PortalUrlHelper.GetAgentPortalBaseUrl` (a fixed, configured base URL) for exactly this reason; `GoogleCalendarController` was the one remaining holdout still deriving it from the live request.
+**Root cause**: `GoogleCalendarController.Connect()`/`Callback()` built the OAuth `redirect_uri` via `Url.ActionLink(...)`, which reflects whatever host the request actually arrived on. The agent was on `janeexample.247advisers.com/Account/Profile` (confirmed by asking directly what URL was in the browser's address bar) — a host Google's OAuth client had never had registered, since only the canonical portal host and the `azurewebsites.net` fallback were. Every other feature that builds an absolute portal URL already goes through `PortalUrlHelper.GetAgentPortalBaseUrl` (a fixed, configured base URL) for exactly this reason; `GoogleCalendarController` was the one remaining holdout still deriving it from the live request.
 
-**Why the obvious fix isn't free**: simply swapping in the fixed canonical URL would break session continuity, not just redirect_uri matching. The portal's auth cookie has no explicit `Cookie.Domain` set, so it's host-only — a session established on `raniahmotamed.247advisers.com` doesn't carry over to `app.iproadvisers.com`. If `Callback()` landed on the canonical host, the agent would simply be logged out there.
+**Why the obvious fix isn't free**: simply swapping in the fixed canonical URL would break session continuity, not just redirect_uri matching. The portal's auth cookie has no explicit `Cookie.Domain` set, so it's host-only — a session established on `janeexample.247advisers.com` doesn't carry over to `app.iproadvisers.com`. If `Callback()` landed on the canonical host, the agent would simply be logged out there.
 
 **Fix**: added a canonical-host bounce at the top of `Connect()` only — if the current host isn't the canonical portal host (or the `azurewebsites.net` fallback), redirect there first (preserving path+query) before doing anything else. This means: if already authenticated on the canonical host, it proceeds straight through; if not, `[Authorize]` naturally bounces to `/Account/Login` there (a one-time re-login, standard behavior for any protected page), and by the time `Url.ActionLink` builds the redirect_uri, `Request.Host` is already correct. `Callback()` needed no changes — Google will only ever hit it at the now-always-canonical registered URI.
 
@@ -580,7 +580,7 @@ An agent applied an uploaded image to a **Contact Form** block via the page edit
 
 ## Incident: Hero/Text Images Render As Tiny Thumbnails In Split/Image-Left Layouts (2026-07-28)
 
-After fixing the above, an agent applied a real image to a Hero block (Classic template, `layout-split`) and it did display — but as a small ~150x100px thumbnail floating next to the text instead of filling its half of the section, confirmed live on `raniahmotamed.247advisers.com/about`.
+After fixing the above, an agent applied a real image to a Hero block (Classic template, `layout-split`) and it did display — but as a small ~150x100px thumbnail floating next to the text instead of filling its half of the section, confirmed live on `janeexample.247advisers.com/about`.
 
 **Root cause**: the Hero/Text-image grid layouts (`.cp-hero.layout-split`, `.cp-hero.layout-image-left`, `.cp-text-grid` in Classic; `.mp-split` in Modern) use `<img>` as a **direct CSS Grid item** with `grid-template-columns` in `fr` units. A grid item's `min-width` defaults to `auto`, not `0` — for a replaced element like `<img>`, this interferes with `fr`-track distribution during layout, and the computed column widths came out badly skewed (measured `240px 160px` instead of the intended roughly-proportional split of the available width) with the image column collapsing toward the image's own minimum content size rather than filling its `1.2fr` share. Modern's and Editorial's **Hero** blocks were unaffected because they wrap the image in a container `<div>` (`.mp-hero-media`, `.ep-hero-visual`) that is the actual grid item, with the `<img>` inside sized via explicit `width:100%; height:100%` — a `<div>` grid item doesn't have the same replaced-element minimum-size interaction.
 
@@ -725,12 +725,12 @@ destructive admin action.
 
 ## Feature: Designation Renders Before The Name, Everywhere (2026-07-29)
 
-Reported on an e-card as "Raniah Motamed  Ms."; on the websites the designation sat on the line
+Reported on an e-card as "Jane Example  Ms."; on the websites the designation sat on the line
 below the name.
 
 The complication: `AgentUser.Designation` holds two kinds of value with **opposite** placement rules.
 `Ms.` is an honorific and belongs before the name; `CFP` is a credential and belongs after it,
-comma-separated. Moving the field unconditionally would have produced "CFP Raniah Motamed".
+comma-separated. Moving the field unconditionally would have produced "CFP Jane Example".
 
 `AgentNameFormatter.FullName` (IPRO.Entities) recognises honorifics — Mr/Mrs/Ms/Miss/Mx/Dr/Prof/Rev/
 Sir/Dame plus M/Mme/Mlle — and places those first; anything else is appended after a comma.

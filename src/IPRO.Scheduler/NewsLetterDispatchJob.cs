@@ -48,6 +48,10 @@ public class NewsLetterDispatchJob
             }
             catch (Exception ex)
             {
+                // 683 (audit 2026-11-26, S01-12): the dispatcher shares this context and lets a failed
+                // recipient save escape with its rows still tracked; every later send in the pass then
+                // failed at its own save. Start the next send clean; the dispatcher loads afresh.
+                _db.ChangeTracker.Clear();
                 // The claim stays set on purpose so the sweep can resume this send.
                 _logger.LogError(ex, "Newsletter send {SendId} failed", sendId);
             }

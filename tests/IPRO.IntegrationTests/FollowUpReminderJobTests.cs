@@ -476,6 +476,8 @@ public class FollowUpReminderJobTests
         await db.PackageFeatures.Where(f => f.FeatureCode == PackageFeatureCodes.EmailReminder)
             .ExecuteUpdateAsync(u => u.SetProperty(f => f.FeatureName, "Email reminder"));
         db.ChangeTracker.Clear();   // the seeder must read the rows as the next start-up would, not from this context's cache
+        // 683 batch 16 (D01-18): the renames run once and are recorded; a database from before 498 had no record of them.
+        await db.SeededItems.Where(s => s.Kind == SeedLedger.FixUps).ExecuteDeleteAsync();
         await PackageEntitlementSeeder.SeedAsync(db);
         Assert.All(await db.PackageFeatures.AsNoTracking().Where(f => f.FeatureCode == PackageFeatureCodes.EmailReminder).ToListAsync(),
             f => Assert.Equal("Daily follow-up reminder email", f.FeatureName));

@@ -514,7 +514,19 @@ public class NewsLetterDispatcher
         stepSend.FailedAt = result.Success ? null : DateTime.UtcNow;
         stepSend.FailureReason = result.Success ? string.Empty : result.Message;
         stepSend.UpdatedAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync();
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (Exception saveError)
+        {
+            // 683 (audit 2026-11-26, S01-14): the email's outcome is known; a failed save of its row must not reach the
+            // drip job as a send failure. It was retried as one an hour later, and the retry, finding this row no
+            // longer Failed or Queued, made a new one and emailed the same step again. The row is let go so it does
+            // not fail the job's own save, and the real outcome is returned.
+            _db.Entry(stepSend).State = EntityState.Detached;
+            _logger.LogError(saveError, "Drip step {Step} of campaign {Campaign}: the email's outcome could not be saved on its row", stepIndex, campaignId);
+        }
 
         _logger.LogInformation("Drip step {Step} of campaign {Campaign} sent to {Email}. Success: {Success}", stepIndex, campaignId, toEmail, result.Success);
         return result;

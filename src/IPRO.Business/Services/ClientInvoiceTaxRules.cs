@@ -65,8 +65,10 @@ public static class ClientInvoiceTaxRules
                     { CountryNeedsCorrecting = countryNote.Length > 0 };
         }
 
+        // TODO 707 (2): the business's own country was read as "Canada" or "CA" only, so a "CAN" or "CDN" business's
+        // client with no province was invoiced untaxed. It is read as the client's country is (decision 20).
         var businessCountry = (business?.Country ?? string.Empty).Trim();
-        if (business != null && (businessCountry.Length == 0 || IsCanada(businessCountry)))
+        if (business != null && (businessCountry.Length == 0 || ClientCountries.MeansCanada(businessCountry)))
         {
             var own = RateFor(NormalizeProvince(business.Province));
             if (own != null)
@@ -85,11 +87,6 @@ public static class ClientInvoiceTaxRules
         taxableAmount <= 0 || rate <= 0 ? 0m : Math.Round(taxableAmount * rate, 2, MidpointRounding.AwayFromZero);
 
     private static string Region(ProvinceTaxRate rate) => $"{rate.ProvinceCode} {rate.TaxLabel}".Trim();
-
-    // The BUSINESS's own country (the adviser's Profile), read as it always was. The client's country is read by
-    // ClientCountries since 683 (L01-03).
-    private static bool IsCanada(string country) =>
-        country.Equals("Canada", StringComparison.OrdinalIgnoreCase) || country.Equals("CA", StringComparison.OrdinalIgnoreCase);
 
     // 683 (L01-03): one of the thirteen provinces and territories, by code or by name (CanadianProvinces).
     public static bool IsCanadianProvince(string? province) => CanadianProvinces.IsOne(province);

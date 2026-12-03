@@ -11,11 +11,10 @@ public static class TaxAddress
 {
     public static readonly string[] CanadianProvinceCodes = { "AB", "BC", "MB", "NB", "NL", "NT", "NS", "NU", "ON", "PE", "QC", "SK", "YT" };
 
-    public static bool IsCanada(string? country)
-    {
-        var c = (country ?? string.Empty).Trim();
-        return c.Equals("Canada", StringComparison.OrdinalIgnoreCase) || c.Equals("CA", StringComparison.OrdinalIgnoreCase);
-    }
+    // 683 (audit 2026-11-26, A01-06): only "Canada" and "CA" were Canada here, so an adviser saved as "CAN" or "CDN"
+    // was sold iPro's plans with no sales tax. The owner's decision (2026-12-03, entry 32): the spellings that clearly
+    // mean Canada count as Canada, the same reading as a client's country (ClientCountries, decision 20).
+    public static bool IsCanada(string? country) => IPRO.Entities.ClientCountries.MeansCanada(country);
 
     public static bool IsCanadianProvince(string? province) =>
         CanadianProvinceCodes.Contains(PayPalBillingService.NormalizeProvince(province));

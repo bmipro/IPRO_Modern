@@ -357,7 +357,7 @@ public class TwelfthBatch683DDataTests
 
         await using (var db = testDb.CreateContext())
         {
-            await new IPRO.Scheduler.RecurringClientInvoiceJob(db, new ClientInvoiceService(new UnitOfWork(db)), NullLogger<IPRO.Scheduler.RecurringClientInvoiceJob>.Instance).RunAsync();
+            await new IPRO.Scheduler.RecurringClientInvoiceJob(db, new ClientInvoiceService(new UnitOfWork(db)), new Lock583.GrantAll(), NullLogger<IPRO.Scheduler.RecurringClientInvoiceJob>.Instance).RunAsync();
         }
 
         await using var fresh = testDb.CreateContext();

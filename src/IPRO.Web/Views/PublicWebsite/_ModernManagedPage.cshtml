@@ -161,7 +161,7 @@
   {
     var mpAgentInfo = IPRO.Entities.WebsiteAgentInfoSettings.FromJson(block.SettingsJson);
     var mpAddressLines = mpAgentInfo.ShowAddress ? agent.GetFormattedAddressLines() : new List<string>();
-    // Designation belongs in the name ("Ms. Raniah Motamed" / "Raniah Motamed, CFP"),
+    // Designation belongs in the name ("Ms. Jane Example" / "Jane Example, CFP"),
     // not on the line below -- so the second line carries the company only.
     var mpAgentName = mpAgentInfo.ShowDesignation
         ? IPRO.Entities.AgentNameFormatter.FullName(agent)

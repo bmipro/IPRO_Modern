@@ -411,7 +411,8 @@ public class KeyVault681Tests : IDisposable
         var start = program.IndexOf("if (keyFolder != null && !string.IsNullOrWhiteSpace(keyCopyName) && !string.IsNullOrWhiteSpace(keyCopyStorage))", StringComparison.Ordinal);
         var use = program.IndexOf("IPRO.Web.Infrastructure.KeyRingVault.Use(dataProtection, keyVaultKey,", StringComparison.Ordinal);
         Assert.True(start > 0 && use > start, "the vault is set inside the App Service branch");
-        Assert.Contains("new Azure.Security.KeyVault.Keys.Cryptography.KeyResolver(new Azure.Identity.ManagedIdentityCredential(Azure.Identity.ManagedIdentityId.SystemAssigned))", program);
+        // TODO 714 (1): with short tries (KeyVaultRetry), so a slow vault cannot hold a start or a sign-in for minutes.
+        Assert.Contains("new Azure.Security.KeyVault.Keys.Cryptography.KeyResolver(new Azure.Identity.ManagedIdentityCredential(Azure.Identity.ManagedIdentityId.SystemAssigned), IPRO.Web.Infrastructure.KeyVaultRetry.Options())", program);
         Assert.Contains("var keyVaultSetting = builder.Configuration[IPRO.Web.Infrastructure.KeyRingVault.Setting];", program);
         // No password or connection string for the vault anywhere: the identity is the only way in.
         Assert.DoesNotContain("ClientSecretCredential", program);

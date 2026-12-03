@@ -15,6 +15,11 @@ namespace IPRO.IntegrationTests;
 // 683 (O01-01, O02-05): the old Azure template and the three root guides that ran it are gone; they defaulted to the
 // live production names and their "one command" would have replaced production's settings.
 // 683 (O02-06): guide 25 says what the nightly AI run sends, as AiDailyDigestJob does it.
+// TODO 725 (2026-12-03): a real adviser's name and the owner's own address sat in code comments and a test, where the
+// .md-only scan never looked. The scan now reads the scripts (.ps1, .sh), the workflows (.yml) and the code (.cs,
+// .cshtml) as well, everywhere except tests/ and build output. The password rule stays on documents and scripts: code
+// says "Password = null" and "password = Convert..." on purpose. The invented Gmail examples the code explains Gmail's
+// dot and plus rules with are allowed by name.
 public class PublicDocsScan683Tests
 {
     private static readonly (string What, Regex Pattern)[] SecretPatterns =
@@ -38,6 +43,15 @@ public class PublicDocsScan683Tests
         @"[A-Za-z0-9._%+-]+@(?:gmail\.com|googlemail\.com|yahoo\.[a-z.]+|hotmail\.[a-z.]+|outlook\.com|live\.[a-z.]+|msn\.com|icloud\.com|me\.com|aol\.com|protonmail\.[a-z.]+|proton\.me)\b",
         RegexOptions.IgnoreCase);
 
+    // Gmail ignores dots and anything after a plus, so these are compared that way. Invented names only.
+    private static readonly HashSet<string> InventedExampleMailboxes = new(StringComparer.OrdinalIgnoreCase) { "johnsmith", "firstlast", "ab" };
+
+    private static readonly string[] ScannedExtensions = { ".md", ".ps1", ".sh", ".yml", ".cs", ".cshtml" };
+    private static readonly string[] PasswordRuleExtensions = { ".md", ".ps1", ".sh", ".yml" };
+
+    // TODO 725: the owner's word first. This script holds his own address; it waits for his decision, not for this scan.
+    private static readonly string[] NotScanned = { Path.Combine("ops", "New-AgentCert.ps1") };
+
     [Fact]
     public void No_public_document_holds_a_key_a_live_token_a_real_password_or_a_personal_email_address()
     {
@@ -49,9 +63,10 @@ public class PublicDocsScan683Tests
         foreach (var file in files)
         {
             var relative = Path.GetRelativePath(root, file);
+            var passwords = PasswordRuleExtensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase);
             var lines = File.ReadAllLines(file);
             for (var i = 0; i < lines.Length; i++)
-                hits.AddRange(Scan(lines[i]).Select(what => $"{relative}:{i + 1}: {what}"));
+                hits.AddRange(Scan(lines[i], passwords).Select(what => $"{relative}:{i + 1}: {what}"));
         }
 
         Assert.True(hits.Count == 0, "Public documents must not hold these (replace the value with a placeholder or a generic description):\n  "
@@ -97,6 +112,30 @@ public class PublicDocsScan683Tests
             Assert.False(Scan(line).Any(), $"the scan flagged a placeholder: {line}");
     }
 
+    // TODO 725: the code, the scripts and the workflows are read too; tests/ and build output are not, and the one
+    // script waiting for the owner's word is left out by its exact name.
+    [Fact]
+    public void The_scan_reads_code_scripts_and_workflows_but_not_tests_or_build_output()
+    {
+        var root = SolutionRoot();
+        var files = PublicDocuments(root).Select(f => Path.GetRelativePath(root, f)).ToList();
+        foreach (var ext in new[] { ".md", ".ps1", ".yml", ".cs", ".cshtml" })
+            Assert.Contains(files, f => f.EndsWith(ext, StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(Path.Combine("src", "IPRO.Entities", "AgentNameFormatter.cs"), files);
+        Assert.Contains(Path.Combine("src", "IPRO.Web", "Views", "PublicWebsite", "_ClassicSidebar.cshtml"), files);
+        Assert.Contains(Path.Combine("ops", "Start-LocalEnv.ps1"), files);
+        Assert.DoesNotContain(files, f => f.StartsWith("tests" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(files, f => IsBuildOutput(root, Path.Combine(root, f)));
+        Assert.DoesNotContain(Path.Combine("ops", "New-AgentCert.ps1"), files);
+
+        // In code the password rule is off ("Password = null" is code, not a password); in a script it is on.
+        Assert.Empty(Scan("var password = Convert.ToBase64String(bytes);", checkPasswords: false));
+        Assert.NotEmpty(Scan("$dbPassword = 'Kx7-quiet-river'", checkPasswords: true));
+        // The invented Gmail examples are allowed, in any spelling Gmail treats as the same; another mailbox is not.
+        Assert.Empty(Scan("// john.smith+ipro@" + "gmail.com and JohnSmith@" + "googlemail.com, first.last@" + "gmail.com, a.b@" + "gmail.com"));
+        Assert.NotEmpty(Scan("// write to pat.sample@" + "gmail.com"));
+    }
+
     [Fact]
     public void The_old_azure_template_and_the_three_guides_that_deployed_it_stay_deleted()
     {
@@ -119,33 +158,52 @@ public class PublicDocsScan683Tests
         Assert.Contains("\"A client follow-up is 3 days overdue.\"", guide);
     }
 
-    private static IEnumerable<string> Scan(string line)
+    private static IEnumerable<string> Scan(string line, bool checkPasswords = true)
     {
         foreach (var (what, pattern) in SecretPatterns)
             if (pattern.IsMatch(line))
                 yield return what;
 
-        foreach (Match m in PasswordValue.Matches(line))
-            if (!Placeholder.IsMatch(m.Groups[1].Value))
-                yield return "a password value (" + m.Groups[1].Value.Length + " characters)";
+        if (checkPasswords)
+            foreach (Match m in PasswordValue.Matches(line))
+                if (!Placeholder.IsMatch(m.Groups[1].Value))
+                    yield return "a password value (" + m.Groups[1].Value.Length + " characters)";
 
         foreach (Match m in ConsumerEmail.Matches(line))
-            yield return "a personal email address (" + m.Value.Substring(m.Value.IndexOf('@')) + ")";
+            if (!InventedExampleMailboxes.Contains(GmailMailbox(m.Value)))
+                yield return "a personal email address (" + m.Value.Substring(m.Value.IndexOf('@')) + ")";
     }
 
+    private static string GmailMailbox(string address)
+    {
+        var local = address.Substring(0, address.IndexOf('@'));
+        var plus = local.IndexOf('+');
+        return (plus >= 0 ? local.Substring(0, plus) : local).Replace(".", "");
+    }
+
+    // Every scanned file in the repository: walked folder by folder so build output, node_modules and .git are never
+    // entered, and tests/ (invented addresses and fake keys on purpose) is left out.
     private static IEnumerable<string> PublicDocuments(string root)
     {
-        foreach (var top in new[] { "DOCS", "ops" })
+        var folders = new Stack<string>();
+        folders.Push(root);
+        while (folders.Count > 0)
         {
-            var dir = Path.Combine(root, top);
-            if (!Directory.Exists(dir))
-                continue;
-            foreach (var file in Directory.EnumerateFiles(dir, "*.md", SearchOption.AllDirectories))
-                if (!IsBuildOutput(root, file))
-                    yield return file;
+            var dir = folders.Pop();
+            foreach (var sub in Directory.EnumerateDirectories(dir))
+            {
+                var name = Path.GetFileName(sub);
+                if (name is "node_modules" or "bin" or "obj" or ".git") continue;
+                if (dir == root && string.Equals(name, "tests", StringComparison.OrdinalIgnoreCase)) continue;
+                folders.Push(sub);
+            }
+            foreach (var file in Directory.EnumerateFiles(dir))
+            {
+                if (!ScannedExtensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase)) continue;
+                if (NotScanned.Contains(Path.GetRelativePath(root, file), StringComparer.OrdinalIgnoreCase)) continue;
+                yield return file;
+            }
         }
-        foreach (var file in Directory.EnumerateFiles(root, "*.md", SearchOption.TopDirectoryOnly))
-            yield return file;
     }
 
     private static bool IsBuildOutput(string root, string file) =>

@@ -3,10 +3,10 @@ namespace IPRO.Entities;
 // One place that decides how an agent's name and designation combine, because the Designation
 // field holds two kinds of value with opposite placement rules:
 //
-//   an honorific  -- "Ms."  -> goes BEFORE the name, no punctuation:  "Ms. Raniah Motamed"
-//   a credential  -- "CFP"  -> goes AFTER the name, comma-separated:  "Raniah Motamed, CFP"
+//   an honorific  -- "Ms."  -> goes BEFORE the name, no punctuation:  "Ms. Jane Example"
+//   a credential  -- "CFP"  -> goes AFTER the name, comma-separated:  "Jane Example, CFP"
 //
-// Every template used to make this call on its own, which is how "Raniah Motamed  Ms." and a
+// Every template used to make this call on its own, which is how "Jane Example  Ms." and a
 // designation stranded on the line below both ended up shipping. Templates now ask this helper.
 public static class AgentNameFormatter
 {

@@ -30,11 +30,30 @@ public static class PackageEntitlementSeeder
             await EnsureFeaturesAsync(db, packages);
             await EnsureAnnouncementBarOnEveryPackageAsync(db);
             await EnsurePromotionalPopupOnEveryPackageAsync(db);
-            await RepairGoogleCalendarSyncEntitlementAsync(db, packages);
-            await RepairSmsReminderEntitlementAsync(db);
+            // 683 (audit 2026-11-26, D01-18): these corrections said "once" but ran at every start of either app, so
+            // a choice SuperAdmin made on the Packages screen (Google Calendar sync off for one package, a support
+            // limit, a feature's wording, SMS) was undone at the next release. Each now runs once and is recorded
+            // (SeedLedger.FixUps). Deleting withdrawn features still runs every time: SuperAdmin cannot make those.
+            var fixUpsDone = await SeedLedger.RecordedAsync(db, SeedLedger.FixUps);
+            await OnceAsync(db, fixUpsDone, GoogleCalendarSyncFixUp, () => RepairGoogleCalendarSyncEntitlementAsync(db, packages));
+            await OnceAsync(db, fixUpsDone, SmsReminderFixUp, () => RepairSmsReminderEntitlementAsync(db));
             await RetireWithdrawnFeaturesAsync(db);
-            await RepairSupportRowAsync(db);
+            await OnceAsync(db, fixUpsDone, FeatureNamesFixUp, () => RenameMisnamedFeaturesAsync(db));
+            await OnceAsync(db, fixUpsDone, SupportRowFixUp, () => RepairSupportRowAsync(db));
         });
+    }
+
+    private const string GoogleCalendarSyncFixUp = "entitlements.gcal-sync";
+    private const string SmsReminderFixUp = "entitlements.sms";
+    private const string FeatureNamesFixUp = "entitlements.feature-names";
+    private const string SupportRowFixUp = "entitlements.support-row";
+
+    private static async Task OnceAsync(IPRODbContext db, HashSet<string> done, string key, Func<Task> repair)
+    {
+        if (done.Contains(key)) return;
+        await repair();
+        SeedLedger.Record(db, SeedLedger.FixUps, new[] { key });
+        await db.SaveChangesAsync();
     }
 
     // The four packages iPro ships. (A static list since 683, A02-08, so their names can be read from outside.)
@@ -111,8 +130,15 @@ public static class PackageEntitlementSeeder
         var rows = await db.BillingRules
             .Where(p => names.Contains(p.PackageName))
             .ToListAsync();
+        // The column's collation can match more than case (accents); only a name equal to a shipped one but for case
+        // is taken for it.
+        rows = rows.Where(p => names.Any(n => string.Equals(n, p.PackageName, StringComparison.OrdinalIgnoreCase))).ToList();
 
-        var duplicated = rows.GroupBy(p => p.PackageName).Where(g => g.Count() > 1).ToList();
+        // 683 (audit 2026-11-26, TODO 712): the lookup above matches a row stored with other capitals ("iPro Silver"),
+        // because the column ignores case, but the grouping here did not: the feature table, keyed by the shipped
+        // spelling, then threw at every start and the steps after it never ran. Rows are grouped, and the result is
+        // keyed, by the shipped spelling, ignoring case.
+        var duplicated = rows.GroupBy(p => p.PackageName, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).ToList();
         if (duplicated.Count > 0)
         {
             logger?.LogWarning(
@@ -122,8 +148,11 @@ public static class PackageEntitlementSeeder
         }
 
         return rows
-            .GroupBy(p => p.PackageName)
-            .ToDictionary(g => g.Key, g => g.OrderBy(p => p.Id).First());
+            .GroupBy(p => p.PackageName, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                g => names.First(n => string.Equals(n, g.Key, StringComparison.OrdinalIgnoreCase)),
+                g => g.OrderBy(p => p.Id).First(),
+                StringComparer.OrdinalIgnoreCase);
     }
 
     private static async Task EnsureFeaturesAsync(IPRODbContext db, IReadOnlyDictionary<string, BillingRule> packages)
@@ -367,13 +396,17 @@ public static class PackageEntitlementSeeder
             .Where(f => RetiredFeatureCodes.Contains(f.FeatureCode))
             .ToListAsync();
 
-        var changed = false;
         if (withdrawn.Count > 0)
         {
             db.PackageFeatures.RemoveRange(withdrawn);
-            changed = true;
+            await db.SaveChangesAsync();
         }
+    }
 
+    // The renames above, once (D01-18): after that a name SuperAdmin types on the Packages screen stays.
+    private static async Task RenameMisnamedFeaturesAsync(IPRODbContext db)
+    {
+        var changed = false;
         foreach (var (code, name) in RenamedFeatures)
         {
             var rows = await db.PackageFeatures.Where(f => f.FeatureCode == code).ToListAsync();

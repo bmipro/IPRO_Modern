@@ -53,7 +53,7 @@ public class BuilderSiteLook614Tests
             Assert.Contains("if (!string.IsNullOrWhiteSpace(agent.FirstName)) return agent.FirstName.Substring(0, 1).ToUpperInvariant();", view);
             Assert.Contains("if (!string.IsNullOrWhiteSpace(agent.CompanyName)) return agent.CompanyName.Substring(0, 1).ToUpperInvariant();", view);
         }
-        Assert.Equal("R", BuilderBeta.Monogram(new AgentUser { FirstName = "raniah", CompanyName = "Motamed Wealth" }));
+        Assert.Equal("J", BuilderBeta.Monogram(new AgentUser { FirstName = "jane", CompanyName = "Motamed Wealth" }));
         Assert.Equal("M", BuilderBeta.Monogram(new AgentUser { FirstName = " ", CompanyName = "motamed Wealth" }));
         Assert.Equal(((char)0x2022).ToString(), BuilderBeta.Monogram(new AgentUser()));
     }
@@ -64,13 +64,13 @@ public class BuilderSiteLook614Tests
         var site = new AgentWebsite
         {
             Template = new WebsiteTemplate { TemplateKey = "classic-sidebar", Name = "Classic Sidebar" },
-            SiteTitle = "Raniah's site",
+            SiteTitle = "Jane's site",
             SectionSpacingOverride = "compact",
             ButtonStyleOverride = "pill",
             HeaderSettingsJson = "{\"Style\":\"compact\",\"LogoPosition\":\"center\",\"LogoSize\":\"large\",\"Sticky\":true,\"ShowPhone\":true,\"ShowEmail\":true,\"ButtonText\":\"Book a call\"}",
             FooterSettingsJson = "{\"CopyrightText\":\"Motamed Wealth Inc.\"}"
         };
-        var agent = new AgentUser { FirstName = "Raniah", LastName = "Motamed", CompanyName = "Motamed Wealth", Phone = "416 555 0100", Email = "raniah@example.test" };
+        var agent = new AgentUser { FirstName = "Jane", LastName = "Example", CompanyName = "Motamed Wealth", Phone = "416 555 0100", Email = "jane@example.test" };
 
         var look = BuilderBeta.Look(site, agent);
         var vars = Assert.IsType<System.Collections.Generic.Dictionary<string, string>>(look["vars"]);
@@ -80,9 +80,9 @@ public class BuilderSiteLook614Tests
         Assert.Equal("#d8e1ee", vars["--line"]);
         Assert.Equal("style-compact logo-center logo-size-large is-sticky", look["headerClass"]);
         Assert.Equal("Motamed Wealth Inc.", look["copyright"]);
-        Assert.Equal("R", look["monogram"]);
+        Assert.Equal("J", look["monogram"]);
         var contact = Assert.IsType<System.Collections.Generic.Dictionary<string, string>>(look["contact"]);
-        Assert.Equal("Raniah Motamed", contact["name"]);
+        Assert.Equal("Jane Example", contact["name"]);
         Assert.Equal("416 555 0100", contact["phone"]);
         var actions = Assert.IsType<System.Collections.Generic.Dictionary<string, object>>(look["headerActions"]);
         Assert.Equal("416 555 0100", actions["phone"]);

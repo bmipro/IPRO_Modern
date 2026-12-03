@@ -43,6 +43,15 @@ public static class CanadianProvinces
         ["YUKON"] = "YT",
         // 625: what the sign-up and profile forms actually store. iPro's own billing had this gap closed in
         // August (PayPalBillingService, F3); this list was written later from the bare names.
-        ["YUKON TERRITORY"] = "YT"
+        ["YUKON TERRITORY"] = "YT",
+        // TODO 707 (5): the common short forms people type were not read, so a "PEI" client was invoiced with no tax.
+        // ("Ont" stays unread on purpose.)
+        ["PEI"] = "PE",
+        ["P.E.I."] = "PE",
+        ["NFLD"] = "NL",
+        ["NEWFOUNDLAND & LABRADOR"] = "NL",
+        ["LABRADOR"] = "NL",
+        ["NWT"] = "NT",
+        ["PQ"] = "QC"
     };
 }

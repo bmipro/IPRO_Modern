@@ -43,7 +43,7 @@ public static class ELetterHtmlComposer
     public static string Wrap(ELetter letter, AgentUser agent, Client? client, string? siteHost = null)
     {
         var accent = string.IsNullOrWhiteSpace(agent.PortalAccentColor) ? DefaultAccent : agent.PortalAccentColor;
-        // "Ms. Raniah Motamed" or "Raniah Motamed, CFP" -- see AgentNameFormatter.
+        // "Ms. Jane Example" or "Jane Example, CFP" -- see AgentNameFormatter.
         var agentName = AgentNameFormatter.FullName(agent);
         var site = ECardHtmlComposer.SiteHost(agent, siteHost);
         var siteUrl = site.Length == 0 ? null : $"https://{site}";

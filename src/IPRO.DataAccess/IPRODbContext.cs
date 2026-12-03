@@ -655,6 +655,11 @@ public class IPRODbContext : DbContext
         modelBuilder.Entity<ClientInvoiceEmail>().HasIndex(x => x.AgentUserId);
         modelBuilder.Entity<Invoice>().HasIndex(x => x.AgentUserId);
         modelBuilder.Entity<GoogleCalendarConnection>().HasIndex(x => x.AgentUserId);
+        // TODO 698: deleting a client deletes these rows by client (ClientDataEraser); neither entity has a client
+        // navigation, so EF added no index. StartupSchemaRepair.EnsureClientIndexesAsync adds them to a database
+        // that is already there, under these names.
+        modelBuilder.Entity<PollRecipient>().HasIndex(x => x.ClientId);
+        modelBuilder.Entity<ClientInvoiceEmail>().HasIndex(x => x.ClientId);
 
         modelBuilder.Entity<DidYouKnowEmailQueueItem>(e =>
         {

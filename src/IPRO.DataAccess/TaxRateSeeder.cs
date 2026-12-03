@@ -19,6 +19,11 @@ public static class TaxRateSeeder
 
     private static async Task SeedCoreAsync(IPRODbContext db)
     {
+        // 683 (audit 2026-11-26, TODO 712): a province SuperAdmin had given another code came back at the next start
+        // as a fresh row at the shipped rate, and its clients were charged that rate. The rates are put in once, into
+        // an empty table; after that the table is SuperAdmin's.
+        if (await db.ProvinceTaxRates.AnyAsync()) return;
+
         var defaults = new[]
         {
             new TaxRateDefinition("AB", "Alberta", "5% GST", 0.05m),

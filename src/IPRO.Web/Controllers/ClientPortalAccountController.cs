@@ -55,7 +55,9 @@ public class ClientPortalAccountController : Controller
         var scope = await ClientPortalSignInScope.ForRequestAsync(_db, _configuration, Request.Host.Host, adviser, _logger);
         var signIns = normalizedEmail.Length == 0 ? new List<Client>() : (await _db.Clients
             .Include(c => c.AgentUser)
-            .Where(c => c.Email.ToLower() == normalizedEmail && c.PortalPasswordHash != null)
+            // TODO 698: no LOWER() on the column, so the sign-in can use IX_Clients_Email. The column's collation
+            // (the database default, utf8mb4) ignores case, so the same rows match; SameName below keeps the exact check.
+            .Where(c => c.Email == normalizedEmail && c.PortalPasswordHash != null)
             .Where(c => scope == null || c.AgentUserId == scope)
             .ToListAsync())
             // 583: by its letters, as the lock counts an email that is no client (SignInLockout.SameName).

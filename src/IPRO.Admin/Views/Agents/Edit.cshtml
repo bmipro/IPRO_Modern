@@ -130,7 +130,19 @@
                 </div>
                 <div class="col-md-3">
                     <label class="form-label fw-semibold">Province/State <span class="text-danger">*</span></label>
-                    <input asp-for="Province" class="form-control" maxlength="80" required/>
+                    @* 683 (audit 2026-11-26, A01-06): a list, as on sign-up and the Profile (the province decides iPro's sales
+                       tax). A stored value not on it is offered first, as it was typed, and stays chosen. *@
+                    <select asp-for="Province" class="form-select" required>
+                        <option value="">Choose the province</option>
+                        @if (!string.IsNullOrWhiteSpace(Model.Province) && !IPRO.Admin.Controllers.AgentsController.AdviserProvinceOptions.Contains(Model.Province, StringComparer.OrdinalIgnoreCase))
+                        {
+                            <option value="@Model.Province" selected="selected">@Model.Province (as typed)</option>
+                        }
+                        @foreach (var province in IPRO.Admin.Controllers.AgentsController.AdviserProvinceOptions)
+                        {
+                            <option value="@province">@province</option>
+                        }
+                    </select>
                 </div>
                 <div class="col-md-3">
                     <label class="form-label fw-semibold">Postal Code <span class="text-danger">*</span></label>
@@ -138,7 +150,18 @@
                 </div>
                 <div class="col-md-3">
                     <label class="form-label fw-semibold">Country <span class="text-danger">*</span></label>
-                    <input asp-for="Country" class="form-control" maxlength="80" required/>
+                    @* 683 (A01-06): a list, as on sign-up. A stored value not on it is offered first, as typed, and stays chosen. *@
+                    <select asp-for="Country" class="form-select" required>
+                        <option value="">Choose the country</option>
+                        @if (!string.IsNullOrWhiteSpace(Model.Country) && !IPRO.Admin.Controllers.AgentsController.AdviserCountryOptions.Contains(Model.Country, StringComparer.OrdinalIgnoreCase))
+                        {
+                            <option value="@Model.Country" selected="selected">@Model.Country (as typed)</option>
+                        }
+                        @foreach (var country in IPRO.Admin.Controllers.AgentsController.AdviserCountryOptions)
+                        {
+                            <option value="@country">@country</option>
+                        }
+                    </select>
                 </div>
                 <div class="col-md-4">
                     <label class="form-label fw-semibold">Time Zone</label>

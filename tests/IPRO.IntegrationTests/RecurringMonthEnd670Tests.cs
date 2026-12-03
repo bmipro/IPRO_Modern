@@ -109,7 +109,7 @@ public class RecurringMonthEnd670Tests
         {
             await using var jobDb = testDb.CreateContext();
             var service = new ClientInvoiceService(new IPRO.DataAccess.Repositories.UnitOfWork(jobDb));
-            await new RecurringClientInvoiceJob(jobDb, service, NullLogger<RecurringClientInvoiceJob>.Instance).RunAsync();
+            await new RecurringClientInvoiceJob(jobDb, service, new Lock583.GrantAll(), NullLogger<RecurringClientInvoiceJob>.Instance).RunAsync();
 
             await using var fresh = testDb.CreateContext();
             foreach (var (id, steps) in expected)

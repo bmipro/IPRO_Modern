@@ -198,7 +198,7 @@ public static class ECardHtmlComposer
     // between two inline blocks cannot push the photo onto the next line on a computer.
     private static string BuildContactBlock(AgentUser agent, string accent, string textColor, string mutedColor, bool dark, int contentWidth, string? siteHost)
     {
-        // "Ms. Raniah Motamed" or "Raniah Motamed, CFP" -- see AgentNameFormatter.
+        // "Ms. Jane Example" or "Jane Example, CFP" -- see AgentNameFormatter.
         var agentName = AgentNameFormatter.FullName(agent);
         var linkColor = dark ? "#8fc0ff" : accent;
         // nowrap keeps "web site:" on one line on the narrower artwork cards (467px).

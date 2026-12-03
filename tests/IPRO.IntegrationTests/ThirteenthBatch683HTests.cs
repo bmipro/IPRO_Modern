@@ -284,9 +284,9 @@ public class ThirteenthBatch683HTests
                 secondRunRan = true;
                 await using var other = testDb.CreateContext();
                 await new RecurringClientInvoiceJob(other, new ClientInvoiceService(new IPRO.DataAccess.Repositories.UnitOfWork(other)),
-                    NullLogger<RecurringClientInvoiceJob>.Instance).RunAsync();
+                    new Lock583.GrantAll(), NullLogger<RecurringClientInvoiceJob>.Instance).RunAsync();
             });
-            await new RecurringClientInvoiceJob(db, service, NullLogger<RecurringClientInvoiceJob>.Instance).RunAsync();
+            await new RecurringClientInvoiceJob(db, service, new Lock583.GrantAll(), NullLogger<RecurringClientInvoiceJob>.Instance).RunAsync();
         }
 
         Assert.True(secondRunRan);
@@ -310,7 +310,7 @@ public class ThirteenthBatch683HTests
                 "FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused for the test'; END");
         await using (var db = testDb.CreateContext())
             await new RecurringClientInvoiceJob(db, new ClientInvoiceService(new IPRO.DataAccess.Repositories.UnitOfWork(db)),
-                NullLogger<RecurringClientInvoiceJob>.Instance).RunAsync();   // does not throw
+                new Lock583.GrantAll(), NullLogger<RecurringClientInvoiceJob>.Instance).RunAsync();   // does not throw
 
         await using (var check = testDb.CreateContext())
         {
@@ -323,7 +323,7 @@ public class ThirteenthBatch683HTests
 
         await using (var db = testDb.CreateContext())
             await new RecurringClientInvoiceJob(db, new ClientInvoiceService(new IPRO.DataAccess.Repositories.UnitOfWork(db)),
-                NullLogger<RecurringClientInvoiceJob>.Instance).RunAsync();
+                new Lock583.GrantAll(), NullLogger<RecurringClientInvoiceJob>.Instance).RunAsync();
 
         await using var after = testDb.CreateContext();
         Assert.Equal(1, await after.ClientInvoices.CountAsync(i => i.AgentUserId == agentId));

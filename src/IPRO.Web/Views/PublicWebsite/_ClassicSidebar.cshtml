@@ -2,7 +2,7 @@
 @{
     var website = Model.Website;
     var agent = website.AgentUser;
-    // Designation belongs in the name -- "Ms. Raniah Motamed", not a line below it.
+    // Designation belongs in the name -- "Ms. Jane Example", not a line below it.
     var fullName = IPRO.Entities.AgentNameFormatter.FullName(agent);
     var title = string.IsNullOrWhiteSpace(website.SiteTitle) ? fullName : website.SiteTitle;
     var tagline = string.IsNullOrWhiteSpace(website.TagLine)

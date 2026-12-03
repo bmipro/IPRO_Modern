@@ -79,11 +79,20 @@
     <div class="col-md-5"><label asp-for="City" class="form-label fw-semibold">City</label><input asp-for="City" class="form-control" maxlength="80"/></div>
     <div class="col-md-3">
       <label asp-for="Province" class="form-label fw-semibold">Province</label>
+      @* TODO 707 (3): the three territories were missing, and a stored province that is not on the list (an import's
+         "Ontario", say) matched no option, so saving the page posted an empty province and the tax fell to the
+         adviser's own province. Such a value is now offered first, as it was typed, and stays chosen. *@
+      @{ var provinceCodes = new[] { "AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "QC", "SK", "YT" }; }
       <select asp-for="Province" class="form-select">
         <option value="">Select...</option>
+        @if (!string.IsNullOrWhiteSpace(Model?.Province) && !provinceCodes.Contains(Model.Province, StringComparer.OrdinalIgnoreCase))
+        {
+          <option value="@Model.Province" selected="selected">@Model.Province (as typed)</option>
+        }
         <option>AB</option><option>BC</option><option>MB</option><option>NB</option>
-        <option>NL</option><option>NS</option><option>ON</option><option>PE</option>
-        <option>QC</option><option>SK</option>
+        <option>NL</option><option>NS</option><option>NT</option><option>NU</option>
+        <option>ON</option><option>PE</option><option>QC</option><option>SK</option>
+        <option>YT</option>
       </select>
     </div>
     <div class="col-md-4"><label asp-for="PostalCode" class="form-label fw-semibold">Postal Code</label><input asp-for="PostalCode" class="form-control" maxlength="20"/></div>
@@ -92,7 +101,9 @@
       @* 683 (audit 2026-11-26, L01-03): a pick-list, no longer a text box (the partial says why). *@
       <partial name="~/Views/Clients/_CountrySelect.cshtml" model="(Model.Country ?? string.Empty)" />
     </div>
-    @if (IPRO.Business.Services.ClientInvoiceTaxRules.CountryProblem(Model) is { } countryProblem)
+    @* TODO 707 (4): the note is about invoice tax, so an adviser whose plan has no Client Invoicing is not shown it. *@
+    @if ((ViewBag.InvoicingAccess as IPRO.Business.Interfaces.PackageFeatureAccess)?.IsIncluded != false
+         && IPRO.Business.Services.ClientInvoiceTaxRules.CountryProblem(Model) is { } countryProblem)
     {
       @* 683 (L01-03): the country on file is not one iPro can read and the province is Canadian, so the
          province decides the tax on this client's invoices. Said here, where the country is corrected. *@

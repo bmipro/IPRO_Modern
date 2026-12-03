@@ -137,6 +137,8 @@ public class ClientsController : Controller
         ViewBag.PortalDocuments = await _db.PortalDocuments.AsNoTracking().Where(d => d.ClientId == id).OrderByDescending(d => d.UploadedAt).ToListAsync();
         ViewBag.LifeEventAccess = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.LifeEventReminders);
         ViewBag.TestimonialAccess = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.TestimonialManager);
+        // TODO 707 (4): the country note on the address is about invoice tax; it shows only with Client Invoicing.
+        ViewBag.InvoicingAccess = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.ClientInvoicing);
         ViewBag.TestimonialRequest = await _db.TestimonialSubmissions.AsNoTracking()
             .Where(t => t.ClientId == id && t.AgentUserId == AgentId)
             .OrderByDescending(t => t.SubmittedAt)
@@ -568,6 +570,7 @@ public class ClientsController : Controller
         if (client == null || client.AgentUserId != AgentId) return NotFound();
         await LoadAccountTypesAsync(client.Categories.Select(c => c.Id));
         ViewBag.AgentTimeZone = await AgentTimeZoneHelper.ResolveForAgentAsync(_db, AgentId);   // 588: the opt-out date, the adviser's day
+        ViewBag.InvoicingAccess = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.ClientInvoicing);   // TODO 707 (4)
         return View(client);
     }
 
@@ -592,6 +595,7 @@ public class ClientsController : Controller
         if (!ModelState.IsValid)
         {
             await LoadAccountTypesAsync(categoryIds);
+            ViewBag.InvoicingAccess = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.ClientInvoicing);   // TODO 707 (4)
             return View(model);
         }
 

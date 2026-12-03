@@ -2675,7 +2675,10 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
             catch (Exception ex)
             {
                 await MarkPendingBillingFailedAsync(billing);
-                return BillingChangeResult.Failed($"PayPal subscription could not be started: {ex.Message}");
+                // 683 (audit 2026-11-26, B01-30): the message used to carry PayPal's raw reply (debug id, plan ids) to
+                // the adviser's screen and nothing was logged. The detail goes to the log; the adviser gets a plain sentence.
+                _logger.LogError(ex, "The PayPal subscription for agent {AgentId} on package {PackageId} ({Period}) could not be created.", userId, requestedPackage.Id, period);
+                return BillingChangeResult.Failed("PayPal could not start the payment just now. Nothing was charged; please try again in a few minutes.");
             }
 
             if (string.IsNullOrWhiteSpace(subscription.ApprovalUrl))
@@ -2741,7 +2744,9 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
             }
 
             await _uow.SaveChangesAsync();
-            return BillingChangeResult.Failed($"PayPal checkout could not be started: {ex.Message}");
+            // 683 (audit 2026-11-26, B01-30): as above, PayPal's raw reply goes to the log, not to the adviser.
+            _logger.LogError(ex, "The PayPal order for agent {AgentId} on package {PackageId} could not be created.", userId, requestedPackage.Id);
+            return BillingChangeResult.Failed("PayPal could not start the payment just now. Nothing was charged; please try again in a few minutes.");
         }
 
         if (string.IsNullOrWhiteSpace(order.ApprovalUrl))
@@ -3381,8 +3386,8 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
             return new TaxCalculation(0, 0, "US");
         }
 
-        if (!country.Equals("Canada", StringComparison.OrdinalIgnoreCase) &&
-            !country.Equals("CA", StringComparison.OrdinalIgnoreCase))
+        // 683 (audit 2026-11-26, A01-06): "CAN" and "CDN" are Canada for iPro's own tax (decision 32), read by TaxAddress.
+        if (!TaxAddress.IsCanada(country))
         {
             return new TaxCalculation(0, 0, country.Length == 0 ? "No tax" : country);
         }
@@ -3421,6 +3426,8 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         ["NEW BRUNSWICK"] = "NB",
         ["NEWFOUNDLAND"] = "NL",
         ["NEWFOUNDLAND AND LABRADOR"] = "NL",
+        ["NEWFOUNDLAND & LABRADOR"] = "NL",
+        ["LABRADOR"] = "NL",
         ["NORTHWEST TERRITORIES"] = "NT",
         ["NOVA SCOTIA"] = "NS",
         ["NUNAVUT"] = "NU",
@@ -3436,7 +3443,10 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         // F3 (wave 3): the register's own dropdown emits THIS label -- every Yukon signup
         // zero-rated from day one because only bare "YUKON" was mapped.
         ["YUKON TERRITORY"] = "YT",
-        ["NWT"] = "NT"
+        ["NWT"] = "NT",
+        // TODO 707 (5) (2026-12-03): the common short forms for Newfoundland and Quebec were not read, so they were taxed at 0%.
+        ["NFLD"] = "NL",
+        ["PQ"] = "QC"
     };
 
     private async Task<BillingIssue> BuildBillingIssueAsync(IPRO.Entities.Invoice invoice, string status, string message)
@@ -3476,8 +3486,8 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
               <p style="margin:8px 0 0;color:#dbeafe;">IPRO Advisers billing notice</p>
             </div>
             <div style="padding:28px;color:#1f2937;">
-              <p>Hello {fullName},</p>
-              <p>We need your attention on the payment for <strong>{packageName}</strong>.</p>
+              <p>Hello {WebUtility.HtmlEncode(fullName)},</p>
+              <p>We need your attention on the payment for <strong>{WebUtility.HtmlEncode(packageName)}</strong>.</p>
               <div style="background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:16px;margin:20px 0;">
                 <strong>Amount:</strong> {amount}<br/>
                 <strong>Status:</strong> {heading}

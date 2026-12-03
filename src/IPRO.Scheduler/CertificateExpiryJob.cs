@@ -85,6 +85,12 @@ public class CertificateExpiryJob
         _logger = logger;
     }
 
+    // What one handshake found: the certificate's expiry and what the TLS layer thought of it.
+    internal readonly record struct CertificateProbe(DateTime NotAfterUtc, SslPolicyErrors Errors);
+
+    // The live handshake; a test puts its own answer here, so the job's verdict is read without a network.
+    internal Func<string, Task<CertificateProbe?>> Probe { get; init; } = GetCertificateAsync;
+
     public async Task RunAsync()
     {
         var domains = _configuration.GetSection("Certificates:Watch").Get<string[]>();
@@ -102,15 +108,27 @@ public class CertificateExpiryJob
             // rest from being checked.
             try
             {
-                var expiry = await GetExpiryAsync(domain);
-                if (expiry == null)
+                var probe = await Probe(domain);
+                if (probe == null)
                 {
                     problems.Add($"{domain}: certificate could not be read");
                     _logger.LogWarning("Certificate check failed for {Domain}", domain);
                     continue;
                 }
 
-                var daysLeft = (int)Math.Floor((expiry.Value - DateTime.UtcNow).TotalDays);
+                // 683 (audit 2026-11-26, S01-16): only the expiry was read, so a host that had lost its custom-domain
+                // binding (App Service then answers with its own *.azurewebsites.net certificate, valid for months)
+                // was logged as healthy while browsers refused it. A certificate for another name is a problem.
+                // Chain errors alone are not: an expired certificate raises them too, and expiry is judged below.
+                if ((probe.Value.Errors & SslPolicyErrors.RemoteCertificateNameMismatch) != 0)
+                {
+                    problems.Add($"{domain}: the certificate served is not for this name (check that the certificate is still bound to the app for this host)");
+                    _logger.LogWarning("Certificate served for {Domain} is not for that name", domain);
+                    continue;
+                }
+
+                var expiry = probe.Value.NotAfterUtc;
+                var daysLeft = (int)Math.Floor((expiry - DateTime.UtcNow).TotalDays);
                 var isFreeAddress = string.Equals(domain, freeAddress, StringComparison.OrdinalIgnoreCase);
                 if (daysLeft <= (isFreeAddress ? FreeAddressThreshold(_configuration, warnDays) : warnDays))
                 {
@@ -267,7 +285,7 @@ public class CertificateExpiryJob
         return null;
     }
 
-    private static async Task<DateTime?> GetExpiryAsync(string host)
+    private static async Task<CertificateProbe?> GetCertificateAsync(string host)
     {
         // Raw handshake rather than an HTTP call: this has to report the certificate even when the
         // site is down, mid-deploy, or returning 5xx. The validation callback accepts everything
@@ -278,11 +296,13 @@ public class CertificateExpiryJob
         if (await Task.WhenAny(connect, Task.Delay(TimeSpan.FromSeconds(15))) != connect) return null;
         await connect;
 
-        using var ssl = new SslStream(client.GetStream(), false, (_, _, _, _) => true);
+        // 683 (S01-16): what the TLS layer found is kept (the certificate is still accepted, so it can be read).
+        var errors = SslPolicyErrors.None;
+        using var ssl = new SslStream(client.GetStream(), false, (_, _, _, found) => { errors = found; return true; });
         await ssl.AuthenticateAsClientAsync(host);
 
         if (ssl.RemoteCertificate == null) return null;
         using var cert = new X509Certificate2(ssl.RemoteCertificate);
-        return cert.NotAfter.ToUniversalTime();
+        return new CertificateProbe(cert.NotAfter.ToUniversalTime(), errors);
     }
 }

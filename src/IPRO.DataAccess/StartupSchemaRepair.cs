@@ -995,6 +995,11 @@ public static class StartupSchemaRepair
             // index every request for it, with any text as the token, read every adviser's contacts.
             await EnsureUniqueIndexAsync(db, "Clients", "IX_Clients_PortalInviteToken",
                 "ALTER TABLE `Clients` ADD INDEX `IX_Clients_PortalInviteToken` (`PortalInviteToken`)");
+            // TODO 698: the portal's sign-in finds the client by email; on iPro's shared address with no adviser
+            // named that read every adviser's clients. Production's column is longtext, which takes only a prefix
+            // index; 191 characters covers any real address.
+            await EnsureUniqueIndexAsync(db, "Clients", "IX_Clients_Email",
+                "ALTER TABLE `Clients` ADD INDEX `IX_Clients_Email` (`Email`(191))");
         }
         finally
         {
@@ -1228,6 +1233,8 @@ public static class StartupSchemaRepair
         // 683 (D03-07): once more, now that the tables the later steps make are there. On a database that already
         // has its tables the first call (in the invoice step) did everything and this one only looks.
         await EnsureAdviserIndexesAsync(db);
+        // TODO 698: the columns a client's (or a code's) rows are found by, for the same reason.
+        await EnsureClientIndexesAsync(db);
     }
 
     // 683 (audit 2026-11-26, D03-04): the password-reset and portal-invitation tokens were stored as they are
@@ -1431,27 +1438,14 @@ public static class StartupSchemaRepair
     ) CHARACTER SET=utf8mb4;");
 
         // Same "INSERT ... SELECT ... WHERE NOT EXISTS" singleton pattern as AiBillingSettings above.
-        // The row count this returns doubles as a one-time-only marker: it's only > 0 the very first
-        // time this method ever runs, which is exactly when the backfill below should run too - on
-        // every later restart the row already exists, the insert is a no-op, and the backfill (which
-        // must never re-run against agents who registered normally after this feature shipped) stays
-        // skipped.
-        var trialSettingsRowsInserted = await db.Database.ExecuteSqlRawAsync(@"
+        // 683 (audit 2026-11-26, D02-17): this insert's row count used to gate a one-time backfill that gave every
+        // account with no trial end and no active billing a week's trial. A missing row (a restore, a hand clean-up)
+        // made it run again on accounts that never had a trial. Every environment ran it in summer 2026 and a new
+        // database has no accounts at its first start, so the backfill is gone and only the settings row is made.
+        await db.Database.ExecuteSqlRawAsync(@"
     INSERT INTO `TrialSettings` (`Id`, `GracePeriodDays`, `UpdatedAt`)
     SELECT 1, 1, UTC_TIMESTAMP()
     WHERE NOT EXISTS (SELECT 1 FROM `TrialSettings` WHERE `Id` = 1);");
-
-        if (trialSettingsRowsInserted > 0)
-        {
-            // One-time grandfather grace period: agents already using the system for free (no active
-            // Billing row, e.g. via the entitlement fallback bug this feature closes) get a real week
-            // before enforcement applies to them, instead of being cut off the instant this deploys.
-            await db.Database.ExecuteSqlRawAsync(@"
-    UPDATE `AgentUsers`
-    SET `TrialEndsAt` = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 DAY)
-    WHERE `TrialEndsAt` IS NULL
-      AND NOT EXISTS (SELECT 1 FROM `Billings` WHERE `Billings`.`AgentUserId` = `AgentUsers`.`Id` AND `Billings`.`Status` = 1);");
-        }
     }
 
     // 683 (audit 2026-11-26, A03-02, D02-03, A03-06): what iPro ships and has already put into the library
@@ -2574,6 +2568,36 @@ public static class StartupSchemaRepair
         // The model has declared this one since the table was made; nothing ever created it.
         await EnsureUniqueIndexAsync(db, "AgentDomains", "IX_AgentDomains_AgentUserId_IsPrimary",
             "ALTER TABLE `AgentDomains` ADD INDEX `IX_AgentDomains_AgentUserId_IsPrimary` (`AgentUserId`, `IsPrimary`)");
+    }
+
+    // 683 (audit 2026-11-26), TODO 698: columns rows are found by with no index in production. Deleting a client
+    // (ClientDataEraser, inside the recycle bin's transaction) deleted its card, letter, poll, invoice-email and
+    // recurring-invoice rows by ClientId, and a client's or adviser's drip sends by enrolment, each by reading and
+    // locking the whole table; SuperAdmin's code pages counted redemptions the same way. Named as EF names them
+    // (the first six are the model's foreign-key indexes; the last two IPRODbContext declares), so a database EF made
+    // already has them and this only looks. Indexes only, as in EnsureAdviserIndexesAsync.
+    public static readonly (string Table, string Column)[] ClientIndexedColumns =
+    {
+        ("ECardRecipients", "ClientId"),
+        ("ELetterRecipients", "ClientId"),
+        ("RecurringInvoiceSchedules", "ClientId"),
+        ("DripCampaignStepSends", "DripCampaignEnrollmentId"),
+        ("PromotionCodeRedemptions", "PromotionCodeId"),
+        ("TrialInviteCodeRedemptions", "TrialInviteCodeId"),
+        ("PollRecipients", "ClientId"),
+        ("ClientInvoiceEmails", "ClientId"),
+    };
+
+    public static async Task EnsureClientIndexesAsync(IPRODbContext db)
+    {
+        foreach (var (table, column) in ClientIndexedColumns)
+        {
+            // Called at the end of the e-letter step, after every one of these tables is made; the guard is for a
+            // database that is missing one all the same.
+            if (!await AdviserTableExistsAsync(db, table)) continue;
+            await EnsureUniqueIndexAsync(db, table, $"IX_{table}_{column}",
+                $"ALTER TABLE `{table}` ADD INDEX `IX_{table}_{column}` (`{column}`)");
+        }
     }
 
     public static async Task EnsureUniqueIndexAsync(IPRODbContext db, string tableName, string indexName, string alterSql)

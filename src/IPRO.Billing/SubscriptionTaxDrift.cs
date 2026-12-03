@@ -73,7 +73,7 @@ public static class SubscriptionTaxDrift
         if (place.Equals("US", StringComparison.OrdinalIgnoreCase) || place.Equals("USA", StringComparison.OrdinalIgnoreCase)
             || place.Equals("United States", StringComparison.OrdinalIgnoreCase) || place.Equals("United States of America", StringComparison.OrdinalIgnoreCase))
             return (0m, "US");
-        if (!place.Equals("Canada", StringComparison.OrdinalIgnoreCase) && !place.Equals("CA", StringComparison.OrdinalIgnoreCase))
+        if (!TaxAddress.IsCanada(place))   // 683 (A01-06): the same reading as checkout (decision 32)
             return (0m, place.Length == 0 ? "No tax" : place);
         var code = PayPalBillingService.NormalizeProvince(province);
         var row = activeRates.FirstOrDefault(t => t.IsActive && string.Equals(t.ProvinceCode, code, StringComparison.OrdinalIgnoreCase));
