@@ -31,7 +31,7 @@ public interface IBlobStorageService
 // 476 (2026-09-11): one file in a container as the Backups page needs it.
 public sealed record BlobFileInfo(string Url, string Name, long? SizeBytes, DateTimeOffset? CreatedOn);
 
-public class AzureBlobStorageService : IBlobStorageService
+public class AzureBlobStorageService : IBlobStorageService, IBlobDeleteWithOutcome
 {
     private readonly BlobServiceClient _client;
     private readonly ILogger<AzureBlobStorageService> _logger;
@@ -50,7 +50,10 @@ public class AzureBlobStorageService : IBlobStorageService
         await EnsureContainerAccessAsync(containerName, isPrivate);
 
         var container = _client.GetBlobContainerClient(containerName);
-        var safeName = $"{Guid.NewGuid():N}_{Path.GetFileName(fileName)}";
+        // 683 (audit 2026-11-26, W03-23): cut at '\' as well as '/'. On Linux Path.GetFileName keeps a backslash,
+        // and ParseBlobUrl refuses such a name, so the file could never be downloaded or deleted.
+        var cut = (fileName ?? string.Empty).LastIndexOfAny(new[] { '/', '\\' });
+        var safeName = $"{Guid.NewGuid():N}_{(cut >= 0 ? fileName![(cut + 1)..] : fileName)}";
         var blob = container.GetBlobClient(safeName);
 
         await blob.UploadAsync(fileStream, new BlobHttpHeaders { ContentType = contentType });
@@ -108,13 +111,45 @@ public class AzureBlobStorageService : IBlobStorageService
         }
     }
 
+    // 683 (audit 2026-11-26, W02-18): the same delete, telling "already gone" apart from a storage error, so a
+    // screen keeps its row when the file may still be stored. An address that is not this storage's own holds
+    // nothing of ours to remove, so it counts as already gone (as DeleteAsync's false did) and its row can go.
+    public async Task<BlobDeleteOutcome> DeleteWithOutcomeAsync(string blobUrl)
+    {
+        if (!IsOwnAddress(blobUrl))
+        {
+            _logger.LogWarning("Not deleting {Url}: it is not an address this storage gave a file", blobUrl);
+            return BlobDeleteOutcome.AlreadyGone;
+        }
+
+        try
+        {
+            var (containerName, blobName) = ParseBlobUrl(blobUrl);
+            bool deleted = await _client.GetBlobContainerClient(containerName).GetBlobClient(blobName).DeleteIfExistsAsync();
+            return deleted ? BlobDeleteOutcome.Deleted : BlobDeleteOutcome.AlreadyGone;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to delete blob {Url}", blobUrl);
+            return BlobDeleteOutcome.Failed;
+        }
+    }
+
     public async Task<Stream?> DownloadAsync(string blobUrl)
     {
         var (containerName, blobName) = ParseBlobUrl(blobUrl);
         var container = _client.GetBlobContainerClient(containerName);
         var blob = container.GetBlobClient(blobName);
-        var response = await blob.DownloadAsync();
-        return response.Value.Content;
+        // 683 (audit 2026-11-26, W02-18, W03-22): a missing file is null (the callers answer 404), not a 500.
+        try
+        {
+            var response = await blob.DownloadAsync();
+            return response.Value.Content;
+        }
+        catch (Azure.RequestFailedException ex) when (ex.Status == 404)
+        {
+            return null;
+        }
     }
 
     public string GetPublicUrl(string containerName, string fileName) =>

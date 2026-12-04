@@ -48,6 +48,26 @@ public class PollsController : Controller
                 .Where(r => pollIds.Contains(r.PollSurveyId) && r.Status == PollRecipientStatus.Responded)
                 .Select(r => r.PollSurveyId).Distinct().ToListAsync())
             .ToHashSet();
+        // 683 (batch 17 review, TODO 729 (4)): "Sent" is the clients each poll was emailed to, counted from its rows.
+        // The stored total could count website voters, and a poll not sent since keeps that number.
+        ViewBag.EmailedCounts = await _db.PollRecipients
+            .Where(r => pollIds.Contains(r.PollSurveyId))
+            .Where(PollAudience.Emailed)
+            .GroupBy(r => r.PollSurveyId)
+            .Select(g => new { PollId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.PollId, x => x.Count);
+        // 683 (audit 2026-11-26, W03-09; the owner, 2026-12-04: "Show apart"): the responses split into emailed
+        // clients' answers and website / share-link votes, so the list reads "10 / 3 + 30 website", not "10 / 33".
+        ViewBag.ResponseSplit = await _db.PollRecipients
+            .Where(r => pollIds.Contains(r.PollSurveyId) && r.Status == PollRecipientStatus.Responded)
+            .GroupBy(r => r.PollSurveyId)
+            .Select(g => new
+            {
+                PollId = g.Key,
+                Emailed = g.Sum(r => r.Source == PollRecipientSource.Email ? 1 : 0),
+                Website = g.Sum(r => r.Source == PollRecipientSource.Website ? 1 : 0)
+            })
+            .ToDictionaryAsync(x => x.PollId, x => (Emailed: x.Emailed, Website: x.Website));
         ViewBag.AgentTimeZone = await GetAgentTimeZoneAsync();   // 639: the dates on the page
         return View(polls);
     }
@@ -213,7 +233,7 @@ public class PollsController : Controller
         var copy = new PollSurvey
         {
             AgentUserId = AgentId,
-            Title = $"{source.Title} (copy)",
+            Title = CopyTitle(source.Title),
             Subject = source.Subject,
             IntroText = source.IntroText,
             Status = PollSurveyStatus.Draft
@@ -449,10 +469,16 @@ public class PollsController : Controller
         var gate = await RequirePollAccessAsync();
         if (gate != null) return gate;
 
-        var survey = await _db.PollSurveys.FirstOrDefaultAsync(p => p.Id == id && p.AgentUserId == AgentId);
+        // Read only: the totals below are counted for this page, never saved from it.
+        var survey = await _db.PollSurveys.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id && p.AgentUserId == AgentId);
         if (survey == null) return NotFound();
         // 450: how many of the responses were anonymous website votes rather than emailed clients.
         ViewBag.WebsiteVotes = await _db.PollRecipients.CountAsync(r => r.PollSurveyId == survey.Id && r.Source == PollRecipientSource.Website && r.Status == PollRecipientStatus.Responded);
+        // 683 (audit 2026-11-26, W03-09; TODO 729 (4)): the response rate is the emailed clients who answered over
+        // the clients emailed. It divided every response, website votes included, by the emails sent ("Sent to 10,
+        // 33 responded (330%)"), and a poll's stored "sent" could count its website voters. Both are counted here.
+        await PollAudience.RefreshTotalsAsync(_db, survey);
+        ViewBag.EmailResponses = await _db.PollRecipients.CountAsync(r => r.PollSurveyId == survey.Id && r.Source == PollRecipientSource.Email && r.Status == PollRecipientStatus.Responded);
 
         var questions = await _db.PollQuestions.Where(q => q.PollSurveyId == id).OrderBy(q => q.SortOrder).ToListAsync();
         var questionIds = questions.Select(q => q.Id).ToList();
@@ -503,6 +529,28 @@ public class PollsController : Controller
     // editable copy.
     internal const string LockedByVotes = "This poll already has responses, so its questions can't be changed: that would lose the votes. Click Duplicate to make an editable copy.";
 
+    // 683 (audit 2026-11-26, W03-15): the sizes of the poll columns (StartupSchemaRepair.EnsurePollSchemaAsync).
+    internal const int TitleMaxLength = 200;
+    internal const int SubjectMaxLength = 200;
+    internal const int IntroMaxLength = 2000;
+    internal const int QuestionMaxLength = 500;
+    internal const int OptionMaxLength = 300;
+
+    // 683 (audit 2026-11-26, W03-15): " (copy)" was added to a title that could already fill its column, and the
+    // copy failed with an error page. The title is shortened to make room (never splitting a two-part character).
+    internal static string CopyTitle(string? title)
+    {
+        const string suffix = " (copy)";
+        var text = title ?? string.Empty;
+        var room = TitleMaxLength - suffix.Length;
+        if (text.Length > room)
+        {
+            if (char.IsHighSurrogate(text[room - 1])) room--;
+            text = text[..room].TrimEnd();
+        }
+        return text + suffix;
+    }
+
     private Task<bool> HasResponsesAsync(int surveyId) =>
         _db.PollRecipients.AnyAsync(r => r.PollSurveyId == surveyId && r.Status == PollRecipientStatus.Responded);
 
@@ -545,6 +593,22 @@ public class PollsController : Controller
         {
             ModelState.AddModelError(nameof(model.Subject), "Email subject is required.");
         }
+
+        // 683 (audit 2026-11-26, W03-15): the columns hold 200, 200, 2000, 500 and 300 characters and only the browser
+        // checked (the intro box not even there), so a longer text was an error page and the draft was lost. A line
+        // break is kept as one character, as the browser's own count has it.
+        model.IntroText = model.IntroText.Replace("\r\n", "\n");
+        if (model.Title.Length > TitleMaxLength)
+            ModelState.AddModelError(nameof(model.Title), $"Keep the poll title to {TitleMaxLength} characters or fewer.");
+        if (model.Subject.Length > SubjectMaxLength)
+            ModelState.AddModelError(nameof(model.Subject), $"Keep the email subject to {SubjectMaxLength} characters or fewer.");
+        if (model.IntroText.Length > IntroMaxLength)
+            ModelState.AddModelError(nameof(model.IntroText), $"Keep the intro text to {IntroMaxLength} characters or fewer.");
+        var postedQuestions = model.Questions ?? new List<PollQuestionInput>();
+        if (postedQuestions.Any(q => (q.Text?.Trim().Length ?? 0) > QuestionMaxLength))
+            ModelState.AddModelError("", $"Keep each question to {QuestionMaxLength} characters or fewer.");
+        if (postedQuestions.Any(q => (q.Options ?? new List<string>()).Any(o => (o?.Trim().Length ?? 0) > OptionMaxLength)))
+            ModelState.AddModelError("", $"Keep each answer option to {OptionMaxLength} characters or fewer.");
 
         var validQuestionCount = (model.Questions ?? new List<PollQuestionInput>())
             .Count(q => !string.IsNullOrWhiteSpace(q.Text) &&

@@ -22,7 +22,7 @@ Support is notified straight away.
 
 ## Follow a Ticket
 
-- **My Tickets** lists your tickets, newest activity first, with filters **All, Open, In Progress, Resolved, Closed**.
+- **My Tickets** lists your tickets, newest activity first, 20 to a page, with filters **All, Open, In Progress, Resolved, Closed**.
 - A red **New reply** badge on a row means support has answered since you last opened it. Opening the ticket clears it.
 - Inside a ticket, messages run oldest to newest; support's messages are highlighted and labelled "(Support)".
 - Type in the **Send Reply** box to continue the conversation. Replying to a resolved or closed ticket reopens it.

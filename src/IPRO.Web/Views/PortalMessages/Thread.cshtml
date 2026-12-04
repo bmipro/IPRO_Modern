@@ -24,7 +24,7 @@
       <div class="mb-3 d-flex @(message.IsFromClient ? "justify-content-start" : "justify-content-end")">
         <div class="p-3 rounded-3" style="max-width:70%;background:@(message.IsFromClient ? "#f1f3f5" : "#1457d9");color:@(message.IsFromClient ? "#212529" : "#fff");">
           <div class="small fw-bold mb-1">@message.AuthorName</div>
-          <div>@message.Body</div>
+          <div style="white-space:pre-wrap">@message.Body</div>
           <div class="small mt-1" style="opacity:.75">@IPRO.Web.Infrastructure.AgentTimeZoneHelper.FromUtc(message.CreatedAt, agentTimeZone).ToString("MMM d, h:mm tt")</div>
         </div>
       </div>

@@ -21,7 +21,8 @@
       <div class="mb-3 d-flex @(message.IsFromClient ? "justify-content-end" : "justify-content-start")">
         <div class="p-3 rounded-3" style="max-width:70%;background:@(message.IsFromClient ? "#0f7a52" : "#f1f3f5");color:@(message.IsFromClient ? "#fff" : "#212529");">
           <div class="small fw-bold mb-1">@message.AuthorName</div>
-          <div>@message.Body</div>
+          @* 683 (audit 2026-11-26, W03-27): the line breaks typed in the box are kept. *@
+          <div style="white-space:pre-wrap">@message.Body</div>
           <div class="small mt-1" style="opacity:.75">@Local(message.CreatedAt).ToString("MMM d, h:mm tt")</div>
         </div>
       </div>

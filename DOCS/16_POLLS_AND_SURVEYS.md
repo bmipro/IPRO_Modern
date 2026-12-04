@@ -47,7 +47,7 @@ Once a recipient submits (or reopens a link they've already used), they're shown
 
 ## Publishing Results on Your Website
 
-Add a **Poll Results** block to any page in the Website Builder, then pick which sent poll it should show. The block stays hidden on your live site until that poll has at least 10 responses — enough that no single answer can be traced back to one client — then displays the live percentage breakdown for each question, updating automatically as more people respond.
+Add a **Poll Results** block to any page in the Website Builder, then pick which sent poll it should show. The block stays hidden on your live site until that poll has at least 10 responses — enough that no single answer can be traced back to one client — then displays the live percentage breakdown for each question, updating automatically as more people respond. If you also emailed the poll to clients, the 10 must be answers from those clients: website and share-link votes do not count toward it.
 
 ## Reuse a Poll
 
@@ -80,7 +80,7 @@ What happens when someone opens the link:
 
 - They see your business name, the poll's title and intro, and the questions, then **Vote**. Nobody signs in, and no name or email is asked for.
 - One vote per browser, and the same hourly cap as the website block (300 votes an hour for a poll).
-- After voting they see the results, by the same rule as the website block: at once for a poll that was never emailed, and from 10 responses for a poll that was also emailed to clients.
+- After voting they see the results, by the same rule as the website block: at once for a poll that was never emailed, and once 10 of the clients you emailed have answered for a poll that was also emailed to clients.
 - Their answers are counted with every other answer to the poll. On the **Results** page they are counted with the website votes.
 - The link uses your own domain when one is connected to your iPro website and serving; otherwise it is on iPro's address.
 - From the first vote the poll's questions are locked, as with any other answer.
@@ -103,12 +103,12 @@ How votes are handled:
 - One vote per browser. A second attempt from the same browser is told it has already voted.
 - A very busy poll is capped at 300 website votes an hour, to keep floods out.
 - **Results appear after the first vote** for a poll that was never emailed, because every response is anonymous. They show to visitors after they have voted.
-- If you also emailed the poll to clients, results stay hidden on the page until the poll reaches 10 responses, the same anonymity rule the **Poll Results** block uses, because with only a few responses someone who knows your clients could work out who answered what.
+- If you also emailed the poll to clients, results stay hidden on the page until 10 of the clients you emailed have answered (website votes do not count toward the 10), the same anonymity rule the **Poll Results** block uses, because with only a few responses someone who knows your clients could work out who answered what.
 - Website votes leave a poll a **Draft**, so you can still email it, but its questions are locked from the first vote.
 
 Where you can see the votes:
 
-- The **Polls** list counts website votes in the poll's **Sent / Responded** column and shows a **Results** button beside every poll with a response; the block's **Which poll?** list shows how many responses each poll has.
-- A poll's **Results** page has the answer-by-answer breakdown. For a poll that was also emailed it says how many of the responses came from your website. **Preview Page** in the page editor shows the voting form, not the results.
+- The **Polls** list shows a poll's website votes apart in its **Sent / Responded** column (for example "10 / 3 + 30 website": emailed to 10, 3 answered, 30 website votes; website votes never count as sent) and shows a **Results** button beside every poll with a response; the block's **Which poll?** list shows how many responses each poll has.
+- A poll's **Results** page has the answer-by-answer breakdown. For a poll that was also emailed, its response rate counts only the clients you emailed, and the website votes are shown on their own line. **Preview Page** in the page editor shows the voting form, not the results.
 
 **To change a poll that already has votes**, click **Duplicate**, edit the copy, and choose the copy under **Which poll?** on the block; the copy starts with no votes and the original keeps its results. (Until 2026-11-23 **Edit** stayed open on such a poll and saving it stopped the earlier votes from counting; it is now locked.)

@@ -68,9 +68,15 @@ public static class PollResultsBuilder
             if (settings.PollSurveyId <= 0) continue;
 
             var survey = await db.PollSurveys.FirstOrDefaultAsync(s => s.Id == settings.PollSurveyId && s.AgentUserId == agentUserId);
-            if (survey == null || (!isOwnerPreview && survey.TotalResponded < PollResultsMinResponses)) continue;
+            // 683 (audit 2026-11-26, W03-10): ten answers from the emailed clients when anyone was emailed, not ten of
+            // any kind; ten of any kind for a poll nobody was emailed, as before (PollAnonymityFloor).
+            if (survey == null) continue;
+            var allowed = await PollAnonymityFloor.AllowsAsync(db, survey, showAnonymousAtOnce: false);
+            if (!isOwnerPreview && !allowed) continue;
 
             var data = await AggregateAsync(db, survey);
+            data.HiddenOnLiveSite = !allowed;
+            data.FloorCount = await PollAnonymityFloor.CountTowardFloorAsync(db, survey);
             result[block.Id] = data;
         }
 

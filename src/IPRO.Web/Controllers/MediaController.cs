@@ -54,7 +54,11 @@ public class MediaController : Controller
             return NotFound();
         }
 
-        var url = _blobs.GetPublicUrl(container, decodedPath);
+        // 683 (audit 2026-11-26, W07-12): the fixed-point decode is for the traversal test above only. The file's
+        // name is the path as the request gave it (decoded once), each segment escaped: put in unescaped, a '#' or
+        // '?' in the name cut the address short ("Logo #2.png" became "Logo "), and a name that really holds "%20"
+        // was decoded once too often. The storage layer decodes it exactly once, back to the name.
+        var url = _blobs.GetPublicUrl(container, EscapeSegments(blobPath));
 
         // Final check on the FULLY RESOLVED target rather than on the input string. Any encoding
         // trick that survives everything above still has to produce a URL whose container is the one
@@ -100,6 +104,10 @@ public class MediaController : Controller
         }
         return value;
     }
+
+    // 683 (W07-12): each part of the name escaped for a URL; the slashes between the parts stay.
+    private static string EscapeSegments(string path) =>
+        string.Join("/", path.Split('/').Select(segment => Uri.EscapeDataString(segment)));
 
     private static bool HasTraversal(string value)
     {

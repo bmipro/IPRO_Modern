@@ -214,7 +214,7 @@
   {
     if (Model.PollResultsByBlockId.TryGetValue(block.Id, out var modernPollData))
     {
-      <section class="mp-section mp-alt"><div class="mp-inner"><div class="mp-kicker">@block.Subheading</div><h2 class="display-6">@(string.IsNullOrWhiteSpace(block.Heading) ? modernPollData.Title : block.Heading)</h2>@if(!string.IsNullOrWhiteSpace(block.Body)){<p class="mp-lead">@block.Body</p>}<div class="mp-contact-card" style="max-width:640px">@await Html.PartialAsync("_PollResults", modernPollData)</div>@if((ViewBag.IsTemplatePreview == true || ViewBag.IsUnsavedPreview == true) && modernPollData.TotalResponded < 10){<p class="text-muted small mt-2">Preview only — hidden on your live site until this poll reaches 10 responses (currently @modernPollData.TotalResponded).</p>}</div></section>
+      <section class="mp-section mp-alt"><div class="mp-inner"><div class="mp-kicker">@block.Subheading</div><h2 class="display-6">@(string.IsNullOrWhiteSpace(block.Heading) ? modernPollData.Title : block.Heading)</h2>@if(!string.IsNullOrWhiteSpace(block.Body)){<p class="mp-lead">@block.Body</p>}<div class="mp-contact-card" style="max-width:640px">@await Html.PartialAsync("_PollResults", modernPollData)</div>@if((ViewBag.IsTemplatePreview == true || ViewBag.IsUnsavedPreview == true) && modernPollData.HiddenOnLiveSite){<p class="text-muted small mt-2">Preview only — hidden on your live site until this poll reaches 10 responses (currently @modernPollData.FloorCount).</p>}</div></section>
     }
   }
   else if (block.BlockType == IPRO.Entities.WebsiteBlockTypes.Form)
@@ -279,7 +279,7 @@
           <article style="margin-top:24px">
             @if(!string.IsNullOrWhiteSpace(post.ImageUrl)){<img src="@post.ImageUrl" alt="@post.ImageDescription" style="width:100%;border-radius:12px;margin-bottom:20px;object-fit:cover;max-height:420px" />}
             <h3 class="display-6" style="margin-bottom:6px">@post.Title</h3>
-            @if(post.PublishedAt.HasValue){<div class="mp-kicker" lang="@en">@post.PublishedAt.Value.ToString("MMMM d, yyyy")</div>}
+            @if(post.PublishedAt.HasValue){<div class="mp-kicker" lang="@en">@IPRO.Web.Infrastructure.PublicBlogPost.Date(post.PublishedAt.Value, Model.Website.AgentUser)</div>}
             <div style="margin-top:18px">@IPRO.Web.Infrastructure.PublicArticleHtml.Clean(post.Content)</div>
           </article>
           <p style="margin-top:28px"><a class="mp-button" href="@IPRO.Web.Infrastructure.PublicPath.Of(Context)" lang="@en">&larr; All posts</a></p>
@@ -297,7 +297,7 @@
                 @if(blog.ShowImages && !string.IsNullOrWhiteSpace(post.ImageUrl)){<img src="@post.ImageUrl" alt="@post.ImageDescription" style="width:100%;border-radius:12px;object-fit:cover;max-height:260px" loading="lazy" />}
                 <div>
                   <h3 style="margin:0 0 4px">@post.Title</h3>
-                  @if(post.PublishedAt.HasValue){<div class="mp-kicker" lang="@en">@post.PublishedAt.Value.ToString("MMMM d, yyyy")</div>}
+                  @if(post.PublishedAt.HasValue){<div class="mp-kicker" lang="@en">@IPRO.Web.Infrastructure.PublicBlogPost.Date(post.PublishedAt.Value, Model.Website.AgentUser)</div>}
                   @if(!string.IsNullOrWhiteSpace(post.Summary)){<p style="margin:10px 0 0">@post.Summary</p>}
                   <p style="margin:12px 0 0"><a href="@(IPRO.Web.Infrastructure.PublicPath.Of(Context))?post=@post.Id" lang="@en">Read more &rarr;</a></p>
                 </div>

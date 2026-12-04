@@ -333,8 +333,8 @@ public class PollVoteController : Controller
         {
             // The website block's rule (PollVoteBuilder): at once when nobody was emailed, because every answer is
             // anonymous; from ten answers when named clients were emailed.
-            var emailedAnyone = await _db.PollRecipients.AsNoTracking().AnyAsync(r => r.PollSurveyId == survey.Id && r.Source == PollRecipientSource.Email);
-            if (survey.TotalResponded > 0 && (!emailedAnyone || survey.TotalResponded >= IPRO.Web.Infrastructure.PollResultsBuilder.PollResultsMinResponses))
+            // 683 (audit 2026-11-26, W03-10): ten answers from the emailed clients, not ten of any kind.
+            if (await IPRO.Web.Infrastructure.PollAnonymityFloor.AllowsAsync(_db, survey, showAnonymousAtOnce: true))
                 page.Results = await IPRO.Web.Infrastructure.PollResultsBuilder.AggregateAsync(_db, survey);
         }
         return View("Open", page);

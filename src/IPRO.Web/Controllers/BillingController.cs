@@ -177,7 +177,8 @@ public class BillingController : Controller
         return RedirectToAction(nameof(Index));
     }
 
-    public IActionResult Success() { TempData["Success"] = "Subscription activated!"; return RedirectToAction(nameof(Index)); }
+    // 683 (audit 2026-11-26, W04-20): the unused Success action is gone; it told anyone who opened /Billing/Success that a
+    // subscription was activated, checking nothing. PayPal comes back to PayPalReturn.
     public async Task<IActionResult> Cancel(string? token)
     {
         var cancelled = await _billing.CancelPendingPaymentByOrderAsync(AgentId, token ?? string.Empty);
@@ -237,23 +238,36 @@ public class BillingController : Controller
         // PayPal refused the cancellation the agent was told it had worked and kept being charged,
         // with the portal agreeing with them. Telling someone their billing has stopped is a promise
         // about their money; it has to be true.
+        // 683 (audit 2026-11-26, W04-10): the service answers false both when PayPal refuses and when nothing is active
+        // (a second tab, a double click). With nothing active the adviser was told billing "may continue"; and the
+        // outcome below was read from the newest Cancel row, not the one this cancel made. The subscription is read
+        // first, so the answer and the outcome both belong to it.
+        var active = await _billing.GetActiveSubscriptionAsync(AgentId);
+        if (active == null)
+        {
+            TempData["Warning"] = NothingActiveToCancel;
+            return RedirectToAction(nameof(Index));
+        }
         if (await _billing.CancelSubscriptionAsync(AgentId))
         {
             // The cancel just wrote its outcome (DOCS/22); read it back so the promise on screen
             // is the computed one, not a generic line.
             var outcome = await _db.SubscriptionChanges.AsNoTracking()
-                .Where(c => c.AgentUserId == AgentId && c.ChangeType == SubscriptionChangeType.Cancel)
+                .Where(c => c.AgentUserId == AgentId && c.ChangeType == SubscriptionChangeType.Cancel && c.BillingId == active.Id)
                 .OrderByDescending(c => c.Id)
                 .FirstOrDefaultAsync();
             var paidThrough = await _db.Billings.AsNoTracking()
-                .Where(b => b.AgentUserId == AgentId && b.Status == BillingStatus.Cancelled && b.PaidThroughAt != null)
-                .OrderByDescending(b => b.Id)
+                .Where(b => b.Id == active.Id && b.AgentUserId == AgentId && b.Status == BillingStatus.Cancelled && b.PaidThroughAt != null)
                 .Select(b => b.PaidThroughAt)
                 .FirstOrDefaultAsync();
 
             var msg = "Subscription cancelled. You will not be billed again.";
+            // 683 (audit 2026-11-26, W04-22): the last day of access in the adviser's own zone, not the UTC date.
             if (paidThrough != null)
-                msg += $" You keep full access until {paidThrough:MMMM d, yyyy}.";
+            {
+                var lastDay = AgentTimeZoneHelper.FromUtc(paidThrough.Value, await AgentTimeZoneHelper.ResolveForAgentAsync(_db, AgentId));
+                msg += $" You keep full access until {lastDay:MMMM d, yyyy}.";
+            }
             // H15: refunds are MANUAL (DOCS/22 -- no code moves money; the owner works a queue),
             // and PayPal's ~180-day portal-refund window can already be closed by the time a
             // month 6-9 annual cancel lands here. The old copy promised "will be sent ... within
@@ -267,6 +281,11 @@ public class BillingController : Controller
             }
             TempData["Success"] = msg;
         }
+        else if (await _billing.GetActiveSubscriptionAsync(AgentId) == null)
+        {
+            // Cancelled meanwhile by another tab or by PayPal's own notice: nothing is left to bill.
+            TempData["Warning"] = NothingActiveToCancel;
+        }
         else
         {
             TempData["Error"] = "We could not confirm the cancellation with PayPal, so your subscription " +
@@ -276,6 +295,9 @@ public class BillingController : Controller
 
         return RedirectToAction(nameof(Index));
     }
+
+    internal const string NothingActiveToCancel =
+        "There is no active subscription to cancel, so nothing was changed. It may already have been cancelled, for example in another tab; this page shows where your plan stands.";
 
     // The single seam PayPal money strings enter through (LOW-2, wave 5). PayPal always sends
     // invariant "678.00"; parsing with the HOST culture read that as 67800 on any comma-decimal

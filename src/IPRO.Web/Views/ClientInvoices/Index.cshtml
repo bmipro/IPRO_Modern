@@ -10,8 +10,12 @@
     var totalCount = (int)(ViewBag.TotalCount ?? 0);
     var clients = (ViewBag.Clients as IEnumerable<IPRO.Entities.Client>) ?? Enumerable.Empty<IPRO.Entities.Client>();
     var glance = ViewBag.Glance as IPRO.DataAccess.ClientInvoiceGlance;   // 523: the money at a glance
-    var exportUrl = $"/portal/ClientInvoices/Export?documentType={Uri.EscapeDataString(documentType)}&status={Uri.EscapeDataString(status)}&search={Uri.EscapeDataString(search ?? "")}";
-    var exportQuickBooksUrl = $"/portal/ClientInvoices/ExportQuickBooks?status={Uri.EscapeDataString(status)}&search={Uri.EscapeDataString(search ?? "")}";
+    // 683 (audit 2026-11-26, W04-08): the chosen client goes with the page links and both exports; without it a page or a
+    // file meant for one client held every client's invoices.
+    var clientPart = clientId.HasValue ? $"&clientId={clientId.Value}" : string.Empty;
+    var exportUrl = $"/portal/ClientInvoices/Export?documentType={Uri.EscapeDataString(documentType)}&status={Uri.EscapeDataString(status)}{clientPart}&search={Uri.EscapeDataString(search ?? "")}";
+    var exportQuickBooksUrl = $"/portal/ClientInvoices/ExportQuickBooks?status={Uri.EscapeDataString(status)}{clientPart}&search={Uri.EscapeDataString(search ?? "")}";
+    string PageUrl(int p) => $"/portal/ClientInvoices?documentType={Uri.EscapeDataString(documentType)}&status={Uri.EscapeDataString(status)}{clientPart}&search={Uri.EscapeDataString(search ?? "")}&page={p}";
     string FilterClass(string value) => documentType == value ? "btn-primary" : "btn-outline-secondary";
     string StatusBadge(IPRO.Entities.ClientInvoiceStatus s) => s switch
     {
@@ -209,7 +213,7 @@
       @for (var p = 1; p <= totalPages; p++)
       {
         <li class="page-item @(p == page ? "active" : "")">
-          <a class="page-link" href="/portal/ClientInvoices?documentType=@documentType&amp;status=@status&amp;search=@search&amp;page=@p">@p</a>
+          <a class="page-link" href="@PageUrl(p)">@p</a>
         </li>
       }
     </ul>

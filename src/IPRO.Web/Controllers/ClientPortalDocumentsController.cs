@@ -79,21 +79,25 @@ public class ClientPortalDocumentsController : Controller
             return RedirectToAction(nameof(Index));
         }
 
+        // 683 (audit 2026-11-26, W03-23): the name without any folder, cut at a '\' as well as a '/'. On Linux
+        // Path.GetFileName keeps a backslash, the storage name then held one, and the file could never be
+        // downloaded or removed from storage (blob addresses with a backslash are refused).
+        var fileName = BareFileName(file.FileName);
         await using var stream = file.OpenReadStream();
-        var validation = await PortalDocumentValidator.ValidateAsync(file.FileName, stream);
+        var validation = await PortalDocumentValidator.ValidateAsync(fileName, stream);
         if (!validation.IsValid)
         {
             TempData["Error"] = validation.Error;
             return RedirectToAction(nameof(Index));
         }
         stream.Position = 0;
-        var url = await _blob.UploadAsync(stream, file.FileName, "portal-documents", validation.ContentType, isPrivate: true);
+        var url = await _blob.UploadAsync(stream, fileName, "portal-documents", validation.ContentType, isPrivate: true);
 
         _db.PortalDocuments.Add(new PortalDocument
         {
             ClientId = ClientId,
             UploadedByClient = true,
-            FileName = Path.GetFileName(file.FileName),
+            FileName = fileName,
             BlobUrl = url,
             ContentType = validation.ContentType,
             FileSizeBytes = file.Length
@@ -110,7 +114,18 @@ public class ClientPortalDocumentsController : Controller
         var document = await _db.PortalDocuments.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id && d.ClientId == ClientId);
         if (document == null) return NotFound();
 
-        var stream = await _blob.DownloadAsync(document.BlobUrl);
+        // 683 (audit 2026-11-26, W03-22): a file missing from storage, or a stored address storage refuses (an
+        // older upload whose name held a backslash, W03-23), is Not Found, not an error page.
+        Stream? stream;
+        try
+        {
+            stream = await _blob.DownloadAsync(document.BlobUrl);
+        }
+        catch (Exception ex) when (ex is Azure.RequestFailedException { Status: 404 } or ArgumentException or UriFormatException)
+        {
+            _logger.LogWarning(ex, "Portal document {DocumentId} has no readable file in storage", document.Id);
+            return NotFound();
+        }
         if (stream == null) return NotFound();
 
         return File(stream, string.IsNullOrWhiteSpace(document.ContentType) ? "application/octet-stream" : document.ContentType, document.FileName);
@@ -129,11 +144,26 @@ public class ClientPortalDocumentsController : Controller
         var document = await _db.PortalDocuments.FirstOrDefaultAsync(d => d.Id == id && d.ClientId == ClientId && d.UploadedByClient);
         if (document == null) return NotFound();
 
-        await _blob.DeleteAsync(document.BlobUrl);
+        // 683 (audit 2026-11-26, W03-22, as W02-18 for the adviser's documents): a file storage could not remove
+        // keeps its row, so the client is never told "deleted" while their file stays stored. A file already gone
+        // (an earlier delete whose row was kept) no longer stops the row going.
+        if (await _blob.RemoveFileAsync(document.BlobUrl) == BlobDeleteOutcome.Failed)
+        {
+            TempData["Error"] = "The document could not be deleted just now. Please try again in a few minutes.";
+            return RedirectToAction(nameof(Index));
+        }
         _db.PortalDocuments.Remove(document);
         await _db.SaveChangesAsync();
 
         TempData["Success"] = "Document deleted.";
         return RedirectToAction(nameof(Index));
+    }
+
+    // The last part of a file name as a browser sent it: some send a whole path, with '\' or '/'.
+    private static string BareFileName(string? name)
+    {
+        var value = name ?? string.Empty;
+        var cut = value.LastIndexOfAny(new[] { '/', '\\' });
+        return (cut >= 0 ? value[(cut + 1)..] : value).Trim();
     }
 }

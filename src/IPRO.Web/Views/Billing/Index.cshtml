@@ -30,6 +30,11 @@
         .ToList();
     var isAccessGated = ViewBag.IsAccessGated as bool? ?? false;
     var trialEndsAt = ViewBag.TrialEndsAt as DateTime?;
+    // 683 (audit 2026-11-26, W04-22): access and charge dates are UTC instants; they print as the adviser's own day, as
+    // the invoice table below does. Printed as UTC, an access end at 03:00 UTC on December 1 read "December 1" to an
+    // adviser in Vancouver who was locked out at 7 p.m. on November 30.
+    var agentZone = ViewBag.AgentTimeZone as string;
+    string LocalDay(DateTime utc) => IPRO.Web.Infrastructure.AgentTimeZoneHelper.FromUtc(utc, agentZone).ToString("MMMM d, yyyy");
     var pendingDowngradeCompletionPackage = ViewBag.PendingDowngradeCompletionPackage as IPRO.Entities.BillingRule;
 }
 
@@ -64,7 +69,7 @@ else if (isAccessGated)
       <div class="fw-bold">Your access is currently limited to this page</div>
       <small>
         @(trialEndsAt.HasValue
-            ? $"Your trial ended {trialEndsAt.Value:MMMM d, yyyy}. "
+            ? $"Your trial ended {LocalDay(trialEndsAt.Value)}. "
             : "")Choose a package below and subscribe to restore full access to your portal.
       </small>
     </div>
@@ -93,11 +98,11 @@ else if (paidThrough != null && subscription == null)
     <div>
       <div class="fw-bold">
         Subscription cancelled &mdash; you keep @(paidThroughPackage?.PackageName ?? "your current package")
-        until @paidThrough.PaidThroughAt!.Value.ToString("MMMM d, yyyy")
+        until @LocalDay(paidThrough.PaidThroughAt!.Value)
       </div>
       <small>
         You will not be billed again. If you subscribe again below, the new plan starts when this
-        paid period ends on @paidThrough.PaidThroughAt!.Value.ToString("MMMM d, yyyy") &mdash; you
+        paid period ends on @LocalDay(paidThrough.PaidThroughAt!.Value) &mdash; you
         are never charged twice for the same days.
       </small>
     </div>
@@ -108,7 +113,7 @@ else if (subscription == null && trialEndsAt.HasValue && trialEndsAt.Value > Dat
   <div class="alert alert-info border-0 shadow-sm mb-4 d-flex align-items-center gap-3">
     <i class="fas fa-hourglass-half fa-2x"></i>
     <div>
-      <div class="fw-bold">Trial active until @trialEndsAt.Value.ToString("MMMM d, yyyy")</div>
+      <div class="fw-bold">Trial active until @LocalDay(trialEndsAt.Value)</div>
       <small>Subscribe any time before then to keep uninterrupted access.</small>
     </div>
   </div>
@@ -139,7 +144,7 @@ else if (subscription == null && trialEndsAt.HasValue && trialEndsAt.Value > Dat
       }
       else
       {
-        <small>Next billing: @(subscription.NextBillingDate?.ToString("MMMM d, yyyy") ?? "-") - $@nextChargeAmount.ToString("N2") @subscription.Currency plus applicable taxes</small>
+        <small>Next billing: @(subscription.NextBillingDate.HasValue ? LocalDay(subscription.NextBillingDate.Value) : "-") - $@nextChargeAmount.ToString("N2") @subscription.Currency plus applicable taxes</small>
       }
       @if (nextCharge is { DiscountedCyclesLeft: > 0, RegularAmount: not null })
       {
@@ -159,7 +164,7 @@ else if (subscription == null && trialEndsAt.HasValue && trialEndsAt.Value > Dat
       }
       @if (isDeferredStart)
       {
-        <small class="d-block mt-1 text-success-emphasis"><i class="fas fa-circle-check me-1"></i>You're already paid through @subscription.NextBillingDate!.Value.ToString("MMMM d, yyyy") from your earlier plan &mdash; your upgrade covered the difference, and @(subscription.Period == IPRO.Entities.BillingPeriod.Annually ? "annual" : "monthly") billing only starts on that date.</small>
+        <small class="d-block mt-1 text-success-emphasis"><i class="fas fa-circle-check me-1"></i>You're already paid through @LocalDay(subscription.NextBillingDate!.Value) from your earlier plan &mdash; your upgrade covered the difference, and @(subscription.Period == IPRO.Entities.BillingPeriod.Annually ? "annual" : "monthly") billing only starts on that date.</small>
       }
     </div>
     <form asp-action="CancelSubscription" method="post">
@@ -185,7 +190,7 @@ else if (subscription == null && trialEndsAt.HasValue && trialEndsAt.Value > Dat
           @* New A (audit 2026-08-25): the banner the agent re-reads for days must carry the same
              disclosure as the one-time message -- the apply CANCELS the current subscription and
              PayPal requires re-approval, with access paused at Billing in between. *@
-          @:Your change to @pendingPackage.PackageName (@(pendingChange.Period == IPRO.Entities.BillingPeriod.Annually ? "annual" : "monthly") billing) will take effect on @pendingChange.EffectiveDate.ToString("MMMM d, yyyy"). On that date your current subscription ends and we'll email you to finish the switch with a quick PayPal approval; until you approve, your account pauses at this Billing page (everything is kept).
+          @:Your change to @pendingPackage.PackageName (@(pendingChange.Period == IPRO.Entities.BillingPeriod.Annually ? "annual" : "monthly") billing) will take effect on @LocalDay(pendingChange.EffectiveDate). On that date your current subscription ends and we'll email you to finish the switch with a quick PayPal approval; until you approve, your account pauses at this Billing page (everything is kept).
         }
       </small>
     </div>

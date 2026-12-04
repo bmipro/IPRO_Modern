@@ -4,7 +4,11 @@
     var questions = (ViewBag.Questions as IEnumerable<IPRO.Entities.PollQuestion>)?.ToList() ?? new List<IPRO.Entities.PollQuestion>();
     var optionsByQuestion = ViewBag.OptionsByQuestion as Dictionary<int, List<IPRO.Entities.PollOption>> ?? new Dictionary<int, List<IPRO.Entities.PollOption>>();
     var answerCounts = ViewBag.AnswerCounts as Dictionary<int, int> ?? new Dictionary<int, int>();
-    var responseRate = Model.TotalSent > 0 ? Math.Round(100.0 * Model.TotalResponded / Model.TotalSent, 1) : 0;
+    // 683 (audit 2026-11-26, W03-09): the rate is the emailed clients who answered over the clients emailed; website
+    // and share-link votes are shown on their own line below, outside the rate.
+    var emailResponses = ViewBag.EmailResponses as int? ?? 0;
+    var websiteVotes = ViewBag.WebsiteVotes as int? ?? 0;
+    var responseRate = Model.TotalSent > 0 ? Math.Round(100.0 * emailResponses / Model.TotalSent, 1) : 0;
 }
 
 <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
@@ -18,11 +22,11 @@
     }
     else
     {
-      <div class="text-muted">Sent to @Model.TotalSent &middot; @Model.TotalResponded responded (@responseRate%)</div>
+      <div class="text-muted">Sent to @Model.TotalSent &middot; @emailResponses responded (@responseRate%)</div>
     }
-    @if (Model.TotalSent > 0 && (ViewBag.WebsiteVotes as int? ?? 0) > 0)
+    @if (Model.TotalSent > 0 && websiteVotes > 0)
     {
-      <div class="text-muted small">@ViewBag.WebsiteVotes of the responses came from your website poll block or share link.</div>
+      <div class="text-muted small">Also @websiteVotes response@(websiteVotes == 1 ? "" : "s") from your website poll block or share link (not part of the rate above).</div>
     }
   </div>
   <a href="/portal/Polls/Preview/@Model.Id" class="btn btn-outline-secondary">Back to Preview</a>

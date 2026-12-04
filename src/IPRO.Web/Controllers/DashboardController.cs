@@ -100,8 +100,7 @@ public class DashboardController : Controller
             .CountAsync(f => f.Client.AgentUserId == agentId && !f.IsCompleted && f.DueAt.Date < today);
         ViewBag.TodayFollowUpCount = await _db.ClientFollowUps
             .CountAsync(f => f.Client.AgentUserId == agentId && !f.IsCompleted && f.DueAt.Date == today);
-        ViewBag.UpcomingFollowUpCount = await _db.ClientFollowUps
-            .CountAsync(f => f.Client.AgentUserId == agentId && !f.IsCompleted && f.DueAt.Date > today);
+        ViewBag.UpcomingFollowUpCount = await UpcomingFollowUpCountAsync(_db, agentId, today);
         ViewBag.FollowUps = await _db.ClientFollowUps
             .Include(f => f.Client)
             .Where(f => f.Client.AgentUserId == agentId && !f.IsCompleted)
@@ -124,6 +123,15 @@ public class DashboardController : Controller
         // 532: Refer a Friend on the Dashboard too -- advisers rarely open Profile (the owner's design).
         ViewBag.ReferralSummary = await ReferralProgram.SummaryAsync(_db, agentId);
         return View();
+    }
+
+    // 683 (audit 2026-11-26, W02-10): the card counted every later follow-up while its View Upcoming link opens
+    // the next 7 days (ClientsController.FollowUpQueue, "upcoming"); the number now counts what the link lists.
+    internal static Task<int> UpcomingFollowUpCountAsync(IPRODbContext db, int agentId, DateTime today)
+    {
+        var nextWeek = today.AddDays(7);
+        return db.ClientFollowUps
+            .CountAsync(f => f.Client.AgentUserId == agentId && !f.IsCompleted && f.DueAt.Date > today && f.DueAt.Date <= nextWeek);
     }
 
     private async Task<Dictionary<string, PackageFeatureAccess>> LoadFeatureAccessAsync(int agentId)

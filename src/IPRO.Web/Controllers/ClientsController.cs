@@ -335,7 +335,12 @@ public class ClientsController : Controller
         if (document == null) return NotFound();
 
         var clientId = document.ClientId;
-        await _blob.DeleteAsync(document.BlobUrl);
+        // 683 (audit 2026-11-26, W02-18): a file storage could not remove keeps its row, so nothing stays stored unlisted.
+        if (await _blob.RemoveFileAsync(document.BlobUrl) == BlobDeleteOutcome.Failed)
+        {
+            TempData["Error"] = "The file could not be removed from storage, so the document was kept. Please try again in a few minutes.";
+            return RedirectToAction(nameof(Details), new { id = clientId });
+        }
         _db.PortalDocuments.Remove(document);
         await _db.SaveChangesAsync();
 

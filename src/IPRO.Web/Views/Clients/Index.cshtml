@@ -15,7 +15,7 @@
             return "";
         }
 
-        return $"data-upgrade-lock=\"true\" data-upgrade-title=\"{importAccess.FeatureName}\" data-upgrade-message=\"{importAccess.UpgradeMessage}\"";
+        return IPRO.Web.Infrastructure.UpgradeLockAttributes.For(importAccess);   // 683 (audit 2026-11-26, W02-19): encoded
     }
 
     // 651: one page of the list at a time; the page links keep the search and the filters.

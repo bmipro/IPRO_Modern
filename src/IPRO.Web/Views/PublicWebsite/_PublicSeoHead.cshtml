@@ -25,6 +25,14 @@
         pageTitle = IPRO.Web.Infrastructure.AccessibilityStatement.Title(statementLanguage, siteName);
         description = IPRO.Web.Infrastructure.AccessibilityStatement.Description(statementLanguage, siteName);
     }
+    // 683 (audit 2026-11-26, W07-18): an open blog post (?post=) names itself: its own title, its summary, its own
+    // address and picture. It used to declare the blog list as its canonical page, so no post was indexed on its own.
+    var openPost = isPageNotFound || isStatement ? null : IPRO.Web.Infrastructure.PublicBlogPost.Open(Model);
+    if (openPost != null)
+    {
+        pageTitle = IPRO.Web.Infrastructure.PublicBlogPost.Title(openPost, pageTitle, siteName);
+        description = IPRO.Web.Infrastructure.PublicBlogPost.Description(openPost, description);
+    }
     var publicPath = page == null || page.IsHomePage ? "/" : $"/{page.Slug.Trim('/')}";
     // Canonical origin comes from the controller (custom domain when fully bound, else the
     // request host) so a site reachable on both its subdomain and its custom domain names ONE
@@ -32,8 +40,8 @@
     var origin = !string.IsNullOrWhiteSpace(Model.CanonicalOrigin)
         ? Model.CanonicalOrigin
         : $"{Context.Request.Scheme}://{Context.Request.Host}";
-    var canonicalUrl = origin + publicPath;
-    var imagePath = page?.Blocks.OrderBy(b => b.SortOrder).Select(b => b.ImageUrl).FirstOrDefault(url => !string.IsNullOrWhiteSpace(url));
+    var canonicalUrl = openPost == null ? origin + publicPath : origin + IPRO.Web.Infrastructure.PublicBlogPost.Address(publicPath, openPost);
+    var imagePath = !string.IsNullOrWhiteSpace(openPost?.ImageUrl) ? openPost.ImageUrl : page?.Blocks.OrderBy(b => b.SortOrder).Select(b => b.ImageUrl).FirstOrDefault(url => !string.IsNullOrWhiteSpace(url));
     imagePath = string.IsNullOrWhiteSpace(imagePath) ? website.LogoUrl : imagePath;
     var imageUrl = string.IsNullOrWhiteSpace(imagePath)
         ? string.Empty

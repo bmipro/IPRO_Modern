@@ -501,10 +501,12 @@ public class PublicWebsiteController : Controller
             return 0;
         }
 
+        // 683 (audit 2026-11-26, W07-11): only a block a visitor can see, on a published page, takes a sign-up.
         var block = await _db.WebsiteContentBlocks
             .Include(b => b.WebsitePage)
             .FirstOrDefaultAsync(b => b.Id == blockId.Value
                 && b.WebsitePage.AgentWebsiteId == website.Id
+                && b.IsVisible && b.WebsitePage.IsPublished
                 && b.BlockType == WebsiteBlockTypes.DidYouKnow);
         if (block == null)
         {
@@ -741,10 +743,14 @@ public class PublicWebsiteController : Controller
     {
         if (!blockId.HasValue) return null;
 
+        // 683 (audit 2026-11-26, W07-11): a document on a draft page, or in a block the adviser hid, is not handed out.
+        // Any block number of the site used to earn a download link, so a file not yet released (or withdrawn by
+        // hiding its block) went to anyone who posted that number.
         var block = await _db.WebsiteContentBlocks
             .Include(b => b.WebsitePage)
             .FirstOrDefaultAsync(b => b.Id == blockId.Value
                 && b.WebsitePage.AgentWebsiteId == website.Id
+                && b.IsVisible && b.WebsitePage.IsPublished
                 && b.BlockType == WebsiteBlockTypes.LeadMagnet);
         if (block == null) return null;
 
@@ -792,7 +798,19 @@ public class PublicWebsiteController : Controller
         var document = await _db.AgentDocuments.FirstOrDefaultAsync(d => d.Id == documentId && d.AgentUserId == agentUserId);
         if (document == null) return NotFound();
 
-        var stream = await _blob.DownloadAsync(document.BlobUrl);
+        // 683 (audit 2026-11-26, W07-24): storage throws for a file that is gone (it never answers null), so a
+        // document row whose file was removed sent the visitor's Download Now to the error page. Not found, as
+        // MediaController answers a missing picture.
+        Stream? stream;
+        try
+        {
+            stream = await _blob.DownloadAsync(document.BlobUrl);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Lead magnet document {DocumentId} of agent {AgentId} could not be read from storage", document.Id, agentUserId);
+            return NotFound();
+        }
         if (stream == null) return NotFound();
 
         var contentType = string.IsNullOrWhiteSpace(document.ContentType) ? "application/octet-stream" : document.ContentType;
@@ -871,6 +889,16 @@ public class PublicWebsiteController : Controller
         var postedAnswers = (model.Answers ?? new List<CustomAnswerInput>())
             .GroupBy(a => a.FieldId)
             .ToDictionary(g => g.Key, g => g.SelectMany(a => a.Values ?? new List<string>()).Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v.Trim()).ToList());
+
+        // 683 (audit 2026-11-26, W07-28): a choice question keeps only its own options BEFORE "required" is asked.
+        // Required was checked on the raw values and a made-up option was dropped afterwards, so a scripted post
+        // with "x" for a required dropdown was saved with that question missing.
+        foreach (var field in fields.Where(f => WebsiteFormFieldTypes.SupportsOptions(f.FieldType)))
+        {
+            if (!postedAnswers.TryGetValue(field.Id, out var posted)) continue;
+            var offered = options.Where(o => o.WebsiteFormFieldId == field.Id).Select(o => o.Text).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            postedAnswers[field.Id] = posted.Where(v => offered.Contains(v)).ToList();
+        }
 
         var missingRequired = fields.Where(f => f.FieldType != WebsiteFormFieldTypes.Section && f.IsRequired &&
             (!postedAnswers.TryGetValue(f.Id, out var values) || values.Count == 0)).ToList();

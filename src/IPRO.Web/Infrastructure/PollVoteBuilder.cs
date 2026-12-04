@@ -32,10 +32,10 @@ public static class PollVoteBuilder
             var questionIds = questions.Select(q => q.Id).ToList();
             var options = await db.PollOptions.AsNoTracking().Where(o => questionIds.Contains(o.PollQuestionId)).OrderBy(o => o.SortOrder).ToListAsync();
 
-            var emailedAnyone = await db.PollRecipients.AsNoTracking().AnyAsync(r => r.PollSurveyId == survey.Id && r.Source == PollRecipientSource.Email);
             var websiteVotes = await db.PollRecipients.AsNoTracking().CountAsync(r => r.PollSurveyId == survey.Id && r.Source == PollRecipientSource.Website && r.Status == PollRecipientStatus.Responded);
+            // 683 (audit 2026-11-26, W03-10): ten answers from the emailed clients, not ten of any kind (PollAnonymityFloor).
             var showResults = isOwnerPreview
-                || (survey.TotalResponded > 0 && (!emailedAnyone || survey.TotalResponded >= PollResultsBuilder.PollResultsMinResponses));
+                || await PollAnonymityFloor.AllowsAsync(db, survey, showAnonymousAtOnce: true);
 
             var data = new PollVoteBlockData
             {

@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using IPRO.DataAccess;
 using IPRO.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -46,14 +47,20 @@ public static class PollAudience
             ? PollSurveyStatus.Sent
             : PollSurveyStatus.Draft;
 
+    // 683 (batch 17 review, TODO 729 (4)): a row that was emailed: mailed, or mailed and answered. A website or
+    // share-link vote is a Responded row too, and was counted in "Sent to N" as if it had been emailed.
+    public static readonly Expression<Func<PollRecipient, bool>> Emailed = r =>
+        r.Source == PollRecipientSource.Email
+        && (r.Status == PollRecipientStatus.Sent || r.Status == PollRecipientStatus.Responded);
+
     // 683 (audit 2026-11-26, W03-13): a poll's totals, counted from its recipient rows across every send. The
     // dispatcher sets them when a send ends; a cancelled part-sent send had nobody to set them. The caller saves.
     public static async Task RefreshTotalsAsync(IPRODbContext db, PollSurvey survey, CancellationToken ct = default)
     {
         var surveyId = survey.Id;
-        survey.TotalRecipients = await db.PollRecipients.CountAsync(r => r.PollSurveyId == surveyId, ct);
-        survey.TotalSent = await db.PollRecipients.CountAsync(r => r.PollSurveyId == surveyId
-            && (r.Status == PollRecipientStatus.Sent || r.Status == PollRecipientStatus.Responded), ct);
+        // 683 (TODO 729 (4)): recipients and sent are the people the poll was emailed to, not its website voters.
+        survey.TotalRecipients = await db.PollRecipients.CountAsync(r => r.PollSurveyId == surveyId && r.Source == PollRecipientSource.Email, ct);
+        survey.TotalSent = await db.PollRecipients.Where(r => r.PollSurveyId == surveyId).CountAsync(Emailed, ct);
         survey.TotalFailed = await db.PollRecipients.CountAsync(r => r.PollSurveyId == surveyId
             && r.Status == PollRecipientStatus.Failed, ct);
     }

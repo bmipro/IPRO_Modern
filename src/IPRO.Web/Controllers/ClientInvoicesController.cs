@@ -361,7 +361,8 @@ public class ClientInvoicesController : Controller
         // the plan check sent exactly that adviser back to Billing with an upgrade message and no file. It reads
         // the adviser's own records and changes nothing.
 
-        var invoices = await BuildFilteredQuery(documentType, status, clientId, search, (await AgentDayAsync()).Today)
+        var (zone, today) = await AgentDayAsync();
+        var invoices = await BuildFilteredQuery(documentType, status, clientId, search, today)
             .OrderByDescending(i => i.IssueDate)
             .ToListAsync();
 
@@ -380,13 +381,18 @@ public class ClientInvoicesController : Controller
                 CsvEscape(invoice.TaxAmount.ToString("0.00")),
                 CsvEscape(invoice.Total.ToString("0.00")),
                 CsvEscape(invoice.Currency),
-                CsvEscape(invoice.PaidAt?.ToString("yyyy-MM-dd") ?? string.Empty),
+                CsvEscape(PaidDay(invoice, zone)),
                 CsvEscape(invoice.PaidMethod?.ToString() ?? string.Empty)));
         }
 
         var bytes = Encoding.UTF8.GetBytes(csv.ToString());
         return File(bytes, "text/csv", $"client-invoices-{DateTime.UtcNow:yyyyMMdd-HHmmss}.csv");
     }
+
+    // 683 (audit 2026-11-26, W04-09): the day a payment was recorded, in the adviser's own zone as the statement shows it.
+    // PaidAt is a UTC instant: printed as it was, a payment at 8 p.m. in Toronto on December 31 was January 1 in the file.
+    internal static string PaidDay(ClientInvoice invoice, string? zone) =>
+        invoice.PaidAt.HasValue ? AgentTimeZoneHelper.FromUtc(invoice.PaidAt.Value, zone).ToString("yyyy-MM-dd") : string.Empty;
 
     // Invoices only (not Estimates, a separate QuickBooks concept) - one row per line item, invoice
     // fields repeated per row, matching the flat-file shape QuickBooks Online's own "Import Invoices"
@@ -400,7 +406,8 @@ public class ClientInvoicesController : Controller
         var gate = await RequireClientInvoicingAccessAsync();
         if (gate != null) return gate;
 
-        var invoices = await BuildFilteredQuery("invoice", status, clientId, search, (await AgentDayAsync()).Today)
+        var (zone, today) = await AgentDayAsync();
+        var invoices = await BuildFilteredQuery("invoice", status, clientId, search, today)
             .Include(i => i.LineItems)
             .OrderByDescending(i => i.IssueDate)
             .ToListAsync();
@@ -476,7 +483,7 @@ public class ClientInvoicesController : Controller
                     CsvEscape(noItems ? string.Empty : row.Tax.ToString("0.00")),
                     CsvEscape(invoice.Currency),
                     CsvEscape(invoice.Status.ToString()),
-                    CsvEscape(invoice.PaidAt?.ToString("yyyy-MM-dd") ?? string.Empty)));
+                    CsvEscape(PaidDay(invoice, zone))));
             }
         }
 

@@ -48,7 +48,8 @@
       <div class="card border-0 shadow-sm h-100">
         <div class="card-header bg-white border-0 pt-4 px-4"><h5 class="fw-bold mb-0">When to remind</h5></div>
         <div class="card-body px-4 pb-4">
-          <p class="text-muted small">Reminders go out each morning, only for invoices that are sent and unpaid. Each stage is sent once per invoice, and no two reminders go within five days of each other, your own "Send reminder" button included.</p>
+          @* 683 (audit 2026-11-26, W04-23): the page said the button kept five days too; it keeps one (as DOCS/10 says). *@
+          <p class="text-muted small">Reminders go out each morning, only for invoices that are sent and unpaid. Each stage is sent once per invoice, and none goes within five days of an earlier reminder, one from your own "Send reminder" button included. The button itself waits one day between reminders.</p>
 
           <div class="form-check form-switch mb-3">
             <input class="form-check-input" type="checkbox" role="switch" id="BeforeDueEnabled" name="BeforeDueEnabled" value="true" checked="@Model.BeforeDueEnabled" />

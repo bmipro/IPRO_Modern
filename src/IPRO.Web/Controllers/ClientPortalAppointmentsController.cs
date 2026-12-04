@@ -33,11 +33,16 @@ public class ClientPortalAppointmentsController : Controller
         // 597 (2026-10-24): "Upcoming" is the client's own appointments -- requests the adviser scheduled
         // and has not marked done. It used to list every open follow-up on the client's record, so a
         // client could read the adviser's private to-dos and life-event reminders by their titles.
+        var agentTimeZone = await IPRO.Web.Infrastructure.AgentTimeZoneHelper.ResolveForClientAsync(_db, ClientId);
+        // 683 (audit 2026-11-26, W03-28): only from the start of today on. An appointment the adviser never ticked
+        // as done stayed under "Upcoming" for ever. DueAt is the adviser's own wall-clock time, so today is theirs.
+        var startOfToday = IPRO.Web.Infrastructure.AgentTimeZoneHelper.FromUtc(DateTime.UtcNow, agentTimeZone).Date;
         ViewBag.UpcomingAppointments = await (
             from r in _db.PortalAppointmentRequests.AsNoTracking()
             join f in _db.ClientFollowUps.AsNoTracking() on r.ClientFollowUpId equals (int?)f.Id
             where r.ClientId == ClientId && r.Status == PortalAppointmentRequestStatus.Scheduled
                 && f.ClientId == ClientId && !f.IsCompleted
+                && f.DueAt >= startOfToday
             orderby f.DueAt
             select new IPRO.Web.Models.PortalUpcomingAppointment(f.DueAt, r.Notes))
             .ToListAsync();
@@ -47,7 +52,7 @@ public class ClientPortalAppointmentsController : Controller
             .Where(r => r.ClientId == ClientId)
             .OrderByDescending(r => r.CreatedAt)
             .ToListAsync();
-        ViewBag.AgentTimeZone = await IPRO.Web.Infrastructure.AgentTimeZoneHelper.ResolveForClientAsync(_db, ClientId);   // 639: the dates on the page
+        ViewBag.AgentTimeZone = agentTimeZone;   // 639: the dates on the page
         // 606: "Scheduled ... at" is the appointment's time now (a move in Google moves it), not the first one.
         ViewBag.AppointmentTimes = await IPRO.Web.Infrastructure.PortalAppointmentTimes.CurrentAsync(_db, requests);
 

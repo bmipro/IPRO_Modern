@@ -21,6 +21,8 @@ public class ClientDocumentController : Controller
     {
         var invoice = await LoadAsync(token);
         if (invoice == null) return NotFound();
+        // 683 (audit 2026-11-26, W02-20): the page carries the client's name, address and amounts, so no search engine keeps it.
+        Response.Headers["X-Robots-Tag"] = "noindex, nofollow";
 
         // 452: the client opening the document is the strongest "they received it" signal there
         // is, and it needs nothing from the mail provider. The agent opening their own public link

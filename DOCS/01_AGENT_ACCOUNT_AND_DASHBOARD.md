@@ -128,7 +128,7 @@ The dashboard summarizes work that needs attention:
 - Total clients
 - Overdue follow-ups
 - Follow-ups due today
-- Upcoming follow-ups
+- Upcoming follow-ups (the next 7 days)
 - New and unread website leads
 - **Invoicing at a glance**, when your package includes Client Invoicing: what is outstanding, what is overdue, what was paid this month (against last month) and the average days to pay, with **Open invoices** to go to the list.
 - Recent website inquiries

@@ -24,7 +24,7 @@
             return "";
         }
 
-        return $"data-upgrade-lock=\"true\" data-upgrade-title=\"{access.FeatureName}\" data-upgrade-message=\"{access.UpgradeMessage}\"";
+        return IPRO.Web.Infrastructure.UpgradeLockAttributes.For(access);   // 683 (audit 2026-11-26, W02-19): encoded
     }
 }
 

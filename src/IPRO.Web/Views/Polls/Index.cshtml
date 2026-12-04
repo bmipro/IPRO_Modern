@@ -3,6 +3,8 @@
     ViewData["Title"] = "Polls";
     DateTime Local(DateTime utc) => IPRO.Web.Infrastructure.AgentTimeZoneHelper.FromUtc(utc, ViewBag.AgentTimeZone as string);   // 639: in the adviser's zone
     var withResponses = ViewBag.WithResponses as HashSet<int> ?? new HashSet<int>();   // 668
+    var emailedCounts = ViewBag.EmailedCounts as Dictionary<int, int> ?? new Dictionary<int, int>();   // 683 (TODO 729 (4)): emailed clients only
+    var responseSplit = ViewBag.ResponseSplit as Dictionary<int, (int Emailed, int Website)> ?? new Dictionary<int, (int Emailed, int Website)>();   // 683 (W03-09): website votes shown apart
     string StatusBadge(IPRO.Entities.PollSurveyStatus s) => s switch
     {
         IPRO.Entities.PollSurveyStatus.Sent => "bg-success-subtle text-success",
@@ -45,7 +47,14 @@
               <tr>
                 <td>@poll.Title</td>
                 <td><span class="badge rounded-pill @StatusBadge(poll.Status)">@poll.Status</span></td>
-                <td class="small text-muted">@poll.TotalSent / @poll.TotalResponded</td>
+                <td class="small text-muted">
+                  @{ var split = responseSplit.GetValueOrDefault(poll.Id); }
+                  @emailedCounts.GetValueOrDefault(poll.Id) / @(split.Website > 0 ? split.Emailed : poll.TotalResponded)
+                  @if (split.Website > 0)
+                  {
+                    <text>+ @split.Website website</text>
+                  }
+                </td>
                 <td class="small text-muted">@Local(poll.UpdatedAt).ToString("MMM d, yyyy")</td>
                 <td class="text-end">
                   <a class="btn btn-sm btn-outline-secondary" href="/portal/Polls/Preview/@poll.Id">View</a>
