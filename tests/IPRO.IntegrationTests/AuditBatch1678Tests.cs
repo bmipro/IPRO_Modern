@@ -56,6 +56,8 @@ public class AuditBatch1678Tests
     [InlineData("/PaymentsReport", false)]
     [InlineData("/Clients", false)]
     [InlineData("/ClientInvoices", false)]
+    [InlineData("/ReferAFriend", true)]
+    [InlineData("/ReferAFriend/CreditNote/7", true)]
     public void The_owner_only_areas_are_payments_calendar_own_website_domains_billing_and_team(string path, bool ownerOnly)
     {
         Assert.Equal(ownerOnly, OwnerOnlyAreas.IsOwnerOnly(path));

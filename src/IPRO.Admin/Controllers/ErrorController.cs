@@ -16,6 +16,8 @@ public class ErrorController : Controller
     [Route("error/{code:int}")]
     public IActionResult Status(int code)
     {
+        // 683 (audit 2026-11-26, W01-14): only an error status (400-599) is kept; any other number asked for is a not-found.
+        if (code < 400 || code > 599) code = StatusCodes.Status404NotFound;
         var original = HttpContext.Features.Get<IStatusCodeReExecuteFeature>()?.OriginalPath
                        ?? HttpContext.Features.Get<IExceptionHandlerPathFeature>()?.Path
                        ?? Request.Path.Value;

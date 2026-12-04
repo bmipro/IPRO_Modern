@@ -290,6 +290,24 @@ public class FormsController : Controller
         {
             ModelState.AddModelError(nameof(model.Title), "Form title is required.");
         }
+        // 683 (audit 2026-11-26, W02-13): the columns are varchar(200/2000/100/500); a longer value failed the save
+        // with an error page and every question typed was lost. Now the form comes back, as typed, with a message.
+        if (model.Title.Length > 200)
+        {
+            ModelState.AddModelError(nameof(model.Title), "The form title can be at most 200 characters.");
+        }
+        if (model.Description.Length > 2000)
+        {
+            ModelState.AddModelError(nameof(model.Description), $"The description can be at most 2,000 characters (it has {model.Description.Length:N0}).");
+        }
+        if ((model.SubmitButtonText?.Trim().Length ?? 0) > 100)
+        {
+            ModelState.AddModelError(nameof(model.SubmitButtonText), "The button text can be at most 100 characters.");
+        }
+        if ((model.SuccessMessage?.Trim().Length ?? 0) > 500)
+        {
+            ModelState.AddModelError(nameof(model.SuccessMessage), "The thank-you message can be at most 500 characters.");
+        }
 
         var fields = model.Fields ?? new List<FormFieldInput>();
         var nonSectionCount = 0;

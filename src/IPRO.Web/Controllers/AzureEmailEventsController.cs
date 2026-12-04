@@ -40,6 +40,7 @@ public class AzureEmailEventsController : Controller
     // 531: the message-id correlation, the recording and the hard-bounce suppression are shared with
     // the Amazon SES endpoint (EmailEventCorrelation), so both providers' reports land the same way.
     private readonly EmailEventCorrelation _correlation;
+    private readonly IPRODbContext _db;
     private readonly IConfiguration _configuration;
     private readonly ILogger<AzureEmailEventsController> _logger;
 
@@ -52,6 +53,7 @@ public class AzureEmailEventsController : Controller
         ILogger<AzureEmailEventsController> logger)
     {
         _correlation = new EmailEventCorrelation(db, newsletters, deliveryTracker, consent, logger);
+        _db = db;
         _configuration = configuration;
         _logger = logger;
     }
@@ -168,15 +170,20 @@ public class AzureEmailEventsController : Controller
                         continue;
                     }
 
-                    await _correlation.RecordAsync(match.Value, mapped, messageId, reason, occurredAt, "acs");
-
+                    // 683 (audit 2026-11-26, W06-14): the suppression goes first, and the provider's reason is clipped to
+                    // the column. A long diagnostic used to fail the record's save, and the suppression after it never ran.
                     if (isDelivery && ShouldSuppressOnStatus(ReadString(data, "status")))
                     {
                         await _correlation.SuppressForHardBounceAsync(match.Value, messageId, "acs");
                     }
+
+                    await _correlation.RecordAsync(match.Value, mapped, messageId, SesEmailEventsController.ClipReason(reason), occurredAt, "acs");
                 }
                 catch (Exception ex)
                 {
+                    // 683 (audit 2026-11-26, W06-14): let go of whatever the failed event left in the context. A row that
+                    // failed to save stays tracked as changed, and every later event in the batch failed on its save.
+                    _db.ChangeTracker.Clear();
                     if (ShouldSuppressOnStatus(statusForClassification))
                     {
                         suppressionEventFailed = true;
@@ -228,8 +235,11 @@ public class AzureEmailEventsController : Controller
 
     // ONLY a hard bounce. Quarantined and FilteredSpam are the receiving organisation's filter, not
     // the recipient's decision -- see the header comment.
+    // 683 (audit 2026-11-26, W06-19): Suppressed is Azure refusing an address it already holds a hard bounce for, often
+    // from a message iPro keeps no row of; it suppresses the client the same way, so the adviser is told to fix the address.
     public static bool ShouldSuppressOnStatus(string? acsStatus) =>
-        string.Equals(acsStatus?.Trim(), "Bounced", StringComparison.OrdinalIgnoreCase);
+        string.Equals(acsStatus?.Trim(), "Bounced", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(acsStatus?.Trim(), "Suppressed", StringComparison.OrdinalIgnoreCase);
 
     // 200 tells Event Grid "recorded -- never send it again". Only an unprocessed event that drives
     // suppression may withhold it.

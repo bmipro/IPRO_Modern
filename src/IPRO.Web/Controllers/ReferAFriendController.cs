@@ -27,6 +27,8 @@ public class ReferAFriendController : Controller
 
     public async Task<IActionResult> Index()
     {
+        var ownerOnly = OwnerOnlyGate();
+        if (ownerOnly != null) return ownerOnly;
         var agent = await _db.AgentUsers.AsNoTracking().FirstOrDefaultAsync(a => a.Id == AgentId);
         if (agent == null) return NotFound();
         ViewBag.Agent = agent;
@@ -37,6 +39,8 @@ public class ReferAFriendController : Controller
     // The credit note for a reward that was paid: the reward and its tax, refunded, on the invoice's design.
     public async Task<IActionResult> CreditNote(int id)
     {
+        var ownerOnly = OwnerOnlyGate();
+        if (ownerOnly != null) return ownerOnly;
         var referral = await _db.Referrals.AsNoTracking()
             .FirstOrDefaultAsync(r => r.Id == id && r.AgentUserId == AgentId && r.Stage == ReferralStages.Paid);
         if (referral == null) return NotFound();
@@ -44,5 +48,15 @@ public class ReferAFriendController : Controller
         ViewBag.Company = await BillingCompanyDetails.LoadAsync(_db, key => _configuration[key]);
         ViewBag.BackUrl = "/portal/ReferAFriend";
         return View(referral);
+    }
+
+    // 683 (audit 2026-11-26, W04-15): rewards are refunds against the owner's own iPro payments, and a credit note
+    // shows PayPal sale ids and the owner's address: the owner's billing records, which team members never open
+    // (the owner's decision 2026-08-12, "everything except Billing"). Refused here as Payments does.
+    private IActionResult? OwnerOnlyGate()
+    {
+        if (!OwnerOnlyAreas.IsTeamMember(User)) return null;
+        TempData["Error"] = OwnerOnlyAreas.Message;
+        return Redirect("/portal/Dashboard");
     }
 }

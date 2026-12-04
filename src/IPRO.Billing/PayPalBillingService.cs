@@ -1555,7 +1555,9 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
             var requestedPackage = await _uow.BillingRules.GetByIdAsync(change.RequestedBillingRuleId);
             if (requestedPackage == null) continue;
 
-            await SendDowngradeReadyToCompleteEmailAsync(change.AgentUserId, requestedPackage, change.Period);
+            // 683 (audit 2026-11-26, B01-23): the reminder is recorded as sent only when it was sent. A failed send
+            // was logged as done, so a mail outage skipped that reminder for good; now the next run tries it again.
+            if (!await SendDowngradeReadyToCompleteEmailAsync(change.AgentUserId, requestedPackage, change.Period)) continue;
             await _uow.OperateLogs.AddAsync(new OperateLog
             {
                 AgentUserId = change.AgentUserId,
@@ -1816,7 +1818,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         try
         {
             var accessToken = await GetPayPalAccessTokenAsync();
-            var client = _httpClientFactory.CreateClient();
+            var client = CreatePayPalClient();
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
             using var response = await client.PostAsync(
                 $"{_settings.BaseUrl}/v1/billing/plans/{previousPlanId}/deactivate",
@@ -2004,6 +2006,33 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
                 "Ignoring late {Incoming} delivery for subscription {SubscriptionId}: billing {BillingId} is already terminally {Current} and keeps its paid-through honor.",
                 status, subscriptionId, billing.Id, billing.Status);
             return true;
+        }
+
+        // 683 (audit 2026-11-26, B01-19): a SUSPENDED notice turns an Active subscription Failed only if PayPal says it
+        // is suspended now. A late or re-sent notice (PayPal retries for days; the dashboard can re-send old ones)
+        // arrived after the payment had recovered and locked a paying adviser out until the next charge, and the
+        // hourly check reads Active rows only, so nothing put it back. No answer from PayPal changes nothing: the
+        // hourly check asks again and applies a suspension that is real, as it already does.
+        if (status == BillingStatus.Failed && billing.Status == BillingStatus.Active && HasPayPalSettings())
+        {
+            string payPalStatus;
+            try
+            {
+                payPalStatus = (await GetPayPalSubscriptionSnapshotAsync(subscriptionId)).Status;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not read PayPal's status for subscription {SubscriptionId} on a SUSPENDED notice; the hourly check will.", subscriptionId);
+                payPalStatus = string.Empty;
+            }
+
+            if (!payPalStatus.Equals("SUSPENDED", StringComparison.OrdinalIgnoreCase))
+            {
+                _logger.LogWarning(
+                    "Ignoring SUSPENDED delivery for subscription {SubscriptionId}: PayPal reports '{PayPalStatus}', so billing {BillingId} stays Active.",
+                    subscriptionId, payPalStatus, billing.Id);
+                return true;
+            }
         }
 
         var wasPendingCheckout = billing.Status == BillingStatus.Pending &&
@@ -3102,17 +3131,32 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
             _uow.SubscriptionChanges.Update(change);
             await _uow.SaveChangesAsync();
 
-            await SendDowngradeReadyToCompleteEmailAsync(userId, requestedPackage, change.Period);
+            // 683 (B01-23): the first email is not retried on its own; a failure is said, and the day-3 reminder,
+            // recorded only once it is sent, follows it.
+            if (!await SendDowngradeReadyToCompleteEmailAsync(userId, requestedPackage, change.Period))
+            {
+                _logger.LogWarning(
+                    "The plan-change completion email for change {ChangeId} (agent {AgentUserId}) was not sent; the day-3 reminder will follow.",
+                    change.Id, userId);
+            }
             applied++;
         }
 
         return applied;
     }
 
-    private async Task SendDowngradeReadyToCompleteEmailAsync(int userId, BillingRule requestedPackage, BillingPeriod period)
+    // 683 (B01-23): says whether the email was sent, so a caller records only what went out.
+    private async Task<bool> SendDowngradeReadyToCompleteEmailAsync(int userId, BillingRule requestedPackage, BillingPeriod period)
     {
+        // 683 (batch 17 review, B01-23): returns false only when the send may work on a later try (a passing
+        // outage). A missing address or a permanent refusal is logged and counts as done, so the reminder is not
+        // retried every run for 30 days and the next reminder still goes.
         var agent = await _uow.AgentUsers.GetByIdAsync(userId);
-        if (agent == null || string.IsNullOrWhiteSpace(agent.Email)) return;
+        if (agent == null || string.IsNullOrWhiteSpace(agent.Email))
+        {
+            _logger.LogWarning("Plan-change completion email not sent: adviser {AgentId} has no email address.", userId);
+            return true;
+        }
 
         var fullName = $"{agent.FirstName} {agent.LastName}".Trim();
         // LOW-9 (wave 5): name the TERM the agent picked. A term switch names the same package on
@@ -3131,7 +3175,11 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
               </div>
             </div>
             """;
-        await _email.SendDetailedAsync(agent.Email, fullName, "Action needed: complete your IPRO Advisers plan change", html);
+        var result = await _email.SendDetailedAsync(agent.Email, fullName, "Action needed: complete your IPRO Advisers plan change", html);
+        if (result.Success) return true;
+        if (result.IsTransient) return false;
+        _logger.LogWarning("Plan-change completion email to adviser {AgentId} was refused and will not be retried: {Message}", userId, result.Message);
+        return true;
     }
 
     private string BuildBillingPageUrl() => $"{IPRO.Utility.WebAppUrlHelper.GetWebAppBaseUrl(_configuration)}/Billing";
@@ -3746,7 +3794,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         }
 
         var accessToken = await GetPayPalAccessTokenAsync();
-        var client = _httpClientFactory.CreateClient();
+        var client = CreatePayPalClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
         // WE DO THE TAX MATH; PAYPAL ONLY GETS FINISHED, TAX-INCLUSIVE PRICES (2026-08-10)
@@ -3913,7 +3961,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
     private async Task<string> CreatePayPalProductAsync(BillingRule package)
     {
         var accessToken = await GetPayPalAccessTokenAsync();
-        var client = _httpClientFactory.CreateClient();
+        var client = CreatePayPalClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         client.DefaultRequestHeaders.Add("Prefer", "return=representation");
 
@@ -3950,7 +3998,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         }
 
         var accessToken = await GetPayPalAccessTokenAsync();
-        var client = _httpClientFactory.CreateClient();
+        var client = CreatePayPalClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         client.DefaultRequestHeaders.Add("Prefer", "return=representation");
 
@@ -3981,7 +4029,9 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
                     {
                         fixed_price = new
                         {
-                            value = amount.ToString("0.00"),
+                            // 683 (audit 2026-11-26, B01-22): every amount sent to PayPal is written with a point
+                            // whatever the server's language; under fr-CA it went out as "40,00" and PayPal refused it.
+                            value = amount.ToString("0.00", CultureInfo.InvariantCulture),
                             currency_code = "CAD"
                         }
                     }
@@ -4081,7 +4131,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
     private async Task<string> CreatePromoPayPalPlanAsync(string productId, BillingRule package, BillingPeriod period, decimal discountedAmount, decimal fullAmount, int? durationCycles)
     {
         var accessToken = await GetPayPalAccessTokenAsync();
-        var client = _httpClientFactory.CreateClient();
+        var client = CreatePayPalClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         client.DefaultRequestHeaders.Add("Prefer", "return=representation");
 
@@ -4097,7 +4147,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
                 tenure_type = "TRIAL",
                 sequence = 1,
                 total_cycles = durationCycles.Value,
-                pricing_scheme = new { fixed_price = new { value = discountedAmount.ToString("0.00"), currency_code = "CAD" } }
+                pricing_scheme = new { fixed_price = new { value = discountedAmount.ToString("0.00", CultureInfo.InvariantCulture), currency_code = "CAD" } }
             });
             billingCycles.Add(new
             {
@@ -4105,7 +4155,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
                 tenure_type = "REGULAR",
                 sequence = 2,
                 total_cycles = 0,
-                pricing_scheme = new { fixed_price = new { value = fullAmount.ToString("0.00"), currency_code = "CAD" } }
+                pricing_scheme = new { fixed_price = new { value = fullAmount.ToString("0.00", CultureInfo.InvariantCulture), currency_code = "CAD" } }
             });
         }
         else
@@ -4116,7 +4166,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
                 tenure_type = "REGULAR",
                 sequence = 1,
                 total_cycles = 0,
-                pricing_scheme = new { fixed_price = new { value = discountedAmount.ToString("0.00"), currency_code = "CAD" } }
+                pricing_scheme = new { fixed_price = new { value = discountedAmount.ToString("0.00", CultureInfo.InvariantCulture), currency_code = "CAD" } }
             });
         }
 
@@ -4502,7 +4552,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         }
 
         var accessToken = await GetPayPalAccessTokenAsync();
-        var client = _httpClientFactory.CreateClient();
+        var client = CreatePayPalClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
         using var response = await client.GetAsync($"{_settings.BaseUrl}/v1/billing/subscriptions/{subscriptionId}");
@@ -4541,7 +4591,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         try
         {
             var accessToken = await GetPayPalAccessTokenAsync();
-            var client = _httpClientFactory.CreateClient();
+            var client = CreatePayPalClient();
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
             using var response = await client.GetAsync($"{_settings.BaseUrl}/v1/billing/subscriptions/{subscriptionId}");
             if (!response.IsSuccessStatusCode)
@@ -4628,7 +4678,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
     private async Task<string> CreateReferralPayPalPlanAsync(string productId, BillingRule package, BillingPeriod period, decimal cycle1Price, decimal? cycle2Price, decimal regularPrice)
     {
         var accessToken = await GetPayPalAccessTokenAsync();
-        var client = _httpClientFactory.CreateClient();
+        var client = CreatePayPalClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         client.DefaultRequestHeaders.Add("Prefer", "return=representation");
 
@@ -4680,7 +4730,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         try
         {
             var accessToken = await GetPayPalAccessTokenAsync();
-            var client = _httpClientFactory.CreateClient();
+            var client = CreatePayPalClient();
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
             var payload = new { reason };
@@ -4741,7 +4791,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
     private async Task<PayPalOrderResult> CreatePayPalOrderAsync(IPRO.Entities.Invoice invoice, string packageName, string returnUrl, string cancelUrl)
     {
         var accessToken = await GetPayPalAccessTokenAsync();
-        var client = _httpClientFactory.CreateClient();
+        var client = CreatePayPalClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
         var payload = new
@@ -4757,7 +4807,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
                     amount = new
                     {
                         currency_code = invoice.Currency,
-                        value = invoice.Total.ToString("0.00")
+                        value = invoice.Total.ToString("0.00", CultureInfo.InvariantCulture)
                     }
                 }
             },
@@ -4799,7 +4849,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         }
 
         var accessToken = await GetPayPalAccessTokenAsync();
-        var client = _httpClientFactory.CreateClient();
+        var client = CreatePayPalClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
         using var response = await client.PostAsync(
@@ -4845,7 +4895,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
 
     // 630: kept and shared until shortly before PayPal's expiry (PayPalAccessTokens), not asked for per call.
     private Task<string> GetPayPalAccessTokenAsync() =>
-        _accessTokens.GetAsync($"{_settings.BaseUrl}|{_settings.ClientId?.Trim()}", RequestPayPalAccessTokenAsync);
+        _accessTokens.GetAsync(PayPalTokenKey, RequestPayPalAccessTokenAsync);
 
     private async Task<(string Token, int ExpiresInSeconds)> RequestPayPalAccessTokenAsync()
     {
@@ -4897,7 +4947,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         }
 
         var accessToken = await GetPayPalAccessTokenAsync();
-        var client = _httpClientFactory.CreateClient();
+        var client = CreatePayPalClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
         var body = new Dictionary<string, object?>

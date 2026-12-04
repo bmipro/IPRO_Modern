@@ -19,7 +19,12 @@ body{background:linear-gradient(135deg,#1a3a6b 0%,#2563eb 100%);min-height:100vh
   <div class="text-center mb-4">
     <img src="/images/ipro-advisers-logo.png" alt="IPRO Advisers" style="height:56px;width:auto;"/>
     <h1 class="h3 fw-bold mt-3">Two-step sign-in</h1>
-    @if (byEmail)
+    @* 683 (audit 2026-11-26, W01-22): when the email did not go, the page must not say it did (the notice below says why). *@
+    @if (byEmail && (Model.Notice ?? "").Contains(IPRO.Web.Infrastructure.TwoStepMessages.CodeNotSent))
+    {
+      <p class="text-muted mb-0">Your 6-digit code goes to <strong>@Model.MaskedEmail</strong>. It works once, for 10 minutes.</p>
+    }
+    else if (byEmail)
     {
       <p class="text-muted mb-0">We emailed a 6-digit code to <strong>@Model.MaskedEmail</strong>. It works once, for 10 minutes.</p>
     }

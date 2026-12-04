@@ -293,13 +293,12 @@ public class PollDispatcher
         }
 
         // A survey can be sent more than once, so its totals span every send.
-        survey.Status = PollSurveyStatus.Sent;
-        survey.SentAt ??= now;
-        survey.TotalRecipients = await _db.PollRecipients.CountAsync(r => r.PollSurveyId == survey.Id);
-        survey.TotalSent = await _db.PollRecipients.CountAsync(r => r.PollSurveyId == survey.Id
-            && (r.Status == PollRecipientStatus.Sent || r.Status == PollRecipientStatus.Responded));
-        survey.TotalFailed = await _db.PollRecipients.CountAsync(r => r.PollSurveyId == survey.Id
-            && r.Status == PollRecipientStatus.Failed);
+        // 683 (audit 2026-11-26, W03-12): the poll was marked Sent, and locked, also when this send mailed nobody
+        // (one client, who had unsubscribed), so the adviser had to duplicate it to try again. It now goes to
+        // where it rests: Sent once anyone was mailed by any send of it, else back to Draft.
+        survey.Status = sendSent > 0 ? PollSurveyStatus.Sent : await PollAudience.RestingStatusAsync(_db, survey.Id);
+        if (survey.Status == PollSurveyStatus.Sent) survey.SentAt ??= now;
+        await PollAudience.RefreshTotalsAsync(_db, survey);
         await _db.SaveChangesAsync();
 
         _logger.LogInformation(

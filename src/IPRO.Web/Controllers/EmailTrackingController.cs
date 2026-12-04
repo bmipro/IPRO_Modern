@@ -96,7 +96,59 @@ public class EmailTrackingController : Controller
         {
             return StatusCode(StatusCodes.Status410Gone, "This link is no longer available.");
         }
-        return Redirect(u);
+        // 683 (audit 2026-11-26, W06-12): the address in the Location header must be ASCII. A link to an accented page
+        // (example.ca/a-propos with an accent) answered 500, because the server refuses a header with such a character.
+        return Redirect(AsciiLocation(u));
+    }
+
+    // 683 (W06-12): the same address in the form a browser sends: the host in Punycode, the rest percent-encoded.
+    // An all-ASCII address goes out exactly as it was signed, character for character.
+    public static string AsciiLocation(string target)
+    {
+        if (IsAscii(target)) return target;
+        var trimmed = target.Trim();
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)) return EscapeNonAscii(trimmed);
+
+        var userInfo = uri.GetComponents(UriComponents.UserInfo, UriFormat.UriEscaped);
+        var host = uri.HostNameType == UriHostNameType.IPv6 ? uri.Host : uri.IdnHost;
+        var built = uri.Scheme + "://"
+            + (userInfo.Length > 0 ? userInfo + "@" : string.Empty)
+            + host
+            + (uri.IsDefaultPort ? string.Empty : ":" + uri.Port.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            + uri.GetComponents(UriComponents.PathAndQuery | UriComponents.Fragment, UriFormat.UriEscaped);
+        // Whatever Uri left as it was is percent-encoded here, so the header can never carry a non-ASCII character.
+        return EscapeNonAscii(built);
+    }
+
+    private static bool IsAscii(string value)
+    {
+        foreach (var ch in value)
+        {
+            if (ch > 0x7F) return false;
+        }
+        return true;
+    }
+
+    private static string EscapeNonAscii(string value)
+    {
+        var sb = new System.Text.StringBuilder(value.Length);
+        var i = 0;
+        while (i < value.Length)
+        {
+            if (value[i] <= 0x7F)
+            {
+                sb.Append(value[i]);
+                i++;
+                continue;
+            }
+            var start = i;
+            while (i < value.Length && value[i] > 0x7F) i++;
+            foreach (var b in System.Text.Encoding.UTF8.GetBytes(value.Substring(start, i - start)))
+            {
+                sb.Append('%').Append(b.ToString("X2", System.Globalization.CultureInfo.InvariantCulture));
+            }
+        }
+        return sb.ToString();
     }
 
     // Mail clients and their image proxies cache aggressively; a cached pixel is an open that is

@@ -511,6 +511,7 @@ public class ClientInvoicesController : Controller
         {
             ModelState.AddModelError(string.Empty, "Add at least one line item.");
         }
+        CheckFitsTheColumns(model);
         if (!ModelState.IsValid)
         {
             await LoadClientsAsync();
@@ -603,6 +604,7 @@ public class ClientInvoicesController : Controller
         {
             ModelState.AddModelError(string.Empty, "Add at least one line item.");
         }
+        CheckFitsTheColumns(model);
         if (!ModelState.IsValid)
         {
             await LoadClientsAsync();
@@ -877,6 +879,44 @@ public class ClientInvoicesController : Controller
     }
 
     // 566: one discount on the whole document, when that is where the editor says the discount is.
+    // 683 (audit 2026-11-26, W04-19): a line's description is varchar(500), the notes varchar(2000) and every amount
+    // decimal(10,2); a longer text or a bigger figure failed the save with an error page and the typed document was
+    // lost. Now the form comes back, as typed, with a message. The total is checked with room for the highest tax.
+    private const int MaxLineDescription = 500, MaxNotes = 2000;
+    private const decimal MaxAmount = 99_999_999.99m;
+
+    private void CheckFitsTheColumns(ClientInvoiceEditViewModel model)
+    {
+        var notes = model.Notes?.Trim() ?? string.Empty;
+        if (notes.Length > MaxNotes)
+        {
+            ModelState.AddModelError(nameof(model.Notes), $"The notes can be at most {MaxNotes:N0} characters (they have {notes.Length:N0}).");
+        }
+        var tooBig = Math.Abs(model.DiscountValue ?? 0m) > MaxAmount;
+        var lines = model.LineItems ?? new List<ClientInvoiceLineItemInputModel>();
+        var gross = 0m;
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var line = lines[i];
+            var description = line.Description?.Trim() ?? string.Empty;
+            if (description.Length == 0) continue;   // a line with no description is not saved
+            if (description.Length > MaxLineDescription)
+            {
+                ModelState.AddModelError($"LineItems[{i}].Description", $"Line {i + 1}: a description can be at most {MaxLineDescription} characters (it has {description.Length:N0}). Put the rest in the notes.");
+            }
+            if (Math.Abs(line.Quantity) > MaxAmount || Math.Abs(line.UnitPrice) > MaxAmount || Math.Abs(line.DiscountValue ?? 0m) > MaxAmount)
+            {
+                tooBig = true;
+                continue;
+            }
+            gross += Math.Abs(ClientInvoiceMath.LineGross(line.Quantity, line.UnitPrice));   // a quantity of 0 is saved as 1 (batch 17 review)
+        }
+        if (tooBig || gross * 1.2m > MaxAmount)
+        {
+            ModelState.AddModelError(string.Empty, "An amount is larger than an invoice can hold. Check the quantities and prices.");
+        }
+    }
+
     private static void ApplyDiscount(ClientInvoice invoice, ClientInvoiceEditViewModel model)
     {
         var typed = model.DiscountValue ?? 0m;

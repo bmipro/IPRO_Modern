@@ -98,7 +98,11 @@ public class AccountController : Controller
         // 593: with two-step sign-in on, the right password is half of it: on to the code page, signed in
         // to nothing yet (unless this browser is remembered for the account).
         var twoStep = await _twoStep.AfterPasswordAsync(HttpContext, TwoStepAccount.Adviser(user.Id), user.PasswordHash, rememberMe, returnUrl);
-        if (twoStep.Next != null) return twoStep.Next;
+        if (twoStep.Next != null)
+        {
+            if (EmailedCodeNotice(twoStep) is { } notice) TempData["TwoStepNotice"] = notice;   // 683 (W01-22)
+            return twoStep.Next;
+        }
         var props = PortalSignIn.Session(rememberMe);
         await SignInAgentAsync(user, props, twoStep.Stamp);
         KnownBrowsers.Remember(HttpContext, new SignInAccount(SignInAccountKind.Adviser, user.Id), user.PasswordHash);   // 683 (D02-04)
@@ -147,7 +151,7 @@ public class AccountController : Controller
                 // Fired without awaiting so the response time is identical whether or not the
                 // account exists - awaiting it here would leak account existence via timing even
                 // though the response body is the same either way.
-                QueuePasswordResetEmail(agent.Email, fullName, html);
+                QueuePasswordResetEmail(agent.Id, agent.Email, fullName, html);
             }
         }
 
@@ -159,7 +163,9 @@ public class AccountController : Controller
         return RedirectToAction(nameof(ForgotPasswordConfirmation));
     }
 
-    private void QueuePasswordResetEmail(string toEmail, string fullName, string html)
+    // 683 (audit 2026-11-26, W01-24): the log names the adviser by id, never by email address; the sign-in lock and
+    // the two-step code already do, and a log line stays in the container log and Application Insights.
+    private void QueuePasswordResetEmail(int agentId, string toEmail, string fullName, string html)
     {
         _ = Task.Run(async () =>
         {
@@ -173,12 +179,12 @@ public class AccountController : Controller
                     var emailSent = await email.SendDetailedAsync(toEmail, fullName, "Reset your IPRO Advisers password", html);
                     if (!emailSent.Success)
                     {
-                        logger.LogWarning("Password reset email was not sent to {Email}: {Message}", toEmail, emailSent.Message);
+                        logger.LogWarning("Password reset email was not sent to adviser {AgentId}: {Message}", agentId, emailSent.Message);
                     }
                 }
                 catch (Exception ex)
                 {
-                    logger.LogError(ex, "Password reset email failed for {Email}", toEmail);
+                    logger.LogError(ex, "Password reset email failed for adviser {AgentId}", agentId);
                 }
             }
             catch
@@ -241,7 +247,9 @@ public class AccountController : Controller
             var twoStep = await _twoStep.AfterPasswordAsync(HttpContext, TwoStepAccount.Adviser(user.Id), user.PasswordHash, false, null);
             if (twoStep.Next != null)
             {
-                TempData["TwoStepNotice"] = "Your new password is saved. Type your code to finish signing in.";
+                TempData["TwoStepNotice"] = EmailedCodeNotice(twoStep) is { } notice
+                    ? "Your new password is saved. " + notice   // 683 (W01-22): no code went out; say so
+                    : "Your new password is saved. Type your code to finish signing in.";
                 return twoStep.Next;
             }
             var props = new AuthenticationProperties
@@ -464,7 +472,8 @@ public class AccountController : Controller
                     .Where(c => c.Id == trialInvite.Id)
                     .ExecuteUpdateAsync(s => s.SetProperty(c => c.RedemptionCount, c => c.RedemptionCount - 1));
             }
-            _logger.LogError(ex, "Registration failed for {Email}", model.Email);
+            // 683 (audit 2026-11-26, W01-24): no email address in the log; the account was never made, so there is no id.
+            _logger.LogError(ex, "Registration failed for a new sign-up; the account was not created.");
             ModelState.AddModelError("", "We could not complete the registration. Please check the form and try again.");
             return await RerenderRegisterAsync(model);
         }
@@ -539,7 +548,7 @@ public class AccountController : Controller
             var emailSent = await SignupWelcome.SendAsync(_db, _email, _configuration, agent, model.KeepOwnWebsite);
             if (!emailSent)
             {
-                _logger.LogWarning("Registration welcome email was not sent to {Email}", agent.Email);
+                _logger.LogWarning("Registration welcome email was not sent to new adviser {AgentId}", agent.Id);   // 683 (W01-24)
             }
         }
 
@@ -862,6 +871,13 @@ public class AccountController : Controller
         agent.FirstName = model.FirstName;
         agent.LastName = model.LastName;
         agent.Email = model.Email;
+        if (emailChanging)
+        {
+            // 683 (audit 2026-11-26, W01-08): a reset link sent to the old address (perhaps a mailbox someone else now
+            // reads, the reason to move) must not still set a new password; the new address can ask for a new one.
+            agent.PasswordResetToken = null;
+            agent.PasswordResetTokenExpiresAt = null;
+        }
         agent.Designation = model.Designation ?? "";
         agent.CompanyName = model.CompanyName;
         agent.CompanyAddress = model.CompanyAddress ?? "";
@@ -1093,6 +1109,10 @@ public class AccountController : Controller
 
         member.PasswordHash = _teamHasher.HashPassword(member, newPassword);
         member.MustChangePassword = false;
+        // 683 (audit 2026-11-26, W01-08): a sign-in link from My Team sets a password too; once the person has chosen
+        // a new one, an older link still waiting in an inbox must not replace it.
+        member.SignInLinkHash = null;
+        member.SignInLinkExpiresAt = null;
         // Tracked (GetByIdAsync): these columns only. Update() wrote the whole row (593: a request that read
         // it before a password change could write the old hash back).
         await _uow.SaveChangesAsync();
@@ -1131,7 +1151,9 @@ public class AccountController : Controller
     [HttpGet, ActionName("Logout")]
     public IActionResult LogoutPage() =>
         User.Identity?.IsAuthenticated == true ? Redirect("/portal/Dashboard") : RedirectToAction("Login");
-    public IActionResult AccessDenied() => View();
+    // 683 (audit 2026-11-26, W01-06): there is no Account/AccessDenied view, so View() threw and a refused action
+    // (Forbid() sends people here) showed a 500. A bare 403 gets the branded status page (UseStatusCodePagesWithReExecute).
+    public IActionResult AccessDenied() => StatusCode(StatusCodes.Status403Forbidden);
 
     private void SetRegistrationVerifyCode()
     {
@@ -1254,6 +1276,16 @@ public class AccountController : Controller
         return KnownBrowsers.Marks(HttpContext, accounts);
     }
 
+    // 683 (audit 2026-11-26, W01-22): with emailed codes, the gate sends one by itself after the password. When none
+    // went (one a minute and five an hour, or the email failed), the code page said "We emailed a code" anyway and
+    // the person waited for nothing; now it says why (TwoStepController.SendCode words it the same way).
+    private static string? EmailedCodeNotice(TwoStepGate.Decision twoStep) => twoStep.EmailCode switch
+    {
+        TwoStepGate.EmailCodeResult.TooSoon => TwoStepMessages.CodeTooSoon,
+        TwoStepGate.EmailCodeResult.NotSent => TwoStepMessages.CodeNotSent,
+        _ => null
+    };
+
     // 583: a lock this attempt set is logged at Warning, and its holder gets the one email.
     private void NoteLocks(SignInAttempt attempt, SignInDoor door)
     {
@@ -1267,7 +1299,11 @@ public class AccountController : Controller
 
         // 593: a team member's own two-step sign-in, exactly as the adviser's (TwoStepController finishes it).
         var twoStep = await _twoStep.AfterPasswordAsync(HttpContext, TwoStepAccount.Member(member.AgentUserId, member.Id), member.PasswordHash, rememberMe, returnUrl);
-        if (twoStep.Next != null) return twoStep.Next;
+        if (twoStep.Next != null)
+        {
+            if (EmailedCodeNotice(twoStep) is { } notice) TempData["TwoStepNotice"] = notice;   // 683 (W01-22)
+            return twoStep.Next;
+        }
 
         // Tracked since FindTeamMemberForSignInAsync: only this column is written (an Update() of the
         // member would write its owner's whole row back too, through the navigation).

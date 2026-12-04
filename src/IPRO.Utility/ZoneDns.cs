@@ -9,8 +9,8 @@ namespace IPRO.Utility;
 // 595: one question put straight to a zone's own name servers, over TCP (RFC 7766), and the answer read.
 //
 // Why not the public resolvers the domain check asks (dns.google, cloudflare-dns.com)? They remember a "no such
-// record" for the zone's negative TTL: ten minutes at GoDaddy (SOA minimum 600, read on drhug.ca and
-// maison1850.com on 2026-10-21), three hours elsewhere (ops/domain-switch/dns-check.sh). A setup guide that asks
+// record" for the zone's negative TTL: ten minutes at GoDaddy (SOA minimum 600, read on two
+// advisers' GoDaddy zones on 2026-10-21), three hours elsewhere (ops/domain-switch/dns-check.sh). A setup guide that asks
 // every twenty seconds always asks before the adviser has saved the record, so through a resolver the step would
 // sit unticked for that long after it was done. The zone's own servers answer what is there now.
 //

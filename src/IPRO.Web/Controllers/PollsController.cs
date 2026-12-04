@@ -376,7 +376,9 @@ public class PollsController : Controller
             return RedirectToAction(nameof(Preview), new { id = survey.Id });
         }
 
-        TempData["Success"] = $"Poll send scheduled for {localSendAt:MMM d, yyyy h:mm tt} {GetShortTimeZoneLabel(agentTimeZone)}.";
+        // 683 (audit 2026-11-26, W03-16): said from the time stored, so a time in the hour skipped in March reads as
+        // the time it was moved to (AgentLocalTime.ToUtc); any other time reads exactly as it was typed.
+        TempData["Success"] = $"Poll send scheduled for {AgentTimeZoneHelper.FromUtc(send.ScheduledAt, agentTimeZone):MMM d, yyyy h:mm tt} {GetShortTimeZoneLabel(agentTimeZone)}.";
         return RedirectToAction(nameof(Preview), new { id = survey.Id });
     }
 
@@ -404,6 +406,16 @@ public class PollsController : Controller
             return RedirectToAction(nameof(Preview), new { id = pollSurveyId });
         }
         IPRO.DataAccess.SendClaims.ForgetTracked<PollSend>(_db, sendId);
+        // 683 (batch 17 review, W03-13): a paused send keeps its unmailed rows Queued; once cancelled they would count as
+        // "already sent" and every later send of the poll would skip those clients. They are marked not sent, the way
+        // the dispatcher marks a failed send's rows.
+        var notSentAt = DateTime.UtcNow;
+        await _db.PollRecipients
+            .Where(r => r.PollSendId == sendId && r.Status == PollRecipientStatus.Queued)
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(r => r.Status, PollRecipientStatus.Failed)
+                .SetProperty(r => r.FailureReason, "Not sent: the send was cancelled")
+                .SetProperty(r => r.UpdatedAt, notSentAt));
 
         // 685: with no other send of the poll waiting or going out, the poll goes back to where it rests: Sent
         // when an earlier send reached people (it stays locked and can go to more), else Draft. It used to stay
@@ -413,9 +425,17 @@ public class PollsController : Controller
         if (!anotherUnderWay)
         {
             var survey = await _db.PollSurveys.FirstOrDefaultAsync(p => p.Id == pollSurveyId);
-            if (survey != null && survey.Status == PollSurveyStatus.Scheduled)
+            // 683 (audit 2026-11-26, W03-13): a send paused by the provider's limit goes back to Scheduled with part
+            // of its list mailed, while its poll stays Sending; cancelled then, the poll stayed Sending for good
+            // (no edit, no send, no delete) with 0 sent in its totals, so Results called the emailed answers
+            // website votes. The poll is now put back to where it rests from Sending too, and its totals are
+            // counted again from the recipient rows, the way the dispatcher counts them.
+            if (survey != null && (survey.Status == PollSurveyStatus.Scheduled || survey.Status == PollSurveyStatus.Sending))
             {
                 survey.Status = await PollAudience.RestingStatusAsync(_db, pollSurveyId);
+                if (survey.Status == PollSurveyStatus.Sent && survey.SentAt == null)
+                    survey.SentAt = await _db.PollRecipients.Where(r => r.PollSurveyId == pollSurveyId && r.SentAt != null).MinAsync(r => r.SentAt);
+                await PollAudience.RefreshTotalsAsync(_db, survey);
                 await _db.SaveChangesAsync();
             }
         }

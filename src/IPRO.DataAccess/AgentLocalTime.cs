@@ -48,6 +48,16 @@ public static class AgentLocalTime
     {
         var zone = FindTimeZone(agentTimeZone);
         var unspecified = DateTime.SpecifyKind(localDateTime, DateTimeKind.Unspecified);
+        // 683 (audit 2026-11-26, D01-15 and W03-16): a wall-clock time in the hour skipped when clocks go forward
+        // (2:30 a.m. on the second Sunday of March) does not exist, and ConvertTimeToUtc threw on it, so scheduling
+        // a newsletter, poll, e-card or e-letter for it showed an error page. Such a time is now read with the
+        // offset in force just before the clocks moved: it moves forward by the length of the gap (2:30 a.m.
+        // becomes 3:30 a.m. daylight time), the instant a clock that had not jumped would show.
+        if (zone.IsInvalidTime(unspecified))
+        {
+            var offsetBeforeTheGap = zone.GetUtcOffset(unspecified.AddDays(-1));
+            return DateTime.SpecifyKind(unspecified - offsetBeforeTheGap, DateTimeKind.Utc);
+        }
         return TimeZoneInfo.ConvertTimeToUtc(unspecified, zone);
     }
 

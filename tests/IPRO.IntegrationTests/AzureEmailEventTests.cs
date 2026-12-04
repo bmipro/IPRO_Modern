@@ -78,7 +78,6 @@ public class AzureEmailEventTests
 
     [Theory]
     [InlineData("Delivered")]
-    [InlineData("Suppressed")]
     [InlineData("Failed")]
     [InlineData("Expanded")]
     public void Nothing_else_suppresses(string status)

@@ -114,6 +114,10 @@ public class TeamController : Controller
         var temporaryPassword = EncryptionService.GenerateToken(12);
         member.PasswordHash = _hasher.HashPassword(member, temporaryPassword);
         member.MustChangePassword = true;
+        // 683 (audit 2026-11-26, W01-08): the owner has just set a new password; an emailed sign-in link from before
+        // must not set another one over it.
+        member.SignInLinkHash = null;
+        member.SignInLinkExpiresAt = null;
         // Tracked (GetByIdAsync): these columns only (593: Update() wrote the whole row, so a request that
         // read it before a password change could write the old hash back).
         await _uow.SaveChangesAsync();

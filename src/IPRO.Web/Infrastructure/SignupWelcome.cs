@@ -77,7 +77,7 @@ public static class SignupWelcome
         var agent = await db.AgentUsers.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentUserId);
         if (agent == null) return false;
         var sent = await SendAsync(db, email, configuration, agent, await OwnWebsitePreference.IsChosenAsync(db, agentUserId));
-        if (!sent) logger?.LogWarning("Registration welcome email was not sent to {Email}", agent.Email);
+        if (!sent) logger?.LogWarning("Registration welcome email was not sent to new adviser {AgentId}", agent.Id);   // 683 (W01-24)
         return sent;
     }
 

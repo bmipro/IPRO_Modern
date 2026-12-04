@@ -120,7 +120,7 @@ public class AzureEmailService : IEmailService
             // minute when it does not say), so the next hundred attempts are not a hundred more 429s.
             if (ex.Status == 429) _gate.ReportThrottled(RetryAfter(ex));
             var failureMessage = $"Azure email rejected the send. Status: {ex.Status}. {Summarize(ex.Message)}";
-            return ex.Status is 429 or 401 or 403 || ex.Status >= 500 || ex.Status == 0
+            return ex.Status is 429 or 401 or 403 || ex.Status >= 500 || ex.Status == 0 || IsSenderLevelRejection(ex)
                 ? EmailSendResult.FailedTransient(failureMessage)
                 : EmailSendResult.Failed(failureMessage);
         }
@@ -218,6 +218,19 @@ public class AzureEmailService : IEmailService
     private bool IsConfigured() =>
         !string.IsNullOrWhiteSpace(_settings.AzureCommunicationConnectionString)
         && _settings.AzureCommunicationConnectionString.Contains("endpoint=", StringComparison.OrdinalIgnoreCase);
+
+    // 683 (audit 2026-11-26, W06-18): a fault in iPro's own sending set-up, not in the recipient, so the send waits for the fix
+    // instead of failing every recipient for good. Azure answers 404 when the sender domain is not linked to the account
+    // (DomainNotLinked), and names a sender it does not know (InvalidSenderUserName); both are fixed in settings, like a
+    // missing key. Every other 4xx stays the recipient's or the message's, as before.
+    private static readonly HashSet<string> SenderLevelErrorCodes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "DomainNotLinked",
+        "InvalidSenderUserName",
+    };
+
+    internal static bool IsSenderLevelRejection(RequestFailedException ex) =>
+        ex.Status == 404 || (!string.IsNullOrWhiteSpace(ex.ErrorCode) && SenderLevelErrorCodes.Contains(ex.ErrorCode));
 
     // The Retry-After header on a throttled response, in seconds; null when absent or unreadable.
     private static TimeSpan? RetryAfter(RequestFailedException ex)

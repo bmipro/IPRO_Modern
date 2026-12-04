@@ -89,6 +89,12 @@ public class SupportController : Controller
         {
             ModelState.AddModelError("subject", "Subject is required.");
         }
+        // 683 (audit 2026-11-26, W02-14): SupportTickets.Subject is varchar(200); a longer subject failed the save with
+        // an error page and the typed message was lost. Now the form comes back, as typed, with a message.
+        else if (subject.Length > 200)
+        {
+            ModelState.AddModelError("subject", $"The subject can be at most 200 characters (it has {subject.Length:N0}). Put the details in the box below.");
+        }
         if (string.IsNullOrWhiteSpace(message))
         {
             ModelState.AddModelError("message", "Please describe your issue.");

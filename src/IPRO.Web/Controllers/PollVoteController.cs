@@ -138,28 +138,52 @@ public class PollVoteController : Controller
             return View();
         }
 
-        foreach (var answer in answers.DistinctBy(a => a.QuestionId))
+        // 683 (audit 2026-11-26, W03-11): the counters were read, then written back as an absolute number, so two
+        // answers arriving together both wrote 8 over 7 and one was lost. The recipient is now claimed by ONE
+        // conditional update (a second press of Submit matches nothing and is told it has voted), and the poll's
+        // and the send's counters are added to by the database itself, all in one transaction.
+        await using (var voting = await _db.Database.BeginTransactionAsync())
         {
-            _db.PollAnswers.Add(new PollAnswer
+            var now = DateTime.UtcNow;
+            var recipientId = recipient.Id;
+            var claimed = await _db.PollRecipients
+                .Where(r => r.Id == recipientId && r.Status != PollRecipientStatus.Responded)
+                .ExecuteUpdateAsync(u => u
+                    .SetProperty(r => r.Status, PollRecipientStatus.Responded)
+                    .SetProperty(r => r.RespondedAt, now)
+                    .SetProperty(r => r.UpdatedAt, now));
+            if (claimed != 1)
             {
-                PollRecipientId = recipient.Id,
-                PollQuestionId = answer.QuestionId,
-                PollOptionId = answer.OptionId
-            });
+                await voting.RollbackAsync();
+                ViewBag.State = "already-voted";
+                ViewBag.AgentSiteUrl = await ResolveAgentSiteUrlAsync(survey.AgentUserId);
+                return View();
+            }
+
+            foreach (var answer in answers.DistinctBy(a => a.QuestionId))
+            {
+                _db.PollAnswers.Add(new PollAnswer
+                {
+                    PollRecipientId = recipient.Id,
+                    PollQuestionId = answer.QuestionId,
+                    PollOptionId = answer.OptionId
+                });
+            }
+            await _db.SaveChangesAsync();
+
+            var surveyId = survey.Id;
+            await _db.PollSurveys.Where(s => s.Id == surveyId)
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.TotalResponded, s => s.TotalResponded + 1));
+            if (recipient.PollSendId is int sendId)
+            {
+                await _db.PollSends.Where(s => s.Id == sendId)
+                    .ExecuteUpdateAsync(u => u.SetProperty(s => s.TotalResponded, s => s.TotalResponded + 1));
+            }
+            await voting.CommitAsync();
         }
-
-        recipient.Status = PollRecipientStatus.Responded;
-        recipient.RespondedAt = DateTime.UtcNow;
-        recipient.UpdatedAt = DateTime.UtcNow;
-
-        survey.TotalResponded += 1;
-        if (recipient.PollSendId.HasValue)
-        {
-            var send = await _db.PollSends.FirstOrDefaultAsync(s => s.Id == recipient.PollSendId.Value);
-            if (send != null) send.TotalResponded += 1;
-        }
-
-        await _db.SaveChangesAsync();
+        // The tracked rows as the updates left them, for anything later on this request.
+        await _db.Entry(recipient).ReloadAsync();
+        await _db.Entry(survey).ReloadAsync();
 
         ViewBag.State = "submitted";
         ViewBag.AgentSiteUrl = await ResolveAgentSiteUrlAsync(survey.AgentUserId);
@@ -228,8 +252,14 @@ public class PollVoteController : Controller
         await _db.SaveChangesAsync();
         foreach (var a in answers)
             _db.PollAnswers.Add(new PollAnswer { PollRecipientId = recipient.Id, PollQuestionId = a.QuestionId, PollOptionId = a.OptionId });
-        survey.TotalResponded += 1;
         await _db.SaveChangesAsync();
+        // 683 (audit 2026-11-26, W03-11): added to by the database, not written back from this request's read, so
+        // two visitors voting at the same moment are both counted. The tracked row is then read again, for the
+        // results a later page of the same request shows.
+        var votedSurveyId = survey.Id;
+        await _db.PollSurveys.Where(s => s.Id == votedSurveyId)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.TotalResponded, s => s.TotalResponded + 1));
+        await _db.Entry(survey).ReloadAsync();
 
         IPRO.Web.Infrastructure.PollVoteCookies.Append(Request, Response, survey.Id);
         return "thanks";

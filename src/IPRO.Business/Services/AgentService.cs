@@ -78,6 +78,10 @@ public class AgentService : IAgentService
         user.PasswordHash = _hasher.HashPassword(user, plainPassword);
         user.MustChangePassword = false;
         user.PasswordChangedAt = DateTime.UtcNow;
+        // 683 (audit 2026-11-26, W01-08): a reset link asked for before this change would still set a password over
+        // the one just chosen, for up to an hour; a new password ends it, as a used link does.
+        user.PasswordResetToken = null;
+        user.PasswordResetTokenExpiresAt = null;
         await _uow.SaveChangesAsync();   // tracked: these columns only (593, UpdateAsync)
         // 583: a new password unlocks sign-in at once.
         await SignInLockout.ClearAsync(_uow.Context, new SignInAccount(SignInAccountKind.Adviser, id), DateTime.UtcNow);

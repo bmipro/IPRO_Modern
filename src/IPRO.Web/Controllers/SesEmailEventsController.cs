@@ -137,6 +137,18 @@ public class SesEmailEventsController : Controller
     private static bool IsPermanent(string? bounceType) =>
         string.Equals(bounceType?.Trim(), "Permanent", StringComparison.OrdinalIgnoreCase);
 
+    // 683 (audit 2026-11-26, W06-14): the longest reason the recipient tables keep (varchar(1000); invoice emails clip
+    // their own to 500). Shared with the Azure endpoint, whose status messages go into the same columns.
+    public const int ReasonMaxLength = 1000;
+
+    public static string ClipReason(string? reason)
+    {
+        if (string.IsNullOrEmpty(reason) || reason.Length <= ReasonMaxLength) return reason ?? string.Empty;
+        // Never half a character: a cut between a surrogate pair would leave an invalid one at the end.
+        var cut = char.IsHighSurrogate(reason[ReasonMaxLength - 1]) ? ReasonMaxLength - 1 : ReasonMaxLength;
+        return reason[..cut];
+    }
+
     // ---- one SES event --------------------------------------------------------------------------------
 
     // True to acknowledge. False only when a bounce or complaint could not be processed.
@@ -180,8 +192,11 @@ public class SesEmailEventsController : Controller
                 }
 
                 var (reason, occurredAt) = Details(root, eventType, mail);
-                await _correlation.RecordAsync(match.Value, mapped, messageId, reason, occurredAt, "ses");
+                // 683 (audit 2026-11-26, W06-14): the suppression goes first, and the reason is clipped to the column. A
+                // diagnostic over 1,000 characters failed the record's save on every redelivery, so the address that does
+                // not exist was never suppressed.
                 if (hardBounce) await _correlation.SuppressForHardBounceAsync(match.Value, messageId, "ses");
+                await _correlation.RecordAsync(match.Value, mapped, messageId, ClipReason(reason), occurredAt, "ses");
                 return true;
             }
             catch (Exception ex)

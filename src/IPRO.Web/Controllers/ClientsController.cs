@@ -472,10 +472,12 @@ public class ClientsController : Controller
 
         var today = AgentTimeZoneHelper.FromUtc(DateTime.UtcNow, await AgentTimeZoneHelper.ResolveForAgentAsync(_db, AgentId)).Date;   // 518: the agent's day
         ViewBag.Today = today;
-        var selectedMonth = new DateTime(
-            year.GetValueOrDefault(today.Year),
-            month.GetValueOrDefault(today.Month),
-            1);
+        // 683 (audit 2026-11-26, W02-12): a month outside 1-12 or a year outside 2000-2100 (a mistyped or stale link)
+        // threw in new DateTime or AddMonths and answered 500; such a link now opens this month.
+        var validMonth = (year is null or (>= 2000 and <= 2100)) && (month is null or (>= 1 and <= 12));
+        var selectedMonth = validMonth
+            ? new DateTime(year.GetValueOrDefault(today.Year), month.GetValueOrDefault(today.Month), 1)
+            : new DateTime(today.Year, today.Month, 1);
         var monthStart = selectedMonth.Date;
         var monthEnd = monthStart.AddMonths(1);
 

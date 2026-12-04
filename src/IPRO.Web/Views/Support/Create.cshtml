@@ -8,12 +8,12 @@
 
 <div class="card border-0 shadow-sm" style="max-width:720px">
   <div class="card-body p-4">
-    <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+    <div asp-validation-summary="All" class="alert alert-danger" style="@(ViewData.ModelState.IsValid ? "display:none" : "")"></div>
     <form method="post" action="/portal/Support/Create">
       @Html.AntiForgeryToken()
       <div class="mb-3">
         <label for="f-subject" class="form-label fw-semibold">Subject</label>
-        <input id="f-subject" name="subject" class="form-control" value="@ViewBag.Subject" placeholder="A short summary of your issue" required />
+        <input id="f-subject" name="subject" class="form-control" value="@ViewBag.Subject" maxlength="200" placeholder="A short summary of your issue" required />
       </div>
       <div class="mb-4">
         <label for="f-message" class="form-label fw-semibold">Describe your issue</label>

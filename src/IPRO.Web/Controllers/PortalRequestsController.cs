@@ -22,6 +22,9 @@ public class PortalRequestsController : Controller
 
     private readonly IConfiguration _configuration;
 
+    // 683 (audit 2026-11-26, W03-21): what a second press, or a stale tab, is told when the request was answered already.
+    public const string AlreadyAnswered = "This request was already answered, so nothing was changed and the client was not emailed again.";
+
     public PortalRequestsController(IPRODbContext db, IEmailService email, IPackageEntitlementService entitlements, IConfiguration configuration)
     {
         _db = db;
@@ -86,24 +89,47 @@ public class PortalRequestsController : Controller
 
         var clientName = $"{request.Client.FirstName} {request.Client.LastName}".Trim();
 
-        var followUp = new ClientFollowUp
+        // 683 (audit 2026-11-26, W03-21): only a Pending request is scheduled. A double click on Schedule made two
+        // follow-ups (the first left orphaned) and emailed the client twice, and a stale tab could schedule a
+        // request already declined. The request is claimed by ONE conditional update, with its follow-up in the
+        // same transaction; the press that matches no Pending row stops here and nothing is sent.
+        await using (var claiming = await _db.Database.BeginTransactionAsync())
         {
-            ClientId = request.ClientId,
-            // 683 (W03-03, and S01-01's rule): both are cut to what a follow-up holds, also for a request sent
-            // before the limit existed.
-            Title = IPRO.Scheduler.ClientLifeEventReminderJob.FollowUpTitle($"Appointment: {clientName}"),
-            Notes = PortalAppointmentRequest.FitNotes(request.Notes) ?? string.Empty,
-            DueAt = scheduledAt,
-            CreatedAt = DateTime.UtcNow
-        };
-        await _db.ClientFollowUps.AddAsync(followUp);
-        await _db.SaveChangesAsync();
+            var requestId = request.Id;
+            var respondedAt = DateTime.UtcNow;
+            var claimed = await _db.PortalAppointmentRequests
+                .Where(r => r.Id == requestId && r.Status == PortalAppointmentRequestStatus.Pending)
+                .ExecuteUpdateAsync(u => u
+                    .SetProperty(r => r.Status, PortalAppointmentRequestStatus.Scheduled)
+                    .SetProperty(r => r.ScheduledAt, scheduledAt)
+                    .SetProperty(r => r.RespondedAt, respondedAt));
+            if (claimed != 1)
+            {
+                await claiming.RollbackAsync();
+                TempData["Error"] = AlreadyAnswered;
+                return RedirectToAction(nameof(Index));
+            }
 
-        request.Status = PortalAppointmentRequestStatus.Scheduled;
-        request.ScheduledAt = scheduledAt;
-        request.ClientFollowUpId = followUp.Id;
-        request.RespondedAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync();
+            var followUp = new ClientFollowUp
+            {
+                ClientId = request.ClientId,
+                // 683 (W03-03, and S01-01's rule): both are cut to what a follow-up holds, also for a request sent
+                // before the limit existed.
+                Title = IPRO.Scheduler.ClientLifeEventReminderJob.FollowUpTitle($"Appointment: {clientName}"),
+                Notes = PortalAppointmentRequest.FitNotes(request.Notes) ?? string.Empty,
+                DueAt = scheduledAt,
+                CreatedAt = DateTime.UtcNow
+            };
+            await _db.ClientFollowUps.AddAsync(followUp);
+            await _db.SaveChangesAsync();
+
+            request.Status = PortalAppointmentRequestStatus.Scheduled;
+            request.ScheduledAt = scheduledAt;
+            request.ClientFollowUpId = followUp.Id;
+            request.RespondedAt = respondedAt;
+            await _db.SaveChangesAsync();
+            await claiming.CommitAsync();
+        }
 
         if (!string.IsNullOrWhiteSpace(request.Client.Email))
         {
@@ -144,9 +170,20 @@ public class PortalRequestsController : Controller
         var request = await _db.PortalAppointmentRequests.Include(r => r.Client).FirstOrDefaultAsync(r => r.Id == id && r.Client.AgentUserId == AgentId);
         if (request == null) return NotFound();
 
-        request.Status = PortalAppointmentRequestStatus.Declined;
-        request.RespondedAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync();
+        // 683 (audit 2026-11-26, W03-21): only a Pending request is declined. A Decline from a stale tab turned a
+        // scheduled appointment into "declined" with its follow-up left behind, and emailed the client a refusal
+        // after the confirmation. ONE conditional update; a request already answered is left as it is.
+        var declinedId = request.Id;
+        var declined = await _db.PortalAppointmentRequests
+            .Where(r => r.Id == declinedId && r.Status == PortalAppointmentRequestStatus.Pending)
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(r => r.Status, PortalAppointmentRequestStatus.Declined)
+                .SetProperty(r => r.RespondedAt, DateTime.UtcNow));
+        if (declined != 1)
+        {
+            TempData["Error"] = AlreadyAnswered;
+            return RedirectToAction(nameof(Index));
+        }
 
         var clientName = $"{request.Client.FirstName} {request.Client.LastName}".Trim();
         if (!string.IsNullOrWhiteSpace(request.Client.Email))

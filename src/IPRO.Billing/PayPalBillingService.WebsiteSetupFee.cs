@@ -323,7 +323,7 @@ public partial class PayPalBillingService : IWebsiteSetupFee
         try
         {
             var accessToken = await GetPayPalAccessTokenAsync();
-            var client = _httpClientFactory.CreateClient();
+            var client = CreatePayPalClient();
             using var request = new HttpRequestMessage(HttpMethod.Post, $"{_settings.BaseUrl}/v2/checkout/orders/{Uri.EscapeDataString(orderId)}/capture")
             {
                 Content = new StringContent("{}", Encoding.UTF8, "application/json")
@@ -351,7 +351,7 @@ public partial class PayPalBillingService : IWebsiteSetupFee
         try
         {
             var accessToken = await GetPayPalAccessTokenAsync();
-            var client = _httpClientFactory.CreateClient();
+            var client = CreatePayPalClient();
             using var request = new HttpRequestMessage(HttpMethod.Get, $"{_settings.BaseUrl}/v2/checkout/orders/{Uri.EscapeDataString(orderId)}");
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
             using var response = await client.SendAsync(request);

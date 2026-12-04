@@ -13,6 +13,8 @@ These are yours alone too, because they decide where your money and your clients
 
 A team member sees these with a lock: clicking one says "Owner access required".
 
+**Refer a Friend** is yours alone as well: its rewards are refunds on your own iPro payments, and its credit notes show your billing details. A team member who opens it is taken back to the Dashboard.
+
 ## Seats
 
 Each package includes a number of team member seats. The standard numbers are:

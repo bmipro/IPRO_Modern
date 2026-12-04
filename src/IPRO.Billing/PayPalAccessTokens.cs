@@ -47,6 +47,18 @@ public sealed class PayPalAccessTokens
         }
     }
 
+    // 683 (audit 2026-11-26, B01-28): PayPal refused this token (401), so it is dropped and the next caller asks for
+    // a new one; before, a revoked token was kept until its renewal time, about nine hours. Only the token that was
+    // refused is dropped: if another request has already put a newer one in its place, that one stays.
+    public void Invalidate(string key, string token)
+    {
+        var entry = _entry;
+        if (entry != null && entry.Key == key && entry.Token == token)
+        {
+            Interlocked.CompareExchange(ref _entry, null, entry);
+        }
+    }
+
     private string? Current(string key)
     {
         var entry = _entry;

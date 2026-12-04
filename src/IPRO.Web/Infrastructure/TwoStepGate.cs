@@ -77,7 +77,9 @@ public sealed class TwoStepGate
 
     // `Next`: where to send the person (the code page), or null to sign them in now -- two-step is off, or
     // this browser is remembered -- with `Stamp` for the session (null when two-step is off).
-    public sealed record Decision(IActionResult? Next, string? Stamp);
+    // 683 (audit 2026-11-26, W01-22): `EmailCode`: what became of the code emailed after the password (null when none
+    // was due), so the code page can say when none went.
+    public sealed record Decision(IActionResult? Next, string? Stamp, EmailCodeResult? EmailCode = null);
 
     // Every place a right password would sign someone in to the portal comes here first: the sign-in page
     // (advisers and team members, "Remember me" or not) and the forgot-password reset.
@@ -90,8 +92,8 @@ public sealed class TwoStepGate
         WritePending(http, new PendingSignIn(account.AgentUserId, account.TeamMemberId, row.Stamp, Fingerprint(passwordHash), rememberMe,
             returnUrl is { Length: > 0 } && returnUrl.StartsWith('/') && !returnUrl.StartsWith("//") && !returnUrl.StartsWith("/\\") ? returnUrl : null,
             _now().Ticks));
-        if (row.Method == TwoStepMethods.Email) await SendEmailCodeAsync(account, row.Stamp);
-        return new Decision(new RedirectResult(VerifyPath), null);
+        EmailCodeResult? emailed = row.Method == TwoStepMethods.Email ? await SendEmailCodeAsync(account, row.Stamp) : null;
+        return new Decision(new RedirectResult(VerifyPath), null, emailed);
     }
 
     // The half-finished sign-in. `R`: "Remember me" was ticked; `U`: where they were going; `T`: when.

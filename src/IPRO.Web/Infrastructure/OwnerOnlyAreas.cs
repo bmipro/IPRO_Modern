@@ -23,6 +23,8 @@ public static class OwnerOnlyAreas
         "/Team",
         "/Payments",
         "/GoogleCalendar",
+        // 683 (audit 2026-11-26, W04-15): referral rewards and credit notes are the owner's billing records.
+        "/ReferAFriend",
     };
 
     // Single actions of a controller a team member otherwise uses (My Website).

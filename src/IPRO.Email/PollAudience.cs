@@ -45,4 +45,16 @@ public static class PollAudience
         await db.PollRecipients.AnyAsync(r => r.PollSurveyId == surveyId && r.SentAt != null, ct)
             ? PollSurveyStatus.Sent
             : PollSurveyStatus.Draft;
+
+    // 683 (audit 2026-11-26, W03-13): a poll's totals, counted from its recipient rows across every send. The
+    // dispatcher sets them when a send ends; a cancelled part-sent send had nobody to set them. The caller saves.
+    public static async Task RefreshTotalsAsync(IPRODbContext db, PollSurvey survey, CancellationToken ct = default)
+    {
+        var surveyId = survey.Id;
+        survey.TotalRecipients = await db.PollRecipients.CountAsync(r => r.PollSurveyId == surveyId, ct);
+        survey.TotalSent = await db.PollRecipients.CountAsync(r => r.PollSurveyId == surveyId
+            && (r.Status == PollRecipientStatus.Sent || r.Status == PollRecipientStatus.Responded), ct);
+        survey.TotalFailed = await db.PollRecipients.CountAsync(r => r.PollSurveyId == surveyId
+            && r.Status == PollRecipientStatus.Failed, ct);
+    }
 }
