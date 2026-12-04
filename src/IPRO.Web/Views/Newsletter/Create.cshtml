@@ -75,7 +75,8 @@
 
           <div class="mb-4">
             <label asp-for="Edition" class="form-label fw-semibold">Edition</label>
-            <input asp-for="Edition" class="form-control" placeholder="@DateTime.UtcNow.ToString("MMMM yyyy") Newsletter" />
+            @* 683 (audit 2026-11-26, W05-28): the adviser's month, not UTC's. *@
+            <input asp-for="Edition" class="form-control" placeholder="@((ViewBag.AgentNow as DateTime? ?? DateTime.UtcNow).ToString("MMMM yyyy")) Newsletter" />
             <div class="form-text">Shown in the colored title bar at the top of the email. Leave blank to use the current month automatically.</div>
           </div>
 

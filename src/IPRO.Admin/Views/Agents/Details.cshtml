@@ -158,29 +158,21 @@
     var twoStepTeam = ViewBag.TwoStepTeam as List<IPRO.Admin.Controllers.AgentsController.TwoStepTeamRow> ?? new List<IPRO.Admin.Controllers.AgentsController.TwoStepTeamRow>();
     var isSuperAdminHere = User.HasClaim("Role", IPRO.Entities.AdminRoles.SuperAdmin);
     string TwoStepWay(string method) => method == IPRO.Entities.TwoStepMethods.Email ? "email codes" : "authenticator app";
-    var paidInvoiceEmailLogs = billingLogs
-        .Where(l => l.Action == "InvoiceEmail" || l.Action == "InvoiceEmailFailed")
-        .ToList();
+    // 683 (audit 2026-11-26, A01-21): the invoices' own email entries (not the newest 25 billing entries), and the
+    // newest of them decides: a resend that went through after a failure reads "Emailed".
+    var invoiceEmailLogs = ViewBag.InvoiceEmailLogs as List<IPRO.Entities.OperateLog> ?? new List<IPRO.Entities.OperateLog>();
 
     (string Label, string Css, string Detail) GetInvoiceEmailStatus(IPRO.Entities.Invoice invoice)
     {
-        var failed = paidInvoiceEmailLogs.FirstOrDefault(l =>
-            l.Action == "InvoiceEmailFailed" &&
-            l.Description.StartsWith($"Invoice:{invoice.Id}:", StringComparison.OrdinalIgnoreCase));
-        if (failed != null)
+        var newest = IPRO.Admin.Controllers.AgentsController.NewestInvoiceEmail(invoiceEmailLogs, invoice.Id);
+        if (newest == null)
         {
-            return ("Email failed", "bg-danger", LocalTime(failed.CreatedAt));
+            return ("Not emailed", "bg-secondary", "");
         }
 
-        var sent = paidInvoiceEmailLogs.FirstOrDefault(l =>
-            l.Action == "InvoiceEmail" &&
-            l.Description == $"Invoice:{invoice.Id}");
-        if (sent != null)
-        {
-            return ("Emailed", "bg-success", LocalTime(sent.CreatedAt));
-        }
-
-        return ("Not emailed", "bg-secondary", "");
+        return newest.Action == "InvoiceEmailFailed"
+            ? ("Email failed", "bg-danger", LocalTime(newest.CreatedAt))
+            : ("Emailed", "bg-success", LocalTime(newest.CreatedAt));
     }
 }
 @{

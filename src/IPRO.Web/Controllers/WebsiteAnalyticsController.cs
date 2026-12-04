@@ -2,6 +2,7 @@ using System.Security.Claims;
 using IPRO.Business.Interfaces;
 using IPRO.DataAccess;
 using IPRO.Entities;
+using IPRO.Web.Infrastructure;
 using IPRO.Web.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -39,9 +40,16 @@ public class WebsiteAnalyticsController : Controller
             return RedirectToAction("Index", "Website");
         }
 
-        var now = DateTime.UtcNow;
-        var cutoff = now.AddDays(-days);
-        var previousCutoff = cutoff.AddDays(-days);
+        // 683 (audit 2026-11-26, W08-16): the chart's days were UTC days (a Vancouver adviser's visits after 4 p.m.
+        // counted under the next day) and a day with no views had no bar at all. The period is now the adviser's own
+        // days: today and the days before it, each from local midnight, and every day of it has a bar, zero or not.
+        var agentTimeZone = await AgentTimeZoneHelper.ResolveForAgentAsync(_db, AgentId);
+        var today = AgentTimeZoneHelper.FromUtc(DateTime.UtcNow, agentTimeZone).Date;
+        var firstDay = today.AddDays(-(days - 1));
+        var cutoff = AgentTimeZoneHelper.ToUtc(firstDay, agentTimeZone);
+        // The prior period is as long as this one so far (whole days plus today's part), so "vs prior period" compares
+        // like with like at any hour of the day.
+        var previousCutoff = cutoff - (DateTime.UtcNow - cutoff);
         var query = _db.WebsitePageViews.AsNoTracking()
             .Where(v => v.AgentWebsiteId == website.Id && v.CreatedAt >= cutoff);
 
@@ -52,18 +60,20 @@ public class WebsiteAnalyticsController : Controller
         var leads = await _db.WebsiteLeads.AsNoTracking()
             .CountAsync(l => l.AgentWebsiteId == website.Id && l.CreatedAt >= cutoff);
 
-        var dailyRaw = await query
-            .GroupBy(v => v.CreatedAt.Date)
-            .Select(group => new
-            {
-                Date = group.Key,
-                Views = group.Count(),
-                Visitors = group.Select(v => v.VisitorHash).Distinct().Count()
-            })
-            .OrderBy(point => point.Date)
+        // The database cannot group by the adviser's day, so the period's views come back as their time and visitor
+        // only (two columns, read through the AgentWebsiteId + CreatedAt index) and are counted here.
+        var viewTimes = await query
+            .Select(v => new { v.CreatedAt, v.VisitorHash })
             .ToListAsync();
-        var daily = dailyRaw
-            .Select(point => new WebsiteAnalyticsDailyPoint(point.Date, point.Views, point.Visitors))
+        var zone = AgentLocalTime.Zone(agentTimeZone);
+        var byDay = viewTimes
+            .GroupBy(v => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(v.CreatedAt, DateTimeKind.Utc), zone).Date)
+            .ToDictionary(group => group.Key, group => (Views: group.Count(), Visitors: group.Select(v => v.VisitorHash).Distinct().Count()));
+        var daily = Enumerable.Range(0, days)
+            .Select(offset => firstDay.AddDays(offset))
+            .Select(day => byDay.TryGetValue(day, out var point)
+                ? new WebsiteAnalyticsDailyPoint(day, point.Views, point.Visitors)
+                : new WebsiteAnalyticsDailyPoint(day, 0, 0))
             .ToList();
 
         var topPagesRaw = await query

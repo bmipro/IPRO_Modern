@@ -171,7 +171,7 @@ public class SecondBatch632And639Tests
     [InlineData("Articles/Index", "Local(article.UpdatedAt)", "ArticlesController")]
     [InlineData("Forms/Index", "Local(form.UpdatedAt)", "FormsController")]
     [InlineData("Newsletter/Subscribers", "Local(c.CreatedAt)", "NewsletterController")]
-    [InlineData("Newsletter/Edit", "Local(Model.SentAt.Value)", "NewsletterController")]
+    [InlineData("Newsletter/Edit", "Local(sendSummary.LastEmailedAtUtc.Value)", "NewsletterController")]   // 683 (W05-25): read from its sends
     [InlineData("Polls/Index", "Local(poll.UpdatedAt)", "PollsController")]
     [InlineData("Polls/Preview", "Local(send.ScheduledAt)", "PollsController")]
     [InlineData("SocialPosts/Index", "Local(post.UpdatedAt)", "SocialPostsController")]

@@ -1357,7 +1357,7 @@ internal sealed class TwoStepBrowser
 
     public Task<IActionResult> AccountAsync(Func<AccountController, Task<IActionResult>> act) =>
         RunAsync(db => new AccountController(new AgentService(new UnitOfWork(db), new PasswordHasher<AgentUser>()), null!, new UnitOfWork(db), null!, db,
-            null!, null!, Log.For<AccountController>(), Lock583.Config, null!, new PasswordHasher<TeamMember>(), LockNotices, Gate(db)), act);
+            new Batch19AccountTests.GrantAll(), null!, Log.For<AccountController>(), Lock583.Config, null!, new PasswordHasher<TeamMember>(), LockNotices, Gate(db)), act);
 
     public Task<IActionResult> TwoStepAsync(Func<TwoStepController, Task<IActionResult>> act) =>
         RunAsync(db => new TwoStepController(db, new AgentService(new UnitOfWork(db), new PasswordHasher<AgentUser>()), Gate(db), Notices, LockNotices,

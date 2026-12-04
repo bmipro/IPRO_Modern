@@ -16,9 +16,9 @@ public class AnalyticsBarLabels587Tests
 
         Assert.Contains("<strong class=\"analytics-bar-value\">@point.Views.ToString(\"N0\", System.Globalization.CultureInfo.GetCultureInfo(\"en-CA\"))</strong>", view);
         // The number comes before the bar in the column, so it sits on top of it.
-        Assert.True(view.IndexOf("class=\"analytics-bar-value\"", StringComparison.Ordinal) < view.IndexOf("<div class=\"analytics-bar\"", StringComparison.Ordinal));
+        Assert.True(view.IndexOf("class=\"analytics-bar-value\"", StringComparison.Ordinal) < view.IndexOf("<div class=\"analytics-bar@(", StringComparison.Ordinal));
         // Room above the tallest bar, and the tooltip still names the visitors.
-        Assert.Contains("var height = Math.Max(4m, point.Views * 82m / maxDailyViews);", view);
+        Assert.Contains("var height = point.Views == 0 ? 0m : Math.Max(4m, point.Views * 82m / maxDailyViews);", view);   // 683 (W08-16): an empty day draws no bar
         Assert.Contains("title=\"@point.Date.ToString(\"MMM d\"): @point.Views views, @point.Visitors visitors\"", view);
         Assert.Contains(".analytics-bar-value{", view);
     }

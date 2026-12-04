@@ -8,11 +8,14 @@ public static class NewsletterHtmlComposer
     private const string DefaultAccent = "#1457d9";
 
     // 552: siteHost is the address the adviser's clients are shown (AgentSiteAddress); null keeps the free address.
-    public static string Wrap(NewsLetter newsletter, AgentUser agent, string baseUrl, IEnumerable<NewsLetterArticle>? articles = null, IEnumerable<NewsLetterCta>? sidebarCtas = null, string? siteHost = null)
+    // 683 (audit 2026-11-26, W05-28): nowUtc is for tests; null means the clock.
+    public static string Wrap(NewsLetter newsletter, AgentUser agent, string baseUrl, IEnumerable<NewsLetterArticle>? articles = null, IEnumerable<NewsLetterCta>? sidebarCtas = null, string? siteHost = null, DateTime? nowUtc = null)
     {
         var accent = string.IsNullOrWhiteSpace(agent.PortalAccentColor) ? DefaultAccent : agent.PortalAccentColor;
+        // 683 (audit 2026-11-26, W05-28): a blank Edition is titled with the adviser's month. It took UTC's, so a
+        // newsletter sent at 8 p.m. Eastern on 30 November went out as the "December" newsletter.
         var edition = string.IsNullOrWhiteSpace(newsletter.Edition)
-            ? $"{DateTime.UtcNow:MMMM yyyy} Newsletter"
+            ? $"{IPRO.DataAccess.AgentLocalTime.FromUtc(nowUtc ?? DateTime.UtcNow, agent.TimeZone):MMMM yyyy} Newsletter"
             : newsletter.Edition!;
         var site = ECardHtmlComposer.SiteHost(agent, siteHost);
         var siteUrl = site.Length == 0 ? null : $"https://{site}";

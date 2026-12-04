@@ -44,7 +44,11 @@ public class RecurringInvoicesController : Controller
         if (gate != null) return gate;
 
         await LoadClientsAsync();
-        return View("Edit", new RecurringInvoiceEditViewModel());
+        // 683 (audit 2026-11-26, W10-24): the first run is a month from the adviser's own today, as invoices are dated
+        // (564). From the UTC date, Vancouver after 4 p.m. on January 31 was offered March 1, not February 28.
+        var zone = await IPRO.Web.Infrastructure.AgentTimeZoneHelper.ResolveForAgentAsync(_db, AgentId);
+        var today = IPRO.Web.Infrastructure.AgentTimeZoneHelper.FromUtc(DateTime.UtcNow, zone).Date;
+        return View("Edit", new RecurringInvoiceEditViewModel { NextRunDate = today.AddMonths(1) });
     }
 
     [HttpPost, ValidateAntiForgeryToken]
@@ -62,6 +66,8 @@ public class RecurringInvoicesController : Controller
         {
             ModelState.AddModelError(string.Empty, "Add at least one line item.");
         }
+        // 683 (audit 2026-11-26, W10-23): a quantity of 0 or below is refused, not saved as 1.
+        IPRO.Web.Infrastructure.InvoiceLineRules.CheckQuantities(ModelState, model.LineItems);
         // 678 (audit C-3): a date and days to pay the job can run.
         if (IPRO.Business.Services.RecurringScheduleRules.DateProblem(model.NextRunDate, DateTime.UtcNow) is { } dateProblem)
             ModelState.AddModelError(nameof(model.NextRunDate), dateProblem);
@@ -148,6 +154,7 @@ public class RecurringInvoicesController : Controller
         {
             ModelState.AddModelError(string.Empty, "Add at least one line item.");
         }
+        IPRO.Web.Infrastructure.InvoiceLineRules.CheckQuantities(ModelState, model.LineItems);   // 683 (W10-23)
         // 678 (audit C-3): a new date must be one the job can run; an unchanged one is left as it is.
         if (model.NextRunDate.Date != schedule.NextRunDate.Date
             && IPRO.Business.Services.RecurringScheduleRules.DateProblem(model.NextRunDate, DateTime.UtcNow) is { } dateProblem)

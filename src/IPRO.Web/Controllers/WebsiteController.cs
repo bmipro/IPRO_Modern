@@ -683,6 +683,20 @@ public class WebsiteController : Controller
             return RedirectToAction(nameof(Domains));
         }
 
+        // 683 (audit 2026-11-26, W08-12): the claim checks below look only at other accounts, so a domain this adviser
+        // already has ("firm.ca" when www.firm.ca is there: both are saved as www.firm.ca) reached the insert, hit the
+        // unique index on DomainName and showed an error page. It is answered here, and its guide is opened.
+        var alreadyHere = await _db.AgentDomains.AsNoTracking()
+            .Where(d => d.AgentUserId == AgentId && d.DomainName == normalized)
+            .Select(d => (int?)d.Id)
+            .FirstOrDefaultAsync();
+        if (alreadyHere.HasValue)
+        {
+            TempData["OpenDomainGuide"] = alreadyHere.Value;
+            TempData["Error"] = $"{normalized} is already on your account. Its guide is below.";
+            return RedirectToAction(nameof(Domains));
+        }
+
         var currentCount = await _db.AgentDomains.CountAsync(d => d.AgentUserId == AgentId);
         if (access.LimitValue.HasValue && access.LimitValue.Value >= 0 && currentCount >= access.LimitValue.Value)
         {

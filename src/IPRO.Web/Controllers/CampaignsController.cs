@@ -20,6 +20,9 @@ public class CampaignsController : Controller
     private readonly Hangfire.IBackgroundJobClient _jobs;
     private int AgentId => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
+    // 683 (audit 2026-11-26, W05-21): enrollments shown on a page of a campaign's Details.
+    public const int EnrollmentsAPage = 50;
+
     public CampaignsController(IPRODbContext db, IPackageEntitlementService entitlements, IEmailConsentService consent, Hangfire.IBackgroundJobClient jobs)
     {
         _db = db;
@@ -85,7 +88,7 @@ public class CampaignsController : Controller
         return RedirectToAction(nameof(Details), new { id = campaign.Id });
     }
 
-    public async Task<IActionResult> Details(int id)
+    public async Task<IActionResult> Details(int id, int enrollmentPage = 1)
     {
         var gate = await RequireCampaignAccessAsync();
         if (gate != null) return gate;
@@ -121,6 +124,17 @@ public class CampaignsController : Controller
                 Clicked = p.Clicked
             });
 
+        // 683 (audit 2026-11-26, W05-21): only the 50 newest enrollments were listed, and the Stop button is on the
+        // list, so a client enrolled with a large group could not be taken out of the series alone. The list now
+        // pages, 50 at a time, with the active enrollments (the ones Stop applies to) first.
+        var enrollmentCount = await _db.DripCampaignEnrollments
+            .CountAsync(e => e.DripCampaignId == id && e.AgentUserId == AgentId);
+        var enrollmentPages = Math.Max(1, (enrollmentCount + EnrollmentsAPage - 1) / EnrollmentsAPage);
+        enrollmentPage = Math.Clamp(enrollmentPage, 1, enrollmentPages);
+        ViewBag.EnrollmentPage = enrollmentPage;
+        ViewBag.EnrollmentPages = enrollmentPages;
+        ViewBag.EnrollmentCount = enrollmentCount;
+
         return View(new CampaignDetailsViewModel
         {
             Campaign = campaign,
@@ -133,8 +147,11 @@ public class CampaignsController : Controller
                 .Include(e => e.Client)
                 .Include(e => e.ClientCategory)
                 .Where(e => e.DripCampaignId == id && e.AgentUserId == AgentId)
-                .OrderByDescending(e => e.StartedAt)
-                .Take(50)
+                .OrderBy(e => e.Status == DripCampaignEnrollmentStatus.Active ? 0 : 1)
+                .ThenByDescending(e => e.StartedAt)
+                .ThenByDescending(e => e.Id)
+                .Skip((enrollmentPage - 1) * EnrollmentsAPage)
+                .Take(EnrollmentsAPage)
                 .ToListAsync(),
             Groups = await LoadGroupsAsync(),
             // 652: no longer the whole book in a dropdown; the page asks ClientOptions as the adviser types.

@@ -72,27 +72,39 @@ public class ECardsController : Controller
         if (gate != null) return gate;
 
         // `occasion` carries the design key -- see the note on ECard.Occasion. Only an active
-        // design may be chosen; anything else falls back to the first one on offer.
+        // design may be chosen.
         var chosen = await _db.ECardDesigns.AsNoTracking()
-            .FirstOrDefaultAsync(d => d.IsActive && d.Key == occasion)
-            ?? await FirstActiveDesignAsync();
-        if (chosen == null)
+            .FirstOrDefaultAsync(d => d.IsActive && d.Key == occasion);
+        if (chosen == null && await FirstActiveDesignAsync() == null)
         {
             TempData["Error"] = "No e-card designs are available right now.";
             return RedirectToAction(nameof(Index));
         }
-        occasion = chosen.Key;
         subject = subject?.Trim() ?? string.Empty;
         message = message?.Trim() ?? string.Empty;
         var selectedIds = (clientIds ?? Array.Empty<int>()).Distinct().ToList();
+        var timeZone = await GetAgentTimeZoneAsync();
 
-        if (string.IsNullOrWhiteSpace(subject) || selectedIds.Count == 0)
+        // 683 (audit 2026-11-26, W05-27): a design retired (or unknown) while the page was open used to be swapped
+        // for the first design on offer and sent: a sympathy card could go out as a birthday card. The form comes
+        // back instead, with what was written, so the adviser picks the design.
+        // 683 (audit 2026-11-26, W05-16): "Schedule for later" needs a time that has not gone by; an emptied date box
+        // was read as the year 1 and sent at once.
+        var refusal = chosen == null
+            ? "The design you picked is no longer offered. Pick another design and send again."
+            : string.IsNullOrWhiteSpace(subject) || selectedIds.Count == 0
+                ? "Enter a subject and select at least one client."
+                : !sendNow && !AgentTimeZoneHelper.IsLaterThanNow(scheduledAt, timeZone, DateTime.UtcNow)
+                    ? AgentTimeZoneHelper.ChooseALaterTime
+                    : null;
+        if (refusal != null)
         {
-            TempData["Error"] = "Enter a subject and select at least one client.";
+            TempData["Error"] = refusal;
             await LoadCreateContextAsync();
             ViewBag.Posted = PostedSend.Of(occasion, subject, message, selectedIds, sendNow, scheduledAt);   // 694
             return View();
         }
+        occasion = chosen!.Key;
 
         var clients = (await _db.Clients
             .Where(c => c.AgentUserId == AgentId && selectedIds.Contains(c.Id) && !string.IsNullOrWhiteSpace(c.Email))
@@ -107,7 +119,6 @@ public class ECardsController : Controller
             return View();
         }
 
-        var timeZone = await GetAgentTimeZoneAsync();
         var card = new ECard
         {
             AgentUserId = AgentId,

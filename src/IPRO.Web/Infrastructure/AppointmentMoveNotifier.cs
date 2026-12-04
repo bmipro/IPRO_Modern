@@ -40,6 +40,9 @@ public sealed class AppointmentMoveNotifier : IAppointmentMoveNotifier
         var followUp = await _db.ClientFollowUps.AsNoTracking()
             .FirstOrDefaultAsync(f => f.Id == followUpId && f.ClientId == request.ClientId);
         if (followUp == null || followUp.IsCompleted || string.IsNullOrWhiteSpace(request.Client.Email)) return;
+        // 683 (audit 2026-11-26, W11-10): an address suppressed for a hard bounce does not exist; each move mailed it
+        // again, and repeated hard bounces are what ends a sending account.
+        if (AddressBounced(request.Client)) return;
 
         var agentId = request.Client.AgentUserId;
         var adviser = await _db.AgentUsers.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId);
@@ -66,6 +69,11 @@ public sealed class AppointmentMoveNotifier : IAppointmentMoveNotifier
                 request.ClientId, followUpId, result.Message);
         }
     }
+
+    // 683 (audit 2026-11-26, W11-10): the client's address is suppressed because it bounced (678 D-5's
+    // "<provider>:bounced:<kind>"): there is nobody to read an email there. PortalRequestsController.Schedule asks too.
+    internal static bool AddressBounced(Client client) =>
+        client.EmailOptOutAt != null && EmailOptOut.ReasonOf(client) == EmailOptOutReason.Bounced;
 
     // The adviser's wall clock, as the "scheduled" email words it; a bare date (moved to an all-day event in
     // Google) has no hour to give.

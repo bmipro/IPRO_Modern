@@ -131,6 +131,14 @@ public class PortalRequestsController : Controller
             await claiming.CommitAsync();
         }
 
+        // 683 (audit 2026-11-26, W11-10): an address suppressed for a hard bounce is not mailed again (repeated hard
+        // bounces end a sending account); the adviser is told, as for a confirmation that failed.
+        if (AppointmentMoveNotifier.AddressBounced(request.Client))
+        {
+            TempData["Warning"] = $"Appointment scheduled. No confirmation was emailed: an earlier email to {request.Client.Email} bounced, so iPro no longer sends to it. Let {request.Client.FirstName} know another way.";
+            return RedirectToAction(nameof(Index));
+        }
+
         if (!string.IsNullOrWhiteSpace(request.Client.Email))
         {
             // 460: "from your client portal" now says where that is -- the agent's own domain when
@@ -186,6 +194,12 @@ public class PortalRequestsController : Controller
         }
 
         var clientName = $"{request.Client.FirstName} {request.Client.LastName}".Trim();
+        // 683 (audit 2026-11-26, W11-10): a declined request is not mailed to an address suppressed for a hard bounce either.
+        if (AppointmentMoveNotifier.AddressBounced(request.Client))
+        {
+            TempData["Warning"] = $"Request declined. No email was sent: an earlier email to {request.Client.Email} bounced, so iPro no longer sends to it. Let {request.Client.FirstName} know another way.";
+            return RedirectToAction(nameof(Index));
+        }
         if (!string.IsNullOrWhiteSpace(request.Client.Email))
         {
             var loginUrl = IPRO.Web.Infrastructure.ClientPortalUrls.LoginUrl(

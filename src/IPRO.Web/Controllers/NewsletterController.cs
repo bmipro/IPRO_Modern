@@ -153,6 +153,7 @@ public class NewsletterController : Controller
         await LoadNewsletterContextAsync();
         ViewBag.Articles = await _newsletters.GetArticlesAsync(id);
         ViewBag.Recipients = await _newsletters.GetRecipientsAsync(id);
+        ViewBag.SendSummary = await NewsletterSendSummary.ForAsync(_db, id, AgentId);   // 683 (W05-25)
         ViewBag.AvailableArticles = await _db.Articles
             .Where(a => a.AgentUserId == AgentId)
             .OrderByDescending(a => a.UpdatedAt)
@@ -174,6 +175,7 @@ public class NewsletterController : Controller
         {
             await LoadNewsletterContextAsync();
             ViewBag.Articles = await _newsletters.GetArticlesAsync(model.Id);
+            ViewBag.SendSummary = await NewsletterSendSummary.ForAsync(_db, model.Id, AgentId);   // 683 (W05-25)
             return View(model);
         }
 
@@ -632,6 +634,12 @@ public class NewsletterController : Controller
         if (nl == null || nl.AgentUserId != AgentId) return NotFound();
 
         var agentTimeZone = await GetAgentTimeZoneAsync();
+        // 683 (audit 2026-11-26, W05-16): no date (read as the year 1) or a time gone by was due at once and sent.
+        if (!AgentTimeZoneHelper.IsLaterThanNow(scheduledAt, agentTimeZone, DateTime.UtcNow))
+        {
+            TempData["Error"] = AgentTimeZoneHelper.ChooseALaterTime;
+            return RedirectToAction(nameof(Preview), new { id });
+        }
         var scheduled = await _newsletters.TryScheduleSendAsync(id, AgentId, AgentTimeZoneHelper.ToUtc(scheduledAt, agentTimeZone));
         if (scheduled.Repeat)   // 683 (L01-02)
         {

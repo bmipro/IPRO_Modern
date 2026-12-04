@@ -518,6 +518,8 @@ public static class ProspectWebsitePreviewBuilder
         // 632 L-7: an article or category called "Health" or "Media" would get an address iPro keeps for
         // itself and could never be reached; it gets "-page" after the name instead.
         if (IPRO.DataAccess.ReservedPageAddresses.IsReserved(baseSlug)) baseSlug += "-page";
+        // 683 (audit 2026-11-26, W12-14): "-page" after a wp- address is still blocked for scanners; in front it is not.
+        if (IPRO.DataAccess.ReservedPageAddresses.IsBlockedForScanners(baseSlug)) baseSlug = "page-" + baseSlug;
         if (!existingSlugs.Contains(baseSlug)) return baseSlug;
         var i = 2;
         while (existingSlugs.Contains($"{baseSlug}-{i}")) i++;

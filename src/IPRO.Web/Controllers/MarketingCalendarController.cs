@@ -26,10 +26,13 @@ public class MarketingCalendarController : Controller
     {
         var timeZone = await AgentTimeZoneHelper.ResolveForAgentAsync(_db, AgentId);
         var today = AgentTimeZoneHelper.FromUtc(DateTime.UtcNow, timeZone).Date;
-        var selectedMonth = new DateTime(
-            year.GetValueOrDefault(today.Year),
-            month.GetValueOrDefault(today.Month),
-            1);
+        // 683 (audit 2026-11-26, W05-17): a month outside 1-12 or a year outside 2000-2100 (a mistyped or stale link)
+        // threw in new DateTime or AddMonths and answered 500; such a link now opens this month, as the Calendar does
+        // (W02-12).
+        var validMonth = (year is null or (>= 2000 and <= 2100)) && (month is null or (>= 1 and <= 12));
+        var selectedMonth = validMonth
+            ? new DateTime(year.GetValueOrDefault(today.Year), month.GetValueOrDefault(today.Month), 1)
+            : new DateTime(today.Year, today.Month, 1);
         var monthStart = selectedMonth.Date;
         var monthEnd = monthStart.AddMonths(1);
         var monthStartUtc = AgentTimeZoneHelper.ToUtc(monthStart, timeZone);

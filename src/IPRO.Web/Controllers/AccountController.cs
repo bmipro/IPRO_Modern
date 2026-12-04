@@ -775,6 +775,20 @@ public class AccountController : Controller
         var agent = await GetCurrentAgentAsync();
         if (agent == null) return RedirectToAction(nameof(Login));
 
+        var profile = ToProfileViewModel(agent, await LoadProfilePageAsync(agent));
+        profile.FollowUpReminderEmails = await FollowUpReminderPreference.IsEnabledAsync(_db, agent.Id);
+        var googleReview = await GoogleReviewPreference.GetAsync(_db, agent.Id, agent.BusinessType);   // 661
+        profile.GoogleReviewUrl = googleReview.ReviewUrl;
+        profile.GoogleReviewAsk = googleReview.AskEnabled;
+        return View(profile);
+    }
+
+    // 683 (audit 2026-11-26, W01-15): what the Profile page shows besides the form's own fields, for the first showing
+    // and for a form sent back with a message alike. The sent-back page read the sign-up package and loaded no Google
+    // Calendar access, connection or Refer a Friend card, so it told a connected Platinum adviser to upgrade.
+    // Returns the name of the package the adviser is on.
+    private async Task<string> LoadProfilePageAsync(AgentUser agent)
+    {
         // Show the package the agent is actually ON, not the one they signed up with.
         //
         // This used to read agent.PackageId alone, which nothing in the billing flow ever updated --
@@ -797,13 +811,8 @@ public class AccountController : Controller
         // 532: the Refer a Friend card, just above Calendar Source (the owner's spot).
         ViewBag.ReferralSummary = await ReferralProgram.SummaryAsync(_db, agent.Id);
 
-        var profile = ToProfileViewModel(agent, package?.PackageName ?? "");
-        profile.FollowUpReminderEmails = await FollowUpReminderPreference.IsEnabledAsync(_db, agent.Id);
-        var googleReview = await GoogleReviewPreference.GetAsync(_db, agent.Id, agent.BusinessType);   // 661
-        profile.GoogleReviewUrl = googleReview.ReviewUrl;
-        profile.GoogleReviewAsk = googleReview.AskEnabled;
         await LoadEmailChangeStateAsync(agent.Id);
-        return View(profile);
+        return package?.PackageName ?? "";
     }
 
     [Authorize]
@@ -856,15 +865,15 @@ public class AccountController : Controller
 
         if (!ModelState.IsValid)
         {
-            var package = agent.PackageId > 0 ? await _uow.BillingRules.GetByIdAsync(agent.PackageId) : null;
             model.Id = agent.Id;
             model.UserName = agent.UserName;
             model.DomainName = agent.DomainName;
-            model.PackageName = package?.PackageName ?? "";
+            // 683 (audit 2026-11-26, W01-15): the same package, photo and cards as the first showing.
+            model.PackageName = await LoadProfilePageAsync(agent);
+            model.PhotoUrl = agent.PhotoUrl;
+            model.PromotionCode = agent.PromotionCode;
             model.CurrentPassword = null;
             model.TwoStepCode = null;
-            LoadTimeZoneOptions();
-            await LoadEmailChangeStateAsync(agent.Id);
             return View(model);
         }
 

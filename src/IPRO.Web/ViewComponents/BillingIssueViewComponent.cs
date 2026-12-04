@@ -26,6 +26,13 @@ public class BillingIssueViewComponent : ViewComponent
             return Content(string.Empty);
         }
 
+        // 683 (audit 2026-11-26, W10-20): billing is the owner's alone (OwnerOnlyAreas). A team member saw the owner's
+        // failed payment, package and amount due on every page, with a Fix Billing button that only sent them back.
+        if (IPRO.Web.Infrastructure.OwnerOnlyAreas.IsTeamMember(UserClaimsPrincipal))
+        {
+            return Content(string.Empty);
+        }
+
         var idValue = UserClaimsPrincipal.FindFirstValue(ClaimTypes.NameIdentifier);
         if (!int.TryParse(idValue, out var agentId))
         {

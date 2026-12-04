@@ -19,6 +19,7 @@ After 5 wrong passwords in a row an admin name is locked for 15 minutes, even wi
    - **Support** — day-to-day operations: Agents, Domains, Starter Content, Website Leads, and Reports. Billing/platform configuration screens are not accessible and return "Access Denied."
 4. **Edit** an account to change its full name, role, or active status. An admin cannot deactivate their own account.
 5. **Reset Password** sets a new password for an account; share it with that admin securely.
+6. **Change my password** (under **System**, for every admin, Support included) changes your own password: type the current one, then the new one twice (at least 12 characters). Every other sign-in of your account ends; this one stays. Five wrong current passwords lock the name for 15 minutes, as at sign-in. Written to the audit log as **AdminUserPasswordChanged**.
 
 ## View the Audit Log
 

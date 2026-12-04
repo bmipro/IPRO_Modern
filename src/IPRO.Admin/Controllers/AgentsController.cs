@@ -184,6 +184,13 @@ public class AgentsController : Controller
                 .ToList(),
             "Billing activity log",
             warnings) ?? new List<OperateLog>();
+        // 683 (audit 2026-11-26, A01-21): the Email column reads the email entries of the invoices it shows, not
+        // whatever of them was among the newest 25 billing entries, so an older invoice's status does not drop away.
+        var shownInvoiceIds = ((ViewBag.Invoices as IEnumerable<Invoice>) ?? Enumerable.Empty<Invoice>()).Select(i => i.Id).ToList();
+        ViewBag.InvoiceEmailLogs = await LoadDetailsPanelAsync(
+            () => InvoiceEmailLogsAsync(_db, id, shownInvoiceIds),
+            "Invoice email status",
+            warnings) ?? new List<OperateLog>();
         // 583: sign-ins locked right now under this agent -- their team members' and their clients' (the
         // agent's own lock is on the agent row the page already has).
         var lockNow = DateTime.UtcNow;
@@ -1250,6 +1257,31 @@ public class AgentsController : Controller
         await _uow.OperateLogs.AddAsync(new OperateLog { AgentUserId = agentId, Action = action, Module = "Agents", Description = desc, CreatedAt = DateTime.UtcNow });
         await _uow.SaveChangesAsync();
     }
+
+    // 683 (audit 2026-11-26, A01-21): every "InvoiceEmail" / "InvoiceEmailFailed" entry of these invoices.
+    public static async Task<List<OperateLog>> InvoiceEmailLogsAsync(IPRODbContext db, int agentId, IReadOnlyCollection<int> invoiceIds)
+    {
+        if (invoiceIds.Count == 0) return new List<OperateLog>();
+        var logs = await db.OperateLogs.AsNoTracking()
+            .Where(l => l.AgentUserId == agentId && (l.Action == "InvoiceEmail" || l.Action == "InvoiceEmailFailed"))
+            .ToListAsync();
+        return logs.Where(l => invoiceIds.Any(invoiceId => IsInvoiceEmailFor(l, invoiceId))).ToList();
+    }
+
+    // 683 (audit 2026-11-26, A01-21): the newest email entry of one invoice. The page said "Email failed" whenever
+    // any failure was logged, even when a resend after it went through; the latest attempt is what happened.
+    public static OperateLog? NewestInvoiceEmail(IEnumerable<OperateLog> logs, int invoiceId) =>
+        logs.Where(l => IsInvoiceEmailFor(l, invoiceId))
+            .OrderByDescending(l => l.CreatedAt)
+            .ThenByDescending(l => l.Id)
+            .FirstOrDefault();
+
+    // PayPalBillingService.SendPaidInvoiceEmailAsync writes "Invoice:<id>" for a sent email and
+    // "Invoice:<id>:Email:...:Reason:..." for a failed one.
+    private static bool IsInvoiceEmailFor(OperateLog log, int invoiceId) =>
+        log.Action == "InvoiceEmail"
+            ? log.Description == $"Invoice:{invoiceId}"
+            : log.Action == "InvoiceEmailFailed" && log.Description.StartsWith($"Invoice:{invoiceId}:", StringComparison.OrdinalIgnoreCase);
 
     private async Task<T?> LoadDetailsPanelAsync<T>(Func<Task<T>> load, string panelName, List<string> warnings)
     {

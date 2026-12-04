@@ -113,7 +113,8 @@ public sealed class SignInLockNotices : ISignInLockNotices
                 try
                 {
                     await SendCodeLockAsync(services.GetRequiredService<IPRODbContext>(), services.GetRequiredService<IEmailService>(),
-                        services.GetRequiredService<IConfiguration>(), logger, account, DateTime.UtcNow, TryTakeCodeLockHourlySlot);
+                        services.GetRequiredService<IConfiguration>(), logger, account, DateTime.UtcNow, TryTakeCodeLockHourlySlot,
+                        services.GetService<Hangfire.IBackgroundJobClient>());
                 }
                 catch (Exception ex)
                 {
@@ -127,10 +128,18 @@ public sealed class SignInLockNotices : ISignInLockNotices
         });
     }
 
+    // 683 (audit 2026-11-26, W12-09): a held letter that could not go (the provider failed, or this hour's slots
+    // were used up) is tried again this long later by a one-off job (HeldCodeLockRetryJob), at most this many times
+    // (six hours in all). A hold happens once, so nothing else would ever send it.
+    public static readonly TimeSpan HeldRetryAfter = TimeSpan.FromMinutes(15);
+    public const int HeldRetryMostPasses = 24;
+
     // 593: the two-step lock's email: one a day per person and 20 an hour, as the password lock's (SendAsync
     // below), but counted apart from it.
+    // `jobs`, `pass`: where a held letter's retry is queued, and which retry this is (0 = the first try).
     public static async Task<EmailSendResult?> SendCodeLockAsync(IPRODbContext db, IEmailService email, IConfiguration configuration,
-        ILogger logger, TwoStepAccount account, DateTime now, Func<bool>? hourlySlot = null)
+        ILogger logger, TwoStepAccount account, DateTime now, Func<bool>? hourlySlot = null,
+        Hangfire.IBackgroundJobClient? jobs = null, int pass = 0)
     {
         var row = await TwoStepStore.FindAsync(db, account);
         if (!TwoStepStore.IsCodeLocked(row, DateTime.UtcNow)) return null;
@@ -157,6 +166,7 @@ public sealed class SignInLockNotices : ISignInLockNotices
             await TwoStepStore.ReleaseCodeLockNoticeAsync(db, account, now);
             logger.LogWarning("Two-step lock email to {Account} not sent: {Max} lock emails went out in the last hour (many sign-ins locked at once is someone guessing)",
                 TwoStepNotices.Describe(account), MaxPerHour);
+            if (held) RetryHeldLater(jobs, logger, account, pass);
             return null;
         }
         var result = await email.SendDetailedAsync(message.To, message.ToName, message.Subject, message.Html);
@@ -168,8 +178,30 @@ public sealed class SignInLockNotices : ISignInLockNotices
         {
             await TwoStepStore.ReleaseCodeLockNoticeAsync(db, account, now);
             logger.LogWarning("Two-step lock email to {Account} was not sent: {Message}", TwoStepNotices.Describe(account), result.Message);
+            // A permanent refusal (a bad address) is not tried again: repeated sends to it harm the sending account.
+            if (held && result.IsTransient) RetryHeldLater(jobs, logger, account, pass);
         }
         return result;
+    }
+
+    // 683 (audit 2026-11-26, W12-09): the held letter is the one that says someone knows the password; one that
+    // could not go is queued again instead of being dropped. The retry reads the hold afresh: once support has
+    // unlocked the account it sends nothing.
+    private static void RetryHeldLater(Hangfire.IBackgroundJobClient? jobs, ILogger logger, TwoStepAccount account, int pass)
+    {
+        if (jobs == null) return;
+        if (pass >= HeldRetryMostPasses)
+        {
+            logger.LogError("The held two-step lock email to {Account} was still not sent after {Passes} tries; it is not tried again",
+                TwoStepNotices.Describe(account), pass + 1);
+            return;
+        }
+        var agentUserId = account.AgentUserId;
+        var teamMemberId = account.TeamMemberId;
+        var next = pass + 1;
+        Hangfire.BackgroundJobClientExtensions.Schedule<HeldCodeLockRetryJob>(jobs, job => job.RunAsync(agentUserId, teamMemberId, next), HeldRetryAfter);
+        logger.LogWarning("The held two-step lock email to {Account} is tried again in {Minutes} minutes (try {Pass})",
+            TwoStepNotices.Describe(account), (int)HeldRetryAfter.TotalMinutes, next + 1);
     }
 
     // The code lock tells the person what the password lock cannot: their password was typed correctly.
@@ -191,8 +223,9 @@ public sealed class SignInLockNotices : ISignInLockNotices
                 "If it was you, you can try again after 15 minutes.",
                 "If it wasn't you, someone knows your password: reset it now, and choose one you don't use anywhere else."
             },
-            "Reset my password", resetUrl);
-        return new LockEmail(agent.Email.Trim(), name.Length == 0 ? agent.Email.Trim() : name, Subject, html);
+            "Reset my password", resetUrl, held ? HeldFooter : null);
+        // 683 (audit 2026-11-26, W12-09): the held letter has its own subject; "locked for 15 minutes" read as routine.
+        return new LockEmail(agent.Email.Trim(), name.Length == 0 ? agent.Email.Trim() : name, held ? HeldSubject : Subject, html);
     }
 
     public static LockEmail ForTeamMemberCodes(TeamMember member, AgentUser? owner, bool held = false)
@@ -209,8 +242,8 @@ public sealed class SignInLockNotices : ISignInLockNotices
                 held ? $"Ask {ownerName} to reset your password and your two-step sign-in on the My Team page." : "If it was you, you can try again after 15 minutes.",
                 $"If it wasn't you, someone knows your password: ask {ownerName} to reset it on the My Team page right away."
             },
-            null, null);
-        return new LockEmail(member.Email.Trim(), string.IsNullOrWhiteSpace(member.FullName) ? member.Email.Trim() : member.FullName.Trim(), Subject, html);
+            null, null, held ? HeldFooter : null);
+        return new LockEmail(member.Email.Trim(), string.IsNullOrWhiteSpace(member.FullName) ? member.Email.Trim() : member.FullName.Trim(), held ? HeldSubject : Subject, html);
     }
 
     // One email when a sign-in locks, and no more than one a day however often it locks again
@@ -281,6 +314,11 @@ public sealed class SignInLockNotices : ISignInLockNotices
     public const string Subject = "Your iPro sign-in was locked for 15 minutes";
     private const string OncePerDay = "You get this email at most once a day, however many times sign-in is locked.";
 
+    // 683 (audit 2026-11-26, W12-09): the letter when 20 wrong two-step codes hold the sign-in. It is sent once and
+    // is not the routine 15-minute lock; the once-a-day footer and the 15-minute subject made it read as one.
+    public const string HeldSubject = "Your iPro sign-in is locked: someone knows your password";
+    public const string HeldFooter = "This is not the routine 15-minute lock: your sign-in stays locked until it is unlocked for you. We send this email once.";
+
     public static LockEmail ForAdviser(AgentUser agent, string portalBaseUrl)
     {
         var resetUrl = $"{portalBaseUrl.TrimEnd('/')}/Account/ForgotPassword";
@@ -329,7 +367,7 @@ public sealed class SignInLockNotices : ISignInLockNotices
     }
 
     // iPro's own mail to the people who sign in to the portal, in the house style of the reset email.
-    private static string Letter(string? firstName, IEnumerable<string> paragraphs, string? buttonLabel, string? buttonUrl)
+    private static string Letter(string? firstName, IEnumerable<string> paragraphs, string? buttonLabel, string? buttonUrl, string? footer = null)
     {
         var greeting = string.IsNullOrWhiteSpace(firstName) ? "Hello," : $"Hi {WebUtility.HtmlEncode(firstName.Trim())},";
         var body = string.Concat(paragraphs.Select(p => $"<p>{p}</p>"));
@@ -342,7 +380,7 @@ public sealed class SignInLockNotices : ISignInLockNotices
                 <p>{greeting}</p>
                 {body}
                 {button}
-                <p style="color:#64748b;font-size:13px;margin-top:24px">{OncePerDay}</p>
+                <p style="color:#64748b;font-size:13px;margin-top:24px">{footer ?? OncePerDay}</p>
               </div>
             </div>
             """;

@@ -894,6 +894,7 @@ public class ClientInvoicesController : Controller
 
     private void CheckFitsTheColumns(ClientInvoiceEditViewModel model)
     {
+        InvoiceLineRules.CheckQuantities(ModelState, model.LineItems);   // 683 (audit 2026-11-26, W10-23)
         var notes = model.Notes?.Trim() ?? string.Empty;
         if (notes.Length > MaxNotes)
         {

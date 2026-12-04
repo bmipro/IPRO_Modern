@@ -275,12 +275,15 @@
         var hasChildren = byParent[menuPage.Id].Any();
         <form method="post" action="/portal/WebsitePages/SaveNavigationItem" class="navigation-row depth-@depth">
           @Html.AntiForgeryToken()<input type="hidden" name="id" value="@menuPage.Id" />
-          <div class="navigation-order"><button type="submit" formaction="/portal/WebsitePages/MoveNavigationItem/@menuPage.Id" name="direction" value="up" class="btn btn-sm btn-outline-secondary" title="Move up"><i class="fas fa-arrow-up"></i></button><button type="submit" formaction="/portal/WebsitePages/MoveNavigationItem/@menuPage.Id" name="direction" value="down" class="btn btn-sm btn-outline-secondary" title="Move down"><i class="fas fa-arrow-down"></i></button></div>
+          @* 683 (audit 2026-11-26, W08-13): the two arrows belong to a form of their own (just after this row), so Save is
+             this form's only submit button and Enter in a menu label saves it instead of moving the item up. *@
+          <div class="navigation-order"><button type="submit" form="nav-move-@menuPage.Id" name="direction" value="up" class="btn btn-sm btn-outline-secondary" title="Move up"><i class="fas fa-arrow-up"></i></button><button type="submit" form="nav-move-@menuPage.Id" name="direction" value="down" class="btn btn-sm btn-outline-secondary" title="Move down"><i class="fas fa-arrow-down"></i></button></div>
           <div><label for="f-navigationLabel-@menuPage.Id" class="form-label small text-muted mb-1">Menu label</label><input id="f-navigationLabel-@menuPage.Id" name="navigationLabel" value="@menuPage.NavigationLabel" class="form-control" /></div>
           <div><label for="f-parentPageId-@menuPage.Id" class="form-label small text-muted mb-1">Placement</label><select id="f-parentPageId-@menuPage.Id" name="parentPageId" class="form-select"><option value="">Top level</option>@foreach(var candidate in parentCandidates.Where(c => c.Page.Id != menuPage.Id && !blocked.Contains(c.Page.Id) && (c.Depth == 1 || !hasChildren))){<option value="@candidate.Page.Id" selected="@(menuPage.ParentPageId==candidate.Page.Id)">@(candidate.Depth == 1 ? "Under " : "· · Under ")@candidate.Page.NavigationLabel</option>}</select></div>
           <div class="navigation-meta"><span class="small text-muted">/@(menuPage.IsHomePage?"":menuPage.Slug)</span><div class="form-check form-switch"><input id="f-showInNavigation-@menuPage.Id" class="form-check-input" type="checkbox" name="showInNavigation" value="true" checked="@menuPage.ShowInNavigation"><label for="f-showInNavigation-@menuPage.Id" class="form-check-label small">Visible</label></div></div>
           <button class="btn btn-outline-primary"><i class="fas fa-check me-1"></i>Save</button>
         </form>
+        <form id="nav-move-@menuPage.Id" method="post" action="/portal/WebsitePages/MoveNavigationItem/@menuPage.Id" hidden>@Html.AntiForgeryToken()</form>
       }
     </div>
   </div>

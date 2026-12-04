@@ -146,7 +146,7 @@ Each campaign's **Performance** section shows sent, delivered, opened, and click
 2. Enroll either an account type/group or one individual client.
 3. Activate the campaign.
 4. Review enrollment and step progress.
-5. Click **Stop** beside an enrollment under **Recent Enrollments** if the client should stop receiving the sequence. The enrollment then reads **Cancelled** and its remaining steps are not sent.
+5. Click **Stop** beside an enrollment under **Enrollments** if the client should stop receiving the sequence. The enrollment then reads **Cancelled** and its remaining steps are not sent. Active enrollments are listed first, 50 to a page; use **Next** to see the rest.
 
 **Enroll Group** enrolls the people in the group who subscribed to your mailings. When it leaves others out, the page says how many, for example "14 of these 40 have not subscribed to your mailings", and **Enroll them too** enrolls those as well: include them only if they agreed to receive your emails. Someone who unsubscribed from all your email is never enrolled. Enrolling one client by name works for anyone who has not unsubscribed.
 

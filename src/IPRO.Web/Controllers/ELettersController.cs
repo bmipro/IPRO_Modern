@@ -74,10 +74,18 @@ public class ELettersController : Controller
         subject = subject?.Trim() ?? string.Empty;
         body = body?.Trim() ?? string.Empty;
         var selectedIds = (clientIds ?? Array.Empty<int>()).Distinct().ToList();
+        var timeZone = await GetAgentTimeZoneAsync();
 
-        if (string.IsNullOrWhiteSpace(subject) || string.IsNullOrWhiteSpace(body) || selectedIds.Count == 0)
+        // 683 (audit 2026-11-26, W05-16): "Schedule for later" needs a time that has not gone by; an emptied date box
+        // was read as the year 1 and the letter went at once.
+        var refusal = string.IsNullOrWhiteSpace(subject) || string.IsNullOrWhiteSpace(body) || selectedIds.Count == 0
+            ? "Enter a subject and letter body, and select at least one client."
+            : !sendNow && !AgentTimeZoneHelper.IsLaterThanNow(scheduledAt, timeZone, DateTime.UtcNow)
+                ? AgentTimeZoneHelper.ChooseALaterTime
+                : null;
+        if (refusal != null)
         {
-            TempData["Error"] = "Enter a subject and letter body, and select at least one client.";
+            TempData["Error"] = refusal;
             await LoadCreateContextAsync();
             ViewBag.SelectedTemplate = await ResolveTemplateAsync(templateKey);
             ViewBag.Posted = PostedSend.Of(templateKey, subject, body, selectedIds, sendNow, scheduledAt);   // 694
@@ -98,7 +106,6 @@ public class ELettersController : Controller
             return View();
         }
 
-        var timeZone = await GetAgentTimeZoneAsync();
         var letter = new ELetter
         {
             AgentUserId = AgentId,

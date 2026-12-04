@@ -169,14 +169,19 @@
                                     <div class="d-flex gap-1 justify-content-end">
                                         <a href="/Agents/Details/@a.Id" class="btn btn-sm btn-outline-primary" title="View"><i class="fas fa-eye"></i></a>
                                         <a href="/Agents/Edit/@a.Id" class="btn btn-sm btn-outline-secondary" title="Edit"><i class="fas fa-pen"></i></a>
+                                        @* 683 (audit 2026-11-26, A01-22): the reset sets a random temporary password (it said "to their last
+                                           name"), in the Agents list's words; Reset and Delete are Super Admin actions, so only they see them. *@
+                                        @if (User.HasClaim("Role", IPRO.Entities.AdminRoles.SuperAdmin))
+                                        {
                                         <form asp-controller="Agents" asp-action="ResetPassword" asp-route-id="@a.Id" method="post" class="d-inline">
                                             @Html.AntiForgeryToken()
-                                            <button type="submit" class="btn btn-sm btn-outline-dark js-confirm-submit" title="Reset password" data-confirm-message="Reset @a.UserName password to their last name and force password change?"><i class="fas fa-key"></i></button>
+                                            <button type="submit" class="btn btn-sm btn-outline-dark js-confirm-submit" title="Reset password" data-confirm-message="Reset @a.UserName's password to a new random temporary password and force a change at next sign-in? The temporary password is shown here on screen, for you to pass on to the agent; it is not emailed."><i class="fas fa-key"></i></button>
                                         </form>
                                         <form asp-controller="Agents" asp-action="Delete" asp-route-id="@a.Id" method="post" class="d-inline">
                                             @Html.AntiForgeryToken()
                                             <button type="submit" class="btn btn-sm btn-outline-danger js-confirm-submit" title="Delete" data-confirm-message="Delete @a.UserName permanently? This cannot be undone."><i class="fas fa-trash"></i></button>
                                         </form>
+                                        }
                                     </div>
                                 </td>
                             </tr>

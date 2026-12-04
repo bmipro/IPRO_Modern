@@ -26,7 +26,8 @@ public class WebsiteLeadsController : Controller
         sort = NormalizeSort(sort);
         search = search?.Trim();
 
-        var query = BuildFilteredQuery(status, search, fromDate, toDate);
+        var agentTimeZone = await AgentTimeZoneHelper.ResolveForAgentAsync(_db, AgentId);
+        var query = BuildFilteredQuery(status, search, fromDate, toDate, agentTimeZone);
 
         var totalCount = await query.CountAsync();
         var totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)PageSize));
@@ -42,7 +43,7 @@ public class WebsiteLeadsController : Controller
         ViewBag.TotalCount = totalCount;
         ViewBag.UnreadCount = await _db.WebsiteLeads.CountAsync(x => x.AgentUserId == AgentId && !x.IsRead);
         ViewBag.NewCount = await _db.WebsiteLeads.CountAsync(x => x.AgentUserId == AgentId && x.Status == WebsiteLeadStatuses.New);
-        ViewBag.AgentTimeZone = await AgentTimeZoneHelper.ResolveForAgentAsync(_db, AgentId);
+        ViewBag.AgentTimeZone = agentTimeZone;
 
         var leads = await ApplySort(query, sort)
             .Skip((page - 1) * PageSize)
@@ -58,8 +59,8 @@ public class WebsiteLeadsController : Controller
         sort = NormalizeSort(sort);
         search = search?.Trim();
 
-        var leads = await ApplySort(BuildFilteredQuery(status, search, fromDate, toDate), sort).ToListAsync();
         var agentTimeZone = await AgentTimeZoneHelper.ResolveForAgentAsync(_db, AgentId);
+        var leads = await ApplySort(BuildFilteredQuery(status, search, fromDate, toDate, agentTimeZone), sort).ToListAsync();
 
         var csv = new StringBuilder();
         csv.AppendLine("Date,First Name,Last Name,Email,Phone,Status,Type,Source Domain,Page,Message");
@@ -78,7 +79,9 @@ public class WebsiteLeadsController : Controller
                 CsvEscape(lead.Message)));
         }
 
-        var bytes = Encoding.UTF8.GetBytes(csv.ToString());
+        // 683 (audit 2026-11-26, W08-23): with no byte order mark, Excel on Windows opens a double-clicked CSV in the
+        // old Windows code page and garbles accented names and messages; the mark tells it the file is UTF-8.
+        var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv.ToString())).ToArray();
         return File(bytes, "text/csv", $"website-leads-{DateTime.UtcNow:yyyyMMdd-HHmmss}.csv");
     }
 
@@ -213,7 +216,7 @@ public class WebsiteLeadsController : Controller
         return LocalRedirect(SafeReturnUrl(returnUrl));
     }
 
-    private IQueryable<WebsiteLead> BuildFilteredQuery(string status, string? search, DateTime? fromDate, DateTime? toDate)
+    private IQueryable<WebsiteLead> BuildFilteredQuery(string status, string? search, DateTime? fromDate, DateTime? toDate, string agentTimeZone)
     {
         var query = _db.WebsiteLeads
             .AsNoTracking()
@@ -242,14 +245,18 @@ public class WebsiteLeadsController : Controller
                 x.SourceDomain.Contains(search));
         }
 
+        // 683 (audit 2026-11-26, W08-17): From and To are the adviser's days, as the list and the export show them;
+        // compared as UTC days, a lead at 8 p.m. Toronto time on the 5th (1 a.m. UTC on the 6th) fell outside To = the 5th.
         if (fromDate.HasValue)
         {
-            query = query.Where(x => x.CreatedAt >= fromDate.Value.Date);
+            var fromUtc = AgentTimeZoneHelper.ToUtc(fromDate.Value.Date, agentTimeZone);
+            query = query.Where(x => x.CreatedAt >= fromUtc);
         }
 
         if (toDate.HasValue)
         {
-            query = query.Where(x => x.CreatedAt < toDate.Value.Date.AddDays(1));
+            var toUtc = AgentTimeZoneHelper.ToUtc(toDate.Value.Date.AddDays(1), agentTimeZone);
+            query = query.Where(x => x.CreatedAt < toUtc);
         }
 
         return query;

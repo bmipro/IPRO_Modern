@@ -116,9 +116,9 @@ public class TenthBatch683Tests
         Assert.False(posted.SendNow);
         Assert.Equal("2027-02-14T08:00", posted.ScheduledAtValue);
 
-        // Only someone with no address ticked; a design that is not on offer falls back to the first, as before.
+        // Only someone with no address ticked. (683 W05-27: a design not on offer is refused on its own; Batch19MarketingTests.)
         var unreachable = Cards(db, agentId);
-        Assert.IsType<ViewResult>(await unreachable.Create("retired-design", "Happy birthday", "Many happy returns.", new[] { noAddress.Id }, default, true));
+        Assert.IsType<ViewResult>(await unreachable.Create("t694-birthday", "Happy birthday", "Many happy returns.", new[] { noAddress.Id }, default, true));
         Assert.Equal("None of the selected clients have an email address on file.", unreachable.TempData["Error"]);
         posted = Assert.IsType<PostedSend>((object)unreachable.ViewBag.Posted);
         Assert.Equal(("t694-birthday", "Happy birthday", "Many happy returns."), (posted.Design, posted.Subject, posted.Text));

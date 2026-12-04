@@ -248,6 +248,10 @@
         <a class="nav-link" href="/hangfire" target="_blank">
             <i class="fas fa-cogs"></i>Job Scheduler
         </a>
+        @* 683 (audit 2026-11-26, A01-14): every admin, Support included, changes their own password here. *@
+        <a class="nav-link @(ViewContext.RouteData.Values["controller"]?.ToString() == "Admin" && ViewContext.RouteData.Values["action"]?.ToString() == "ChangePassword" ? "active" : "")" href="/Admin/ChangePassword">
+            <i class="fas fa-key"></i>Change my password
+        </a>
         @* 678 (audit A-4): a button, so no other website can sign anyone out (and write it in the audit log). *@
         <form method="post" action="/Admin/Logout" class="m-0">
             @Html.AntiForgeryToken()

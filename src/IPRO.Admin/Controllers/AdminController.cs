@@ -113,6 +113,57 @@ public class AdminController : Controller
         return RedirectToAction(nameof(Login));
     }
 
+    // 683 (audit 2026-11-26, A01-14): any signed-in admin changes their own password here. A Support admin could not
+    // change theirs at all (the reset is under Admin Users, Super Admin only), so the Super Admin who typed it always knew it.
+    [Authorize]
+    [HttpGet]
+    public IActionResult ChangePassword() => View();
+
+    // The current password is checked like a sign-in and counts towards the same lock (5 wrong in a row, 15 minutes), so a
+    // sign-in left open is no way to try passwords without limit. The new one follows the reset's rule (12 characters),
+    // ends every other sign-in of the account (AdminSignIn.Stamp), and this sign-in is made again as ResetPassword does.
+    [Authorize]
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> ChangePassword(string? currentPassword, string? newPassword, string? confirmPassword)
+    {
+        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var adminId)) return RedirectToAction(nameof(Login));
+        var user = await _uow.AdminUsers.GetByIdAsync(adminId);
+        if (user == null || !user.IsActive) return RedirectToAction(nameof(Login));
+
+        var account = new SignInAccount(SignInAccountKind.Admin, user.Id);
+        var check = string.IsNullOrEmpty(currentPassword) ? null
+            : await SignInLockout.TryAsync(_uow.Context, SignInDoor.Admin, user.Username,
+                new[] { new SignInCandidate(account,
+                    () => _hasher.VerifyHashedPassword(user, user.PasswordHash, currentPassword!) != PasswordVerificationResult.Failed) },
+                DateTime.UtcNow);
+        if (check != null)
+        {
+            SignInLockout.LogLocks(_logger, check, SignInDoor.Admin, IPRO.Utility.RateLimitVisitor.Key(HttpContext));
+            if (check.LockedNow.Count > 0)
+                await _auditLog.LogAsync(user.Id, user.Username, "SignInLocked",
+                    $"Sign-in for '{user.Username}' locked for 15 minutes after 5 wrong passwords in a row (Change my password).");
+        }
+        if (check == null || !check.Succeeded)
+            ModelState.AddModelError(nameof(currentPassword), check?.Locked == true ? LockedMessage : "Your current password is not right.");
+        if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < AdminUsersController.MinimumPasswordLength)
+            ModelState.AddModelError(nameof(newPassword), $"The new password must be at least {AdminUsersController.MinimumPasswordLength} characters.");
+        else if (newPassword != confirmPassword)
+            ModelState.AddModelError(nameof(confirmPassword), "The two new passwords do not match.");
+        if (!ModelState.IsValid) return View();
+
+        user.PasswordHash = _hasher.HashPassword(user, newPassword!);
+        await _uow.SaveChangesAsync();   // tracked, so only the password is written (A01-03)
+        if (await SignInLockout.ClearAsync(_uow.Context, account, DateTime.UtcNow))
+            SignInLockout.LogCleared(_logger, account, $"password changed by {user.Username}");
+        await _auditLog.LogAsync(user.Id, user.Username, "AdminUserPasswordChanged", $"'{user.Username}' changed their own password.");
+
+        await SignInAdminAsync(user, new AuthenticationProperties { IsPersistent = false, ExpiresUtc = DateTimeOffset.UtcNow.AddHours(4) },
+            IPRO.Admin.Infrastructure.AdminSignIn.SignedInAtOf(User) ?? DateTime.UtcNow);
+
+        TempData["Success"] = "Your password is changed. Every other sign-in of this account has ended; this one stays.";
+        return RedirectToAction(nameof(ChangePassword));
+    }
+
     private static readonly HashSet<string> PortalAccentColors = new(StringComparer.OrdinalIgnoreCase)
     {
         "#1457d9", "#d9541f", "#1f7a4d", "#4b5563", "#7a1f3d", "#5b2f9e"

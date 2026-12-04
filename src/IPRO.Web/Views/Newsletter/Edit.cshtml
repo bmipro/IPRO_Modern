@@ -5,6 +5,11 @@
     var articles = ViewBag.Articles as IEnumerable<IPRO.Entities.NewsLetterArticle>;
     var sidebarCtas = IPRO.Entities.NewsLetterSidebarCtas.FromJson(Model.SidebarCtasJson);
     string StripHtml(string? html) => string.IsNullOrWhiteSpace(html) ? "" : System.Text.RegularExpressions.Regex.Replace(html, "<[^>]+>", " ").Trim();
+    // 683 (audit 2026-11-26, W05-25): the state and totals come from the newsletter's sends (NewsletterSendSummary);
+    // the newsletter's own Status and totals are no longer written and read "Draft, 0 of 0" after a send.
+    var sendSummary = ViewBag.SendSummary as IPRO.Web.Infrastructure.NewsletterSendSummary ?? IPRO.Web.Infrastructure.NewsletterSendSummary.Draft;
+    // 683 (audit 2026-11-26, W05-28): the month a blank Edition shows is the adviser's month, not UTC's.
+    var agentNow = ViewBag.AgentNow as DateTime? ?? DateTime.UtcNow;
 }
 
 <div class="row mb-4">
@@ -14,7 +19,7 @@
     </nav>
     <div class="d-flex align-items-center gap-3">
       <h2 class="fw-bold mb-0"><i class="fas fa-edit me-2 text-primary"></i>Edit Newsletter</h2>
-      <span class="badge bg-@(Model.Status == IPRO.Entities.NewsLetterStatus.Sent ? "success" : Model.Status == IPRO.Entities.NewsLetterStatus.Scheduled ? "warning" : "secondary") fs-6">@Model.Status</span>
+      <span class="badge bg-@(sendSummary.State switch { "Sent" => "success", "Draft" => "secondary", _ => "warning" }) fs-6">@sendSummary.State</span>
       <a href="/portal/Newsletter/Preview/@Model.Id" class="btn btn-outline-primary btn-sm"><i class="fas fa-eye me-1"></i>Preview</a>
       <a href="/portal/SocialPosts/Create?topic=@Uri.EscapeDataString(Model.Subject ?? "")&seedBody=@Uri.EscapeDataString(Model.TextBody ?? "")" class="btn btn-outline-secondary btn-sm"><i class="fas fa-share-nodes me-1"></i>Share to Social</a>
     </div>
@@ -38,7 +43,7 @@
           </div>
           <div class="mb-3">
             <label asp-for="Edition" class="form-label fw-semibold">Edition</label>
-            <input asp-for="Edition" class="form-control" placeholder="@DateTime.UtcNow.ToString("MMMM yyyy") Newsletter" />
+            <input asp-for="Edition" class="form-control" placeholder="@agentNow.ToString("MMMM yyyy") Newsletter" />
             <div class="form-text">Shown in the colored title bar at the top of the email. Leave blank to use the current month automatically.</div>
           </div>
 
@@ -199,11 +204,11 @@
 
     <div class="card border-0 shadow-sm mb-3">
       <div class="card-body p-4 text-center">
-        <div class="text-muted small mb-1">Total Sent</div>
-        <div class="display-6 fw-bold text-success">@Model.TotalSent</div>
-        <div class="text-muted small mt-1">of @Model.TotalRecipients recipients</div>
-        @if (Model.SentAt.HasValue)
-        { <div class="text-muted small mt-2">Sent @Local(Model.SentAt.Value).ToString("MMM d, yyyy h:mm tt")</div> }
+        <div class="text-muted small mb-1">People emailed</div>
+        <div class="display-6 fw-bold text-success">@sendSummary.Emailed</div>
+        <div class="text-muted small mt-1">in @sendSummary.Sends @(sendSummary.Sends == 1 ? "send" : "sends")</div>
+        @if (sendSummary.LastEmailedAtUtc.HasValue)
+        { <div class="text-muted small mt-2">Last emailed @Local(sendSummary.LastEmailedAtUtc.Value).ToString("MMM d, yyyy h:mm tt")</div> }
       </div>
     </div>
   </div>

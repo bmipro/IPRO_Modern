@@ -7,7 +7,7 @@ Client Invoicing lets an agent bill their own clients directly from IPRO — sep
 1. Select **Client Invoices** in the Agent Portal.
 2. Click **New Estimate** or **New Invoice**.
 3. Choose the client, issue date, and (for invoices) due date.
-4. Add one or more line items with a description, quantity, and unit price, and tick **Tax** on each line that is taxed.
+4. Add one or more line items with a description, quantity, and unit price, and tick **Tax** on each line that is taxed. The quantity must be more than 0; for a credit, put a minus sign on the unit price.
 5. Add optional notes — these are shown to the client.
 6. Click **Save Draft**.
 

@@ -1125,6 +1125,8 @@ public class WebsitePagesController : Controller
                 var fromTitle = NormalizeSlug(former.Title);
                 if (fromTitle.Length > 100) fromTitle = fromTitle[..100].Trim('-');   // the address column holds 120
                 if (IPRO.DataAccess.ReservedPageAddresses.IsReserved(fromTitle)) fromTitle += "-page";
+                // 683 (audit 2026-11-26, W12-14): "-page" after a wp- address is still blocked for scanners; in front it is not.
+                if (IPRO.DataAccess.ReservedPageAddresses.IsBlockedForScanners(fromTitle)) fromTitle = "page-" + fromTitle;
                 former.Slug = await UniqueSlugAsync(website.Id, fromTitle);
                 // The 553 rule for a page's own address ("nothing to remember"): if the page lists the address it
                 // now lives at among its old addresses (it was the home page once before), that entry goes.

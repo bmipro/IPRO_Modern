@@ -28,6 +28,15 @@ public static class AgentTimeZoneHelper
     public static DateTime ToUtc(DateTime localDateTime, string? agentTimeZone) =>
         AgentLocalTime.ToUtc(localDateTime, agentTimeZone);
 
+    // 683 (audit 2026-11-26, W05-16): "Schedule for later" with the date box emptied posted no date, the action read
+    // it as the year 1, and a time that long past is due at once, so the send went straight out. A time for later
+    // must be a real one that has not gone by. The minute the adviser picked may have begun while they finished the
+    // form, so a time up to a minute old still counts.
+    public const string ChooseALaterTime = "Choose a date and time later than now, or pick Send now.";
+
+    public static bool IsLaterThanNow(DateTime localDateTime, string? agentTimeZone, DateTime utcNow) =>
+        localDateTime != default && ToUtc(localDateTime, agentTimeZone) > utcNow.AddMinutes(-1);
+
     public static DateTime FromUtc(DateTime utcDateTime, string? agentTimeZone) =>
         AgentLocalTime.FromUtc(utcDateTime, agentTimeZone);
 

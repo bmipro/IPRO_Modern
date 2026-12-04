@@ -5,6 +5,10 @@
     var packageNames = ViewBag.PackageNames as Dictionary<int, string> ?? new Dictionary<int, string>();
     // 683 (audit 2026-11-26, O02-07; the owner's decision 25): set only under the "Cancelled more than 30 days ago" filter.
     var dueAccounts = ViewBag.CancelledDue as List<IPRO.Scheduler.CancelledAccountsDueJob.DueAccount>;
+    // 683 (audit 2026-11-26, A01-23): the search goes into the page links escaped; "anna+test@example.com" or "A&B"
+    // came back on page 2 as a different search.
+    var pagerQuery = "&search=" + Uri.EscapeDataString((string?)ViewBag.Search ?? string.Empty) + "&status=" + Uri.EscapeDataString((string?)ViewBag.Status ?? string.Empty);
+    var isSuperAdmin = User.HasClaim("Role", IPRO.Entities.AdminRoles.SuperAdmin);
 }
 
 <div class="d-flex justify-content-between align-items-center mb-4">
@@ -121,6 +125,9 @@ else
                         <div class="d-flex gap-1 justify-content-end">
                             <a href="/Agents/Details/@a.Id" class="btn btn-sm btn-outline-primary" title="View"><i class="fas fa-eye"></i></a>
                             <a href="/Agents/Edit/@a.Id" class="btn btn-sm btn-outline-secondary" title="Edit"><i class="fas fa-pen"></i></a>
+                            @* 683 (audit 2026-11-26, A01-22): Reset and Delete are Super Admin actions; a Support admin got Access Denied. *@
+                            @if (isSuperAdmin)
+                            {
                             <form asp-action="ResetPassword" asp-route-id="@a.Id" method="post" class="d-inline">
                                 @Html.AntiForgeryToken()
                                 <button type="submit" class="btn btn-sm btn-outline-dark js-confirm-submit" title="Reset password" data-confirm-message="Reset @a.UserName's password to a new random temporary password and force a change at next sign-in? The temporary password is shown here on screen, for you to pass on to the agent; it is not emailed."><i class="fas fa-key"></i></button>
@@ -129,6 +136,7 @@ else
                                 @Html.AntiForgeryToken()
                                 <button type="submit" class="btn btn-sm btn-outline-danger js-confirm-submit" title="Delete" data-confirm-message="Delete @a.UserName permanently? This cannot be undone."><i class="fas fa-trash"></i></button>
                             </form>
+                            }
                         </div>
                     </td>
                 </tr>
@@ -144,9 +152,9 @@ else
             <small class="text-muted">Page @Model.Page of @Model.TotalPages</small>
             <nav><ul class="pagination pagination-sm mb-0">
                 @if (Model.HasPrevious)
-                { <li class="page-item"><a class="page-link" href="?page=@(Model.Page-1)&search=@ViewBag.Search&status=@ViewBag.Status">&lt;</a></li> }
+                { <li class="page-item"><a class="page-link" href="?page=@(Model.Page-1)@pagerQuery">&lt;</a></li> }
                 @if (Model.HasNext)
-                { <li class="page-item"><a class="page-link" href="?page=@(Model.Page+1)&search=@ViewBag.Search&status=@ViewBag.Status">&gt;</a></li> }
+                { <li class="page-item"><a class="page-link" href="?page=@(Model.Page+1)@pagerQuery">&gt;</a></li> }
             </ul></nav>
         </div>
     }

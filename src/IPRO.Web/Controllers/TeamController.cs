@@ -61,6 +61,13 @@ public class TeamController : Controller
             TempData["Error"] = "A name and a valid email address are both required.";
             return RedirectToAction(nameof(Index));
         }
+        // 683 (audit 2026-11-26, W01-16): the columns hold a name of 200 characters and an email of 255; a longer value
+        // (sent past the page's limits) failed the save with an error page, and any text with an @ in it passed as an email.
+        if (fullName.Length > 200 || email.Length > 255 || !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email))
+        {
+            TempData["Error"] = "The name can be at most 200 characters, and the email must be a valid address of at most 255 characters.";
+            return RedirectToAction(nameof(Index));
+        }
 
         var seatLimit = await ResolveSeatLimitAsync();
         var activeCount = (await _uow.TeamMembers.FindAsync(t => t.AgentUserId == AgentId && t.IsActive)).Count();
