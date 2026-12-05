@@ -463,7 +463,7 @@ Each public contact form and newsletter signup form includes a lightweight math 
 1. The visitor solves the displayed math question.
 2. The answer is checked before IPRO creates a lead or CRM contact.
 3. Refreshing the page generates a new challenge.
-4. Expired or incorrect captcha answers stop the submission.
+4. Expired or incorrect captcha answers stop the submission. A form left open for more than 30 minutes says so and asks the new question; the visitor's details are kept.
 
 The captcha token is protected by the application and expires after a short period. This helps reduce automated spam without forcing visitors through a third-party challenge.
 
@@ -503,7 +503,7 @@ Public submissions are handled as follows:
 
 1. Basic bot, captcha, and duplicate protection is applied.
 2. The submission is always saved as a website lead.
-3. If the email already exists, that CRM contact is updated.
+3. If the email already exists, the lead is linked to that CRM contact. The contact's own details are not changed: a name or phone typed in the form stays on the lead, for you to copy to the contact once you know it is right.
 4. If it does not exist and the package has contact capacity, a CRM contact is created.
 5. If the package contact limit is reached, the lead remains available without losing the submission. The lead card shows the processing note so the agent knows why it was not added to CRM.
 6. A timeline note is added to connected CRM contacts.

@@ -16,7 +16,6 @@ public interface INewsLetterService
     // 683 (L01-02): the same, saying when nothing was made because it would be a repeat.
     Task<ScheduleSendResult> TryScheduleSendAsync(int newsletterId, int agentId, DateTime scheduledAt, NewsLetterAudienceType audienceType = NewsLetterAudienceType.AllSubscribers, int? clientCategoryId = null, int? clientId = null);
     Task<bool> CancelSendAsync(int sendId, int agentId);
-    Task MarkAsSentAsync(int id, int totalSent);
     Task<IEnumerable<NewsLetterRecipient>> GetRecipientsAsync(int newsletterId);
     Task<IEnumerable<NewsLetterRecipient>> GetRecipientsForSendAsync(int sendId);
     Task<IEnumerable<NewsLetterSend>> GetSendsAsync(int newsletterId);

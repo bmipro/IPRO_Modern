@@ -131,6 +131,23 @@ public class StarterContentController : Controller
             TempData["Error"] = "Page title is required.";
             return id == 0 ? RedirectToAction(nameof(Create)) : RedirectToAction(nameof(Edit), new { id });
         }
+        // 683 (audit 2026-11-26, A03-12): a title with no letters a to z or numbers (and an empty Page Address box)
+        // gave an empty address, which was saved: every new site got a page its menu link could not open.
+        if (string.IsNullOrEmpty(slug))
+        {
+            TempData["Error"] = "This page would have no address: the title has no letters a to z or numbers. Type an address in the Page Address box, for example temoignages.";
+            return id == 0 ? RedirectToAction(nameof(Create)) : RedirectToAction(nameof(Edit), new { id });
+        }
+        // 683 (audit 2026-11-26, A03-15): a value longer than its column failed the save with an error page.
+        var tooLong = ContentFieldLimits.Problems(
+            ("Business Type", businessType, 80), ("Page Title", title, 160), ("Page Address", slug, 120),
+            ("Navigation Label (the Page Title when left empty)", string.IsNullOrWhiteSpace(navigationLabel) ? title : navigationLabel.Trim(), 100),
+            ("SEO Title", metaTitle?.Trim(), 180), ("SEO Description", metaDescription?.Trim(), 320));
+        if (tooLong.Count > 0)
+        {
+            TempData["Error"] = string.Join(" ", tooLong);
+            return id == 0 ? RedirectToAction(nameof(Create)) : RedirectToAction(nameof(Edit), new { id });
+        }
         // 632 L-7: a starter page is copied to every new adviser's site under this address; one that
         // iPro keeps for itself (/health, /media, /t ...) would be a page no visitor could reach.
         if (IPRO.DataAccess.ReservedPageAddresses.IsReserved(slug))
@@ -196,12 +213,31 @@ public class StarterContentController : Controller
     {
         var block = await _db.WebsiteStarterBlocks.FirstOrDefaultAsync(b => b.Id == id);
         if (block == null) return NotFound();
+        // 683 (audit 2026-11-26, A03-15): a value longer than its column failed the save with an error page (block).
+        var tooLong = ContentFieldLimits.Problems(
+            ("Heading", heading?.Trim(), 220), ("Supporting Line", subheading?.Trim(), 500), ("Button Text", buttonText?.Trim(), 100),
+            ("Image", imageUrl?.Trim(), 1000), ("Button Link", buttonUrl?.Trim(), 1000));
+        if (tooLong.Count > 0)
+        {
+            TempData["Error"] = string.Join(" ", tooLong);
+            return RedirectToAction(nameof(Edit), new { id = block.WebsiteStarterPageId });
+        }
         block.Heading = heading?.Trim() ?? string.Empty;
         block.Subheading = subheading?.Trim() ?? string.Empty;
         block.Body = body?.Trim() ?? string.Empty;
-        block.ImageUrl = SafeUrl(imageUrl);
+        // 683 (audit 2026-11-26, A03-11): an image or link that was not an absolute http(s) address was emptied and the
+        // block still "saved": a library picture stored as /images/..., a mailto: or a tel: button vanished. Those are
+        // kept now; a value that is still refused leaves the block's previous one in place, and the screen names it.
+        var notKept = new List<string>();
+        var typedImage = imageUrl?.Trim() ?? string.Empty;
+        var keptImage = StarterImage(typedImage);
+        if (keptImage != null) block.ImageUrl = keptImage;
+        else notKept.Add($"the image \"{typedImage}\"");
         block.ButtonText = buttonText?.Trim() ?? string.Empty;
-        block.ButtonUrl = SafeLink(buttonUrl);
+        var typedLink = buttonUrl?.Trim() ?? string.Empty;
+        var keptLink = StarterLink(typedLink);
+        if (keptLink != null) block.ButtonUrl = keptLink;
+        else notKept.Add($"the button link \"{typedLink}\"");
         block.IsVisible = isVisible;
         if (block.BlockType == WebsiteBlockTypes.DidYouKnow)
         {
@@ -224,7 +260,12 @@ public class StarterContentController : Controller
         }
         await _db.SaveChangesAsync();
         await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "StarterBlockUpdate", $"Updated starter block id {id} on page id {block.WebsiteStarterPageId}");
-        TempData["Success"] = "Starter block saved.";
+        if (notKept.Count > 0)
+            TempData["Error"] = $"Starter block saved, but {string.Join(" and ", notKept)} was not kept, so the block keeps what it had. " +
+                                "An image can be uploaded, chosen from the library, a picture of the site (/images/...) or a web address (https://...). " +
+                                "A button link can be a page (/contact), a web address (https://...), a phone number (tel:416-555-0199) or an email (mailto:you@example.com).";
+        else
+            TempData["Success"] = "Starter block saved.";
         return RedirectToAction(nameof(Edit), new { id = block.WebsiteStarterPageId });
     }
 
@@ -255,6 +296,26 @@ public class StarterContentController : Controller
     private Task<List<BillingRule>> PackagesAsync() => _db.BillingRules.AsNoTracking().OrderBy(p => p.PackageName).ToListAsync();
     private static string NormalizeSlug(string value) => Regex.Replace(value.Trim().ToLowerInvariant(), "[^a-z0-9]+", "-").Trim('-');
     private static string DefaultHeading(string type) => type switch { WebsiteBlockTypes.Hero => "Main headline", WebsiteBlockTypes.Services => "Services", WebsiteBlockTypes.CallToAction => "Ready to connect?", WebsiteBlockTypes.ContactForm => "Contact us", WebsiteBlockTypes.TestimonialForm => "Client testimonials", WebsiteBlockTypes.DidYouKnow => "Did you know?", _ => "Content heading" };
-    private static string SafeUrl(string? value) => Uri.TryCreate(value?.Trim(), UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" ? uri.ToString() : string.Empty;
-    private static string SafeLink(string? value) { value = value?.Trim() ?? string.Empty; return value.StartsWith('/') ? value : SafeUrl(value); }
+
+    // 683 (audit 2026-11-26, A03-11): what a starter block may keep, or null when the value is refused. A path of the
+    // site follows the one rule every link of a site uses (SitePaths, 665: never "//other-site" or "/\other-site");
+    // a phone number or an email follows the portal's button rule (IPRO.Web ButtonLinks, which this app cannot use).
+    private static readonly Regex PhoneLink = new(@"^tel:\+?\(?[0-9][0-9 ().-]{2,30}$", RegexOptions.IgnoreCase);
+    private static readonly Regex MailLink = new(@"^mailto:[^\s@<>""'()]+@[^\s@<>""'()]+\.[^\s@<>""'()]+$", RegexOptions.IgnoreCase);
+
+    private static string? StarterImage(string value) =>
+        value.Length == 0 ? string.Empty
+        : value.StartsWith('/') ? (SitePaths.IsOwnPage(value) ? value : null)
+        : WebAddress(value);
+
+    private static string? StarterLink(string value)
+    {
+        if (value.Length == 0) return string.Empty;
+        if (value.StartsWith('/')) return SitePaths.IsOwnPage(value) ? value : null;
+        if (PhoneLink.IsMatch(value) || MailLink.IsMatch(value)) return value;
+        return WebAddress(value);
+    }
+
+    private static string? WebAddress(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" ? uri.ToString() : null;
 }

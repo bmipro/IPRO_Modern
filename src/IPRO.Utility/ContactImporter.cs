@@ -10,7 +10,8 @@ namespace IPRO.Utility;
 public interface IContactImporter
 {
     Task<ImportResult> ImportCsvAsync(Stream stream, int agentId);
-    Task<ImportResult> ImportVCardAsync(Stream stream, int agentId);
+    // 683 (audit 2026-11-26, U01-21): ImportVCardAsync is gone. Nothing called it, and it counted cards as
+    // imported while returning none: a button wired to it would have said "N imported" and saved nothing.
     byte[] ExportToCsvAsync(IEnumerable<Client> clients);
 }
 
@@ -33,8 +34,13 @@ public class ContactImporter : IContactImporter
         using var buffered = new MemoryStream();
         await stream.CopyToAsync(buffered);
         using var reader = new StringReader(ReadText(buffered.ToArray()));
+        // 683 (audit 2026-11-26, U01-22): a cell CsvHelper cannot read (a stray quote mark) threw inside GetField,
+        // which took it as "no such column": the row was skipped with no reason, or kept with that cell empty.
+        // The cell is noted here instead, and the row is left out with its number in Messages.
+        var badCell = false;
         var config = new CsvConfiguration(CultureInfo.InvariantCulture)
         {
+            BadDataFound = _ => badCell = true,
             HasHeaderRecord = true,
             MissingFieldFound = null,
             HeaderValidated = null,
@@ -46,8 +52,15 @@ public class ContactImporter : IContactImporter
         };
 
         using var csv = new CsvReader(reader, config);
-        await csv.ReadAsync();
+        // 683 (audit 2026-11-26, U01-22): an empty file has no header row; ReadHeader threw and the adviser saw the
+        // error page.
+        if (!await csv.ReadAsync())
+        {
+            messages.Add(EmptyFileMessage);
+            return new ImportResult(0, 0, 0, messages, clients);
+        }
         csv.ReadHeader();
+        badCell = false;
 
         while (await csv.ReadAsync())
         {
@@ -56,12 +69,14 @@ public class ContactImporter : IContactImporter
                 var email = GetField(csv, "Email", "E-mail Address", "EmailAddress");
                 if (string.IsNullOrWhiteSpace(email)) { skipped++; continue; }
 
-                clients.Add(new Client
+                var birthDate = GetField(csv, "Date of Birth", "Birthdate", "Birthday", "DOB");
+                var dateOfBirth = ParseBirthDate(birthDate, out var ambiguousDate);
+                var client = new Client
                 {
                     AgentUserId  = agentId,
                     FirstName    = GetField(csv, "First Name", "FirstName", "Given Name") ?? "",
                     LastName     = GetField(csv, "Last Name", "LastName", "Surname") ?? "",
-                    DateOfBirth  = TryParseDate(GetField(csv, "Date of Birth", "Birthdate", "Birthday", "DOB")),
+                    DateOfBirth  = dateOfBirth,
                     CompanyName  = GetField(csv, "Company", "Company Name", "Organization") ?? "",
                     Email        = email,
                     Email2       = GetField(csv, "Email 2", "E-mail Address 2", "EmailAddress2") ?? "",
@@ -88,14 +103,30 @@ public class ContactImporter : IContactImporter
                     Country      = ClientCountries.Normalize(GetField(csv, "Country", "Business Country") ?? "Canada"),
                     CreatedAt    = DateTime.UtcNow,
                     UpdatedAt    = DateTime.UtcNow
-                });
+                };
+                if (badCell)
+                {
+                    errors++;
+                    messages.Add($"Row {csv.Parser.Row}: a cell has a quote mark in the wrong place, so this row was not imported. Correct the quote marks in that row and import it again.");
+                    continue;
+                }
+                clients.Add(client);
                 imported++;
+                if (ambiguousDate)
+                {
+                    messages.Add($"Row {csv.Parser.Row}: the date of birth {birthDate!.Trim()} could be read day first or month first, so it was left blank. Write it year first (for example 1970-04-03) or add it on the client's page.");
+                }
             }
             catch (Exception ex)
             {
+                // 683 (audit 2026-11-26, U01-22): the row's number in the file (CurrentIndex was a column number).
                 errors++;
-                messages.Add($"Row {csv.CurrentIndex}: {ex.Message}");
-                _logger.LogWarning(ex, "CSV import error at row {Row}", csv.CurrentIndex);
+                messages.Add($"Row {csv.Parser.Row}: {ex.Message}");
+                _logger.LogWarning(ex, "CSV import error at row {Row}", csv.Parser.Row);
+            }
+            finally
+            {
+                badCell = false;
             }
         }
 
@@ -128,40 +159,6 @@ public class ContactImporter : IContactImporter
 
     private const char Replacement = (char)0xFFFD;   // what a decoder writes for bytes it cannot read
     private static readonly Encoding Windows1252 = CodePagesEncodingProvider.Instance.GetEncoding(1252)!;
-
-    // ── vCard Import ──────────────────────────────────────
-    public async Task<ImportResult> ImportVCardAsync(Stream stream, int agentId)
-    {
-        var imported = 0; var skipped = 0; var errors = 0;
-        var messages = new List<string>();
-
-        using var reader = new StreamReader(stream, Encoding.UTF8);
-        var content = await reader.ReadToEndAsync();
-        var cards   = content.Split("BEGIN:VCARD", StringSplitOptions.RemoveEmptyEntries);
-
-        foreach (var card in cards)
-        {
-            try
-            {
-                var lines  = card.Split('\n').Select(l => l.Trim().TrimEnd('\r')).ToList();
-                var email  = GetVCardField(lines, "EMAIL");
-                if (string.IsNullOrWhiteSpace(email)) { skipped++; continue; }
-
-                var fn     = GetVCardField(lines, "FN") ?? "";
-                var n      = GetVCardField(lines, "N")?.Split(';') ?? Array.Empty<string>();
-                var adr    = GetVCardField(lines, "ADR")?.Split(';') ?? Array.Empty<string>();
-
-                imported++;
-            }
-            catch (Exception ex)
-            {
-                errors++;
-                messages.Add($"vCard error: {ex.Message}");
-            }
-        }
-
-        return new ImportResult(imported, skipped, errors, messages, new List<Client>());
-    }
 
     // ── CSV Export ────────────────────────────────────────
     public byte[] ExportToCsvAsync(IEnumerable<Client> clients)
@@ -230,17 +227,43 @@ public class ContactImporter : IContactImporter
         return null;
     }
 
-    private static DateTime? TryParseDate(string? value)
+    public const string EmptyFileMessage = "The file is empty: it has no heading row, so nothing was imported.";
+
+    // 683 (audit 2026-11-26, U01-22): a date of birth as the file has it. DateTime.TryParse read every date month
+    // first, so 03/04/1970 typed day first became 4 March. Now a year-first date (1970-04-03, as iPro's export
+    // writes it) is read as it is; day and month in either order are read only when the order is plain (a number
+    // above 12, or both the same); otherwise the date is left blank and `ambiguous` says so. A date with the
+    // month in words (3 April 1970) is read as before.
+    public static DateTime? ParseBirthDate(string? value, out bool ambiguous)
     {
-        return DateTime.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
-            ? parsed
+        ambiguous = false;
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var text = value.Trim();
+        var cut = text.IndexOfAny(new[] { ' ', 'T' });
+        var parts = (cut > 0 ? text[..cut] : text).Split(new[] { '-', '/', '.' });
+        if (parts.Length == 3 && parts.All(part => part.Length is > 0 and <= 4 && part.All(char.IsAsciiDigit)))
+        {
+            var first = int.Parse(parts[0], CultureInfo.InvariantCulture);
+            var second = int.Parse(parts[1], CultureInfo.InvariantCulture);
+            var third = int.Parse(parts[2], CultureInfo.InvariantCulture);
+            if (parts[0].Length == 4) return DateOrNull(first, second, third);
+            if (parts[2].Length != 4 && parts[2].Length != 2) return null;
+            var year = parts[2].Length == 2 ? CultureInfo.InvariantCulture.Calendar.ToFourDigitYear(third) : third;
+            if (first > 12 && second <= 12) return DateOrNull(year, second, first);
+            if (second > 12 && first <= 12) return DateOrNull(year, first, second);
+            if (first == second) return DateOrNull(year, first, second);
+            if (first is >= 1 and <= 12 && second is >= 1 and <= 12) ambiguous = true;
+            return null;
+        }
+        return text.Any(char.IsLetter) && DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var named)
+            ? named.Date
             : null;
     }
 
-    private static string? GetVCardField(List<string> lines, string property) =>
-        lines.FirstOrDefault(l => l.StartsWith(property + ":", StringComparison.OrdinalIgnoreCase)
-                               || l.StartsWith(property + ";", StringComparison.OrdinalIgnoreCase))
-             ?.Split(':', 2).ElementAtOrDefault(1);
+    private static DateTime? DateOrNull(int year, int month, int day) =>
+        year is >= 1 and <= 9999 && month is >= 1 and <= 12 && day >= 1 && day <= DateTime.DaysInMonth(year, month)
+            ? new DateTime(year, month, day)
+            : null;
 }
 
 public class ClientCsvRecord

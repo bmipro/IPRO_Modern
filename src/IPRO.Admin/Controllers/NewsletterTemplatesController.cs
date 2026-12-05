@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using IPRO.Admin.Infrastructure;
 using IPRO.Business.Interfaces;
 using IPRO.Business.Services;
 using IPRO.DataAccess.Repositories;
@@ -64,6 +65,12 @@ public class NewsletterTemplatesController : Controller
         {
             ModelState.AddModelError(nameof(model.HtmlBody), "Provide either an HTML body or a plain text body.");
         }
+
+        // 683 (audit 2026-11-26, A03-15): a value longer than its column failed the save with an error page; the
+        // form now says which field is too long (shown in the form's summary, which lists form-wide messages).
+        foreach (var problem in ContentFieldLimits.Problems(
+                     ("Template name", model.Name, 160), ("Description", model.Description, 500), ("Subject line", model.Subject, 200)))
+            ModelState.AddModelError(string.Empty, problem);
 
         if (!ModelState.IsValid)
         {

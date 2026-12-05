@@ -36,7 +36,11 @@ public class PreviewController : Controller
         var prospect = input.Normalized();
         // Drives the package-context card on Show.cshtml -- the plan this preview is showing, so
         // it can carry a real price/setup-fee alongside the fabricated live site instead of neither.
+        // 683 (audit 2026-11-26, W07-25): only a package sign-up offers, with the same three-flag filter as the AI
+        // list below. A retired package kept its card here, so a prospect saw a price sign-up would not charge.
         ViewBag.SelectedPackage = await _db.BillingRules.AsNoTracking()
+            .Where(p => p.IsActive && !p.IsTrialPackage && !p.IsHiddenTestPackage)
+            .OrderByDescending(p => p.Id)
             .FirstOrDefaultAsync(p => p.PackageName == prospect.Package);
         // Truth sweep 2026-08-29: the AI card used to hardcode "Included in Platinum & Broker
         // plans" -- true today, silently wrong the day SuperAdmin regrades the feature. Render

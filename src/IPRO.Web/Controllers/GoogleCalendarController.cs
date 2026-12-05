@@ -8,6 +8,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace IPRO.Web.Controllers;
 
@@ -109,6 +111,15 @@ public class GoogleCalendarController : Controller
             var redirectUri = PortalUrlHelper.GoogleCalendarRedirectUri(_configuration);
             var tokenResult = await _googleCalendar.ExchangeCodeAsync(code, redirectUri);
 
+            // 683 (audit 2026-11-26, W09-09): without the account's email iPro cannot tell a different Google account
+            // from the one before, so it would keep the old account's event ids and copies (the open follow-ups then
+            // never reach the new calendar). Nothing is changed; the adviser connects again.
+            if (string.IsNullOrWhiteSpace(tokenResult.AccountEmail))
+            {
+                TempData["Error"] = AccountUnreadMessage;
+                return RedirectToAction("Profile", "Account");
+            }
+
             // 632: the lock the sync takes before each write (GoogleCalendarSyncJob.SaveForThisConnectionAsync), taken
             // before anything is read, so a run saving now finishes first and everything below sees what it wrote,
             // and a run saving after sees the account this changes.
@@ -164,13 +175,24 @@ public class GoogleCalendarController : Controller
                 ? $"Connected to Google Calendar as {tokenResult.AccountEmail}. This is a different Google account from before, so your open follow-ups will be added to this calendar within 15 minutes, and the events copied from the other account were removed from your calendar here."
                 : $"Connected to Google Calendar as {tokenResult.AccountEmail}.";
         }
-        catch (InvalidOperationException ex)
+        catch (InvalidOperationException ex) when (GoogleCalendarService.IsForAdviser(ex))
         {
             TempData["Error"] = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            // 683 (audit 2026-11-26, W09-08): a timeout at Google, an answer that cannot be read or a database error
+            // showed the error page, or its raw text (any InvalidOperationException, EF's included). It is logged,
+            // and the adviser reads one plain sentence; the transaction above rolls back, so nothing half-saved stays.
+            HttpContext?.RequestServices?.GetService<ILogger<GoogleCalendarController>>()?.LogError(ex, "Google Calendar connect failed for adviser {AgentId}", AgentId);
+            TempData["Error"] = ConnectFailedMessage;
         }
 
         return RedirectToAction("Profile", "Account");
     }
+
+    public const string AccountUnreadMessage = "Google did not tell iPro which Google account you connected, so nothing was changed. Please try connecting again.";
+    public const string ConnectFailedMessage = "iPro could not finish connecting your Google Calendar. Nothing was changed. Please try again in a few minutes.";
 
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Disconnect()

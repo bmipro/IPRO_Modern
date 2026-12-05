@@ -239,7 +239,7 @@ public class PublicWebsiteController : Controller
         if (!IsCaptchaValid(model.CaptchaToken, model.CaptchaAnswer))
         {
             await RecordSpamAttemptAsync(website, WebsiteSpamAttemptReasons.Captcha, returnPath);
-            return KeepForRetry(returnPath, LeadRetry(model, SecurityAnswerMessage).Problem("CaptchaAnswer", "Security check", SecurityAnswerProblem));
+            return KeepForRetry(returnPath, LeadRetry(model, SecurityRetryMessage(model.CaptchaToken)).Problem("CaptchaAnswer", "Security check", SecurityAnswerProblem));
         }
 
         var submissionType = ResolveSubmissionType(model.SubmissionType);
@@ -342,6 +342,7 @@ public class PublicWebsiteController : Controller
         }
 
         var processingNote = string.Empty;
+        var newsletterOptOutStood = false;
         if (client == null)
         {
             var access = await _entitlements.GetAccessAsync(website.AgentUserId, PackageFeatureCodes.Contacts);
@@ -373,9 +374,8 @@ public class PublicWebsiteController : Controller
         }
         else
         {
-            if (string.IsNullOrWhiteSpace(client.Phone) && !string.IsNullOrWhiteSpace(model.Phone)) client.Phone = model.Phone;
-            if (string.IsNullOrWhiteSpace(client.FirstName)) client.FirstName = model.FirstName;
-            if (string.IsNullOrWhiteSpace(client.LastName)) client.LastName = model.LastName;
+            // 683 (audit 2026-11-26, W07-29): a contact found by email alone is not proof the visitor is that person, so
+            // what they typed (phone, names) stays on the lead and no longer fills blank fields of the adviser's record.
             if (submissionType == WebsiteLeadTypes.Newsletter)
             {
                 if (DecidePublicNewsletterConsent(client.EmailOptOutAt.HasValue) == PublicNewsletterConsent.LeaveOptOutInPlace)
@@ -386,10 +386,9 @@ public class PublicWebsiteController : Controller
                     // so the agent can see the interest and seek consent through a channel that
                     // proves the person owns the address.
                     // 678 (audit D-4): the confirmation email is their way back: pressing its button is their own word.
-                    client.Notes = $"{client.Notes}\nNewsletter signup attempted {DateTime.UtcNow:yyyy-MM-dd} on {Request.Host.Host}, but this contact has opted out of email -- " + (IPRO.Business.Services.SignupConfirmations.MustGetNothing(client, EmailSignupKinds.Newsletter)
-                        ? "opt-out left in place, and no confirmation email is sent: their address bounced or they reported an email as spam."   // 683 (EML-4)
-                        : "opt-out left in place until they press the button in the confirmation email sent to them.");
-                    client.Notes = client.Notes.TrimStart();
+                    // 683 (audit 2026-11-26, W07-21): the attempt is recorded in the contact's history below (ClientComment),
+                    // not added to Notes: each anonymous post added a paragraph to the adviser's own notes, without limit.
+                    newsletterOptOutStood = true;
                     _logger.LogInformation(
                         "Client {ClientId} is opted out of all email; a public newsletter form post on {Host} did NOT lift it.",
                         client.Id, Request.Host.Host);
@@ -440,6 +439,11 @@ public class PublicWebsiteController : Controller
                         : $"Signed up for the newsletter at {lead.SourceDomain}{sourcePage}; a confirmation email was sent, and they are subscribed once they press its button."
                     : $"Subscribed through the website at {lead.SourceDomain}{sourcePage}."
                 : $"Website inquiry from {lead.SourceDomain}{sourcePage}." + (string.IsNullOrWhiteSpace(model.Message) ? string.Empty : $" Message: {model.Message}");
+            // The confirmation email is their way back (678): when one was sent, the note says the opt-out lasts until they press it.
+            if (newsletterOptOutStood)
+                note += newsletterNeedsConfirmation && !IPRO.Business.Services.SignupConfirmations.MustGetNothing(client, EmailSignupKinds.Newsletter)
+                    ? " This contact had opted out of email; the opt-out stays in place until they press the button in that email."
+                    : " This contact had opted out of email; the opt-out stays in place.";
             _db.ClientComments.Add(new ClientComment { ClientId = client.Id, Comment = Truncate(note, 4000), CreatedAt = DateTime.UtcNow });
         }
 
@@ -861,7 +865,7 @@ public class PublicWebsiteController : Controller
         if (!IsCaptchaValid(model.CaptchaToken, model.CaptchaAnswer))
         {
             await RecordSpamAttemptAsync(website, WebsiteSpamAttemptReasons.Captcha, returnPath);
-            return KeepForRetry(returnPath, CustomFormRetry(model, SecurityAnswerMessage).Problem("CaptchaAnswer", "Security check", SecurityAnswerProblem));
+            return KeepForRetry(returnPath, CustomFormRetry(model, SecurityRetryMessage(model.CaptchaToken)).Problem("CaptchaAnswer", "Security check", SecurityAnswerProblem));
         }
 
         model.FirstName = model.FirstName?.Trim() ?? string.Empty;
@@ -998,9 +1002,8 @@ public class PublicWebsiteController : Controller
         }
         else
         {
-            if (string.IsNullOrWhiteSpace(client.Phone) && !string.IsNullOrWhiteSpace(model.Phone)) client.Phone = model.Phone;
-            if (string.IsNullOrWhiteSpace(client.FirstName)) client.FirstName = model.FirstName;
-            if (string.IsNullOrWhiteSpace(client.LastName) && !string.IsNullOrWhiteSpace(model.LastName)) client.LastName = model.LastName;
+            // 683 (audit 2026-11-26, W07-29): what the visitor typed stays on the lead; it no longer fills blank fields of
+            // a contact found by email alone.
             client.UpdatedAt = DateTime.UtcNow;
         }
 
@@ -1072,7 +1075,7 @@ public class PublicWebsiteController : Controller
         if (!IsCaptchaValid(model.CaptchaToken, model.CaptchaAnswer))
         {
             await RecordSpamAttemptAsync(website, WebsiteSpamAttemptReasons.Captcha, returnPath);
-            return KeepForRetry(returnPath, TestimonialRetry(model, SecurityAnswerMessage).Problem("CaptchaAnswer", "Security check", SecurityAnswerProblem));
+            return KeepForRetry(returnPath, TestimonialRetry(model, SecurityRetryMessage(model.CaptchaToken)).Problem("CaptchaAnswer", "Security check", SecurityAnswerProblem));
         }
 
         model.FirstName = model.FirstName?.Trim() ?? string.Empty;
@@ -1266,7 +1269,7 @@ public class PublicWebsiteController : Controller
         if (!IsCaptchaValid(model.CaptchaToken, model.CaptchaAnswer))
         {
             await RecordSpamAttemptAsync(website, WebsiteSpamAttemptReasons.Captcha, sourcePage);
-            return View("LeadFormEmbed", NewLeadForm(id, target.BusinessName, model, SecurityAnswerMessage));
+            return View("LeadFormEmbed", NewLeadForm(id, target.BusinessName, model, SecurityRetryMessage(model.CaptchaToken)));
         }
 
         var firstName = Truncate(model.FirstName, 80);
@@ -1320,9 +1323,8 @@ public class PublicWebsiteController : Controller
         }
         else
         {
-            if (string.IsNullOrWhiteSpace(client.Phone) && phone.Length > 0) client.Phone = phone;
-            if (string.IsNullOrWhiteSpace(client.FirstName)) client.FirstName = firstName;
-            if (string.IsNullOrWhiteSpace(client.LastName)) client.LastName = lastName;
+            // 683 (audit 2026-11-26, W07-29): what the visitor typed stays on the lead; it no longer fills blank fields of
+            // the contact found by email alone.
             client.UpdatedAt = DateTime.UtcNow;
         }
 
@@ -1876,7 +1878,7 @@ public class PublicWebsiteController : Controller
             }
 
             var age = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - issuedAt;
-            if (age < 0 || age > 1800)
+            if (age < 0 || age > CaptchaLifetimeSeconds)
             {
                 return false;
             }
@@ -1938,7 +1940,11 @@ public class PublicWebsiteController : Controller
         var path = string.IsNullOrWhiteSpace(value) ? "/" : value.Trim();
         if (!path.StartsWith('/')) return "/";
         if (path.Length > 1 && (path[1] == '/' || path[1] == '\\')) return "/";
-        return path.Split('?', '#')[0];
+        path = path.Split('?', '#')[0];
+        // 683 (audit 2026-11-26, W07-22): a control character (refused by Url.IsLocalUrl) or a character outside ASCII
+        // (refused in the Location header) made LocalRedirect fail after the lead was saved: an error page instead
+        // of the thank-you. Only printable ASCII is sent back; anything else goes to the home page.
+        return path.All(c => c > ' ' && c < (char)0x7F) ? path : "/";
     }
 
     private static string AddResult(string path, string key, string value) => $"{path}?{Uri.EscapeDataString(key)}={Uri.EscapeDataString(value)}";
@@ -1950,6 +1956,19 @@ public class PublicWebsiteController : Controller
     private const string SendAgainMessage = "Nothing was sent yet. Please check your details and send the form again.";
     private const string SecurityAnswerMessage = "Nothing was sent yet: the answer to the security question was not right. Your details are still here; please answer the new question and send again.";
     private const string SecurityAnswerProblem = "Answer the new question.";
+    // 683 (audit 2026-11-26, W07-23): the security question lives CaptchaLifetimeSeconds, while the form may be sent up
+    // to a day after it was drawn (SentTooFast). A form left open longer was told its answer was wrong; it is now told
+    // the truth.
+    internal const long CaptchaLifetimeSeconds = 1800;
+    internal const string FormOpenTooLongMessage = "Nothing was sent yet: the form was open for more than 30 minutes, so its security question ran out. Your details are still here; please answer the new question and send again.";
+
+    private string SecurityRetryMessage(string? captchaToken)
+    {
+        var drawnAt = SealedTime(captchaToken);
+        return drawnAt.HasValue && DateTimeOffset.UtcNow.ToUnixTimeSeconds() - drawnAt.Value > CaptchaLifetimeSeconds
+            ? FormOpenTooLongMessage
+            : SecurityAnswerMessage;
+    }
     private const string FixAndSendMessage = "Nothing was sent yet. Please fix the following and send again:";
     // 683 (W07-03): the day's sign-up confirmations for this visitor address are used up.
     internal const string TryAgainTomorrowMessage = "Nothing was sent. Too many sign-ups have come from your internet connection today. Please try again tomorrow.";

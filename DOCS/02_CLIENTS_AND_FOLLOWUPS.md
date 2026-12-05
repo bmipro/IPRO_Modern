@@ -79,6 +79,8 @@ A **Country** column may be spelled as it is in your file. The spellings that cl
 
 Column headings are matched whatever their capitals, spaces, dashes or underscores: `First Name`, `FirstName`, `first_name` and `FIRST-NAME` are the same column. A file made with **Export CSV** imports again with every column (since 2026-11-30; before that ten of its columns, such as the date of birth, the company and the cell number, came back empty).
 
+A date of birth is best written year first (`1970-04-03`), as **Export CSV** writes it. A date such as `23/04/1970` or `04/23/1970` is read either way, because only one order makes sense. A date such as `03/04/1970` could be 3 April or 4 March, so it is left blank and the result message names its row; add it on the client's page or write it year first and import again. A row with a quote mark in the wrong place in one of its cells is not imported, and the result message names its row so you can correct it.
+
 ## Export Clients
 
 1. Open **Clients**.

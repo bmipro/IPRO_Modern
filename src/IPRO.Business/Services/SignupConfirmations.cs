@@ -123,6 +123,24 @@ public static class SignupConfirmations
         if (row.SentToHash != null && !string.Equals(row.SentToHash, AddressKey(client.Email), StringComparison.Ordinal))
             return Outcome.Gone;
 
+        // 683 (audit 2026-11-26, L01-21): the claim and what the click does are saved together. The claim was saved on
+        // its own first, so a failed save after it left a used link and nobody subscribed: a second press was told
+        // "already confirmed". Now a failure undoes the claim too, and the same link works again.
+        var ownTransaction = db.Database.CurrentTransaction == null ? await db.Database.BeginTransactionAsync() : null;
+        try
+        {
+            var outcome = await ClaimAndApplyAsync(db, consent, row, client, now);
+            if (ownTransaction != null) await ownTransaction.CommitAsync();
+            return outcome;
+        }
+        finally
+        {
+            if (ownTransaction != null) await ownTransaction.DisposeAsync();
+        }
+    }
+
+    private static async Task<Outcome> ClaimAndApplyAsync(IPRODbContext db, IEmailConsentService consent, EmailSignupConfirmation row, Client client, DateTime now)
+    {
         // Claimed by a conditional update, so a double press confirms once.
         var claimed = await db.EmailSignupConfirmations
             .Where(c => c.Id == row.Id && c.ConfirmedAt == null)

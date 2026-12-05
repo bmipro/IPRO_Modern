@@ -73,6 +73,7 @@ public class PackagesController : Controller
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Create(PackageEditViewModel model)
     {
+        AddTrialFieldErrors(model);
         if (!ModelState.IsValid)
         {
             await EnsureFeatureRowsAsync(model);
@@ -127,6 +128,7 @@ public class PackagesController : Controller
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Edit(PackageEditViewModel model)
     {
+        AddTrialFieldErrors(model);
         if (!ModelState.IsValid)
         {
             await EnsureFeatureRowsAsync(model);
@@ -381,6 +383,34 @@ public class PackagesController : Controller
             ? $", setup fee WAIVED until {rule.SetupFeeWaivedUntil.Value:yyyy-MM-dd}"
             : ", setup fee WAIVED (no end date)"
         : string.Empty;
+
+    private void AddTrialFieldErrors(PackageEditViewModel model)
+    {
+        foreach (var (field, message) in TrialFieldProblems(model))
+        {
+            ModelState.AddModelError(field, message);
+        }
+    }
+
+    // 683 (audit 2026-11-26, A02-17): what the range on the form model cannot say for a trial package. A trial of
+    // 0 days ended every new trial at sign-up (AccountController adds the days to the sign-up time; blank still means
+    // 14). Reminder days are whole numbers from 1 to 365 separated by commas: anything else was saved and then
+    // skipped without a word by the reminder job, and more than 120 characters did not fit the column.
+    public static List<(string Field, string Message)> TrialFieldProblems(PackageEditViewModel model)
+    {
+        var problems = new List<(string Field, string Message)>();
+        if (!model.IsTrialPackage) return problems;   // both fields are cleared on save for any other package
+        if (model.TrialDurationDays is < 1)
+            problems.Add((nameof(model.TrialDurationDays), "Enter a trial length of 1 day or more, or leave it blank for 14 days."));
+        var offsets = model.TrialReminderDayOffsets;
+        if (!string.IsNullOrWhiteSpace(offsets))
+        {
+            var parts = offsets.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (offsets.Length > 120 || parts.Any(p => !int.TryParse(p, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var day) || day < 1 || day > 3650))
+                problems.Add((nameof(model.TrialReminderDayOffsets), "Enter the reminder days as whole numbers from 1 to 3650, separated by commas (for example 7,3,1)."));
+        }
+        return problems;
+    }
 
     private static void ApplyRuleFields(BillingRule rule, PackageEditViewModel model)
     {

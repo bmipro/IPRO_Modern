@@ -75,11 +75,17 @@ public static class EndpointRateLimits
                 if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
                     context.HttpContext.Response.Headers.RetryAfter =
                         Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
-                context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
-                    .CreateLogger(typeof(EndpointRateLimits).FullName!)
-                    .LogInformation("Rate limit reached: {Method} {Path} for {Action} from {Visitor}",
-                        context.HttpContext.Request.Method, context.HttpContext.Request.Path.Value,
-                        ActionOf(context.HttpContext), RateLimitVisitor.Key(context.HttpContext));
+                // 683 (audit 2026-11-26, W11-13): logged as a warning, which production keeps (its log drops
+                // information lines, so a throttled attack on sign-in left no trace), and once per action, visitor and
+                // RefusalLogQuiet, so one visitor's hundreds of refused requests are one line, not hundreds.
+                var action = ActionOf(context.HttpContext);
+                var visitor = RateLimitVisitor.Key(context.HttpContext);
+                if (FirstRefusalInQuietPeriod(action + " " + visitor, DateTime.UtcNow))
+                    context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+                        .CreateLogger(typeof(EndpointRateLimits).FullName!)
+                        .LogWarning("Rate limit reached: {Method} {Path} for {Action} from {Visitor}",
+                            context.HttpContext.Request.Method, context.HttpContext.Request.Path.Value,
+                            action, visitor);
                 return ValueTask.CompletedTask;
             };
             foreach (var (name, (limit, window)) in Policies)
@@ -97,6 +103,35 @@ public static class EndpointRateLimits
                     }));
             }
         });
+
+    // 683 (audit 2026-11-26, W11-13): how long one action and visitor stays quiet in the log after a refusal is logged.
+    // It is the longest window of the policies above, so each window of refusals is logged at most once. The list is
+    // trimmed when it grows past RefusalLogMaxKeys, so visitors that change address every time cannot fill memory.
+    internal static readonly TimeSpan RefusalLogQuiet = TimeSpan.FromHours(1);
+    internal const int RefusalLogMaxKeys = 10_000;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> LastRefusalLogged = new();
+    internal static readonly TimeSpan RefusalTrimEvery = TimeSpan.FromMinutes(1);
+    private static long _lastRefusalTrimTicks;
+
+    internal static bool FirstRefusalInQuietPeriod(string key, DateTime nowUtc)
+    {
+        if (LastRefusalLogged.TryGetValue(key, out var last) && nowUtc - last < RefusalLogQuiet) return false;
+        if (LastRefusalLogged.Count >= RefusalLogMaxKeys)
+        {
+            // Under a flood every refusal lands here; the walk over 10,000 entries runs at most once a minute.
+            var lastTrim = new DateTime(Interlocked.Read(ref _lastRefusalTrimTicks), DateTimeKind.Utc);
+            if (nowUtc - lastTrim < RefusalTrimEvery) return false;
+            Interlocked.Exchange(ref _lastRefusalTrimTicks, nowUtc.Ticks);
+            foreach (var entry in LastRefusalLogged)
+            {
+                if (nowUtc - entry.Value >= RefusalLogQuiet) LastRefusalLogged.TryRemove(entry.Key, out _);
+            }
+            // Still full of recent visitors: that many lines in the hour already show the attack; add no more.
+            if (LastRefusalLogged.Count >= RefusalLogMaxKeys) return false;
+        }
+        LastRefusalLogged[key] = nowUtc;
+        return true;
+    }
 
     // 640: the sign-up page's two codes, ?trialCode= and ?ref= (Register's own parameter names).
     internal static bool CarriesCode(HttpRequest request) =>

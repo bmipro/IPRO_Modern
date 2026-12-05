@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace IPRO.Utility;
 
 public static class DomainErrorTranslator
@@ -21,6 +23,13 @@ public static class DomainErrorTranslator
         {
             return rawError;
         }
+
+        // 683 (audit 2026-11-26, U01-16): Azure's error quotes the host name, and the words below were found in it:
+        // www.example.com missing its CNAME was told it was "already bound to another site". The words are
+        // looked for in the error with every host name taken out; the sentences that return the error as it is
+        // still return the whole of it.
+        var original = rawError;
+        rawError = WithoutHostNames(rawError);
 
         if (Contains(rawError, "AuthorizationFailed"))
         {
@@ -49,7 +58,7 @@ public static class DomainErrorTranslator
 
         if (Contains(rawError, "Waiting for DNS propagation") || Contains(rawError, "DNS has not resolved") || Contains(rawError, "Confirm the CNAME"))
         {
-            return rawError;
+            return original;
         }
 
         // The overwhelmingly common case here is a managed certificate mid-issue, which clears by
@@ -61,4 +70,10 @@ public static class DomainErrorTranslator
 
     private static bool Contains(string value, string search) =>
         value.Contains(search, StringComparison.OrdinalIgnoreCase);
+
+    // A host name: labels of letters, digits and hyphens joined by dots, ending in a label of letters
+    // (www.example.com, example.azurewebsites.net, Microsoft.Web).
+    private static readonly Regex HostName = new(@"\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+
+    public static string WithoutHostNames(string value) => HostName.Replace(value, "(host)");
 }

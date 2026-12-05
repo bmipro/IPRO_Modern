@@ -69,7 +69,7 @@ public static class NewsletterHtmlComposer
         var hasSidebar = ctaList.Count > 0;
         var sidebarCtaButtons = string.Concat(ctaList.Select(cta => $"""
             <tr><td style="padding-bottom:10px;">
-              <a href="{WebUtility.HtmlEncode(cta.Url)}" style="display:block;padding:10px 12px;background:{WebUtility.HtmlEncode(accent)};color:#ffffff;text-decoration:none;font-size:13px;font-weight:bold;border-radius:5px;text-align:center;">{WebUtility.HtmlEncode(cta.Label)}</a>
+              <a href="{WebUtility.HtmlEncode(CtaHref(cta.Url, siteUrl))}" style="display:block;padding:10px 12px;background:{WebUtility.HtmlEncode(accent)};color:#ffffff;text-decoration:none;font-size:13px;font-weight:bold;border-radius:5px;text-align:center;">{WebUtility.HtmlEncode(cta.Label)}</a>
             </td></tr>
             """));
 
@@ -138,6 +138,15 @@ public static class NewsletterHtmlComposer
               </tr>
             </table>
             """;
+    }
+
+    // 683 (audit 2026-11-26, L01-09): a button may name one of the adviser's own pages ("/contact"); in an email there
+    // is no site around it, so the path alone led nowhere for every recipient. It now leads to that page on the
+    // adviser's site. A full address is used as it is.
+    internal static string CtaHref(string? url, string? siteUrl)
+    {
+        var value = url ?? string.Empty;
+        return siteUrl != null && IPRO.Entities.SitePaths.IsOwnPage(value) ? siteUrl + value : value;
     }
 
     private static string? ToAbsoluteUrl(string? url, string baseUrl)

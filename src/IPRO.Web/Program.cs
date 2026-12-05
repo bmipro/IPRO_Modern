@@ -533,7 +533,8 @@ app.Use(async (context, next) =>
         || path.StartsWith("/Account/UploadPhoto", StringComparison.OrdinalIgnoreCase)
         || path.StartsWith("/Account/RemovePhoto", StringComparison.OrdinalIgnoreCase)
         || canChangePassword
-        || canUseTwoStep;
+        || canUseTwoStep
+        || IPRO.Web.Infrastructure.BillingGatePaths.IsOwnDataWithdrawal(path);   // 683 (audit 2026-11-26, W09-10)
     // 626: the Terms give 30 days after cancelling to "reactivate or export" and say data is never held as
     // leverage in a billing dispute. Export sat behind the same gate as everything else, so it needed the
     // reactivation. The three exports read the adviser's own records and change nothing.

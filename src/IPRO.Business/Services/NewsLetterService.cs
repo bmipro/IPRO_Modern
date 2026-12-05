@@ -52,6 +52,11 @@ public class NewsLetterService : INewsLetterService
             Subject = $"{source.Subject} (copy)",
             HtmlBody = source.HtmlBody,
             TextBody = source.TextBody,
+            // 683 (audit 2026-11-26, L01-08): the copy kept the words but lost the banner, the edition and the sidebar
+            // buttons, a gap usually noticed only after the copy was sent.
+            BannerUrl = source.BannerUrl,
+            Edition = source.Edition,
+            SidebarCtasJson = source.SidebarCtasJson,
             Status = NewsLetterStatus.Draft,
             CreatedAt = DateTime.UtcNow
         };
@@ -202,18 +207,8 @@ public class NewsLetterService : INewsLetterService
         return cancelled == 1;
     }
 
-    public async Task MarkAsSentAsync(int id, int totalSent)
-    {
-        var nl = await _uow.NewsLetters.GetByIdAsync(id);
-        if (nl != null)
-        {
-            nl.Status = NewsLetterStatus.Sent;
-            nl.SentAt = DateTime.UtcNow;
-            nl.TotalSent = totalSent;
-            _uow.NewsLetters.Update(nl);
-            await _uow.SaveChangesAsync();
-        }
-    }
+    // MarkAsSentAsync was removed on 2026-12-04 (TODO 732 (4)): nothing called it; a send's totals are written by
+    // the dispatcher and the event recorders below.
 
     public Task<IEnumerable<NewsLetterRecipient>> GetRecipientsAsync(int newsletterId) =>
         _uow.NewsLetterRecipients.FindAsync(r => r.NewsLetterId == newsletterId);
@@ -237,18 +232,20 @@ public class NewsLetterService : INewsLetterService
             recipient.SendGridMessageId = providerMessageId;
         }
 
+        // 683 (audit 2026-11-26, L01-17): the status only moves forward (MovesForward). A late "delivered" report
+        // turned an Opened or Clicked reader back into Delivered, and a "deferred" overwrote anything.
         switch (normalizedEvent)
         {
             case "processed":
             case "sent":
-                if (!IsTerminalFailure(recipient.Status) && recipient.Status != NewsLetterRecipientStatus.Delivered && recipient.Status != NewsLetterRecipientStatus.Opened && recipient.Status != NewsLetterRecipientStatus.Clicked)
+                if (MovesForward(recipient.Status, NewsLetterRecipientStatus.Sent))
                 {
                     recipient.Status = NewsLetterRecipientStatus.Sent;
                 }
                 recipient.SentAt ??= occurredAt;
                 break;
             case "delivered":
-                if (!IsTerminalFailure(recipient.Status))
+                if (MovesForward(recipient.Status, NewsLetterRecipientStatus.Delivered))
                 {
                     recipient.Status = NewsLetterRecipientStatus.Delivered;
                     recipient.FailureReason = string.Empty;
@@ -257,7 +254,7 @@ public class NewsLetterService : INewsLetterService
                 break;
             case "open":
             case "opened":
-                if (!IsTerminalFailure(recipient.Status))
+                if (MovesForward(recipient.Status, NewsLetterRecipientStatus.Opened))
                 {
                     recipient.Status = NewsLetterRecipientStatus.Opened;
                     recipient.FailureReason = string.Empty;
@@ -266,7 +263,7 @@ public class NewsLetterService : INewsLetterService
                 break;
             case "click":
             case "clicked":
-                if (!IsTerminalFailure(recipient.Status))
+                if (MovesForward(recipient.Status, NewsLetterRecipientStatus.Clicked))
                 {
                     recipient.Status = NewsLetterRecipientStatus.Clicked;
                     recipient.FailureReason = string.Empty;
@@ -276,24 +273,36 @@ public class NewsLetterService : INewsLetterService
                 break;
             case "bounce":
             case "bounced":
-                recipient.Status = NewsLetterRecipientStatus.Bounced;
+                if (MovesForward(recipient.Status, NewsLetterRecipientStatus.Bounced))
+                {
+                    recipient.Status = NewsLetterRecipientStatus.Bounced;
+                    recipient.FailureReason = reason ?? recipient.FailureReason;
+                }
                 recipient.BouncedAt ??= occurredAt;
-                recipient.FailureReason = reason ?? recipient.FailureReason;
                 break;
             case "dropped":
-                recipient.Status = NewsLetterRecipientStatus.Dropped;
+                if (MovesForward(recipient.Status, NewsLetterRecipientStatus.Dropped))
+                {
+                    recipient.Status = NewsLetterRecipientStatus.Dropped;
+                    recipient.FailureReason = reason ?? recipient.FailureReason;
+                }
                 recipient.FailedAt ??= occurredAt;
-                recipient.FailureReason = reason ?? recipient.FailureReason;
                 break;
             case "deferred":
-                recipient.Status = NewsLetterRecipientStatus.Deferred;
-                recipient.FailureReason = reason ?? recipient.FailureReason;
+                if (MovesForward(recipient.Status, NewsLetterRecipientStatus.Deferred))
+                {
+                    recipient.Status = NewsLetterRecipientStatus.Deferred;
+                    recipient.FailureReason = reason ?? recipient.FailureReason;
+                }
                 break;
             case "spamreport":
             case "unsubscribe":
             case "group_unsubscribe":
-                recipient.Status = NewsLetterRecipientStatus.Unsubscribed;
-                recipient.FailureReason = reason ?? recipient.FailureReason;
+                if (MovesForward(recipient.Status, NewsLetterRecipientStatus.Unsubscribed))
+                {
+                    recipient.Status = NewsLetterRecipientStatus.Unsubscribed;
+                    recipient.FailureReason = reason ?? recipient.FailureReason;
+                }
                 if (recipient.ClientId.HasValue)
                 {
                     var client = await _uow.Clients.GetByIdAsync(recipient.ClientId.Value);
@@ -354,18 +363,19 @@ public class NewsLetterService : INewsLetterService
             stepSend.SendGridMessageId = providerMessageId;
         }
 
+        // 683 (audit 2026-11-26, L01-17): the same forward-only rule as a newsletter recipient (MovesForward).
         switch (normalizedEvent)
         {
             case "processed":
             case "sent":
-                if (!IsTerminalFailure(stepSend.Status) && stepSend.Status != NewsLetterRecipientStatus.Delivered && stepSend.Status != NewsLetterRecipientStatus.Opened && stepSend.Status != NewsLetterRecipientStatus.Clicked)
+                if (MovesForward(stepSend.Status, NewsLetterRecipientStatus.Sent))
                 {
                     stepSend.Status = NewsLetterRecipientStatus.Sent;
                 }
                 stepSend.SentAt ??= occurredAt;
                 break;
             case "delivered":
-                if (!IsTerminalFailure(stepSend.Status))
+                if (MovesForward(stepSend.Status, NewsLetterRecipientStatus.Delivered))
                 {
                     stepSend.Status = NewsLetterRecipientStatus.Delivered;
                     stepSend.FailureReason = string.Empty;
@@ -374,7 +384,7 @@ public class NewsLetterService : INewsLetterService
                 break;
             case "open":
             case "opened":
-                if (!IsTerminalFailure(stepSend.Status))
+                if (MovesForward(stepSend.Status, NewsLetterRecipientStatus.Opened))
                 {
                     stepSend.Status = NewsLetterRecipientStatus.Opened;
                     stepSend.FailureReason = string.Empty;
@@ -383,7 +393,7 @@ public class NewsLetterService : INewsLetterService
                 break;
             case "click":
             case "clicked":
-                if (!IsTerminalFailure(stepSend.Status))
+                if (MovesForward(stepSend.Status, NewsLetterRecipientStatus.Clicked))
                 {
                     stepSend.Status = NewsLetterRecipientStatus.Clicked;
                     stepSend.FailureReason = string.Empty;
@@ -393,18 +403,27 @@ public class NewsLetterService : INewsLetterService
                 break;
             case "bounce":
             case "bounced":
-                stepSend.Status = NewsLetterRecipientStatus.Bounced;
+                if (MovesForward(stepSend.Status, NewsLetterRecipientStatus.Bounced))
+                {
+                    stepSend.Status = NewsLetterRecipientStatus.Bounced;
+                    stepSend.FailureReason = reason ?? stepSend.FailureReason;
+                }
                 stepSend.BouncedAt ??= occurredAt;
-                stepSend.FailureReason = reason ?? stepSend.FailureReason;
                 break;
             case "dropped":
-                stepSend.Status = NewsLetterRecipientStatus.Dropped;
+                if (MovesForward(stepSend.Status, NewsLetterRecipientStatus.Dropped))
+                {
+                    stepSend.Status = NewsLetterRecipientStatus.Dropped;
+                    stepSend.FailureReason = reason ?? stepSend.FailureReason;
+                }
                 stepSend.FailedAt ??= occurredAt;
-                stepSend.FailureReason = reason ?? stepSend.FailureReason;
                 break;
             case "deferred":
-                stepSend.Status = NewsLetterRecipientStatus.Deferred;
-                stepSend.FailureReason = reason ?? stepSend.FailureReason;
+                if (MovesForward(stepSend.Status, NewsLetterRecipientStatus.Deferred))
+                {
+                    stepSend.Status = NewsLetterRecipientStatus.Deferred;
+                    stepSend.FailureReason = reason ?? stepSend.FailureReason;
+                }
                 break;
             // This case did not exist. A spam complaint or an unsubscribe on a drip-campaign email
             // fell out of the switch entirely, so the campaign kept mailing that person its
@@ -413,8 +432,11 @@ public class NewsLetterService : INewsLetterService
             case "spamreport":
             case "unsubscribe":
             case "group_unsubscribe":
-                stepSend.Status = NewsLetterRecipientStatus.Unsubscribed;
-                stepSend.FailureReason = reason ?? stepSend.FailureReason;
+                if (MovesForward(stepSend.Status, NewsLetterRecipientStatus.Unsubscribed))
+                {
+                    stepSend.Status = NewsLetterRecipientStatus.Unsubscribed;
+                    stepSend.FailureReason = reason ?? stepSend.FailureReason;
+                }
                 await SuppressDripRecipientAsync(stepSend.DripCampaignEnrollmentId, normalizedEvent, provider);
                 break;
         }
@@ -479,6 +501,27 @@ public class NewsLetterService : INewsLetterService
             _ => "All newsletter subscribers"
         };
     }
+
+    // 683 (audit 2026-11-26, L01-17): one rule for a newsletter recipient and a drip step. Reports arrive late and
+    // more than once, so a status only moves to a later one: Queued, Sent, Deferred, Delivered, then a failure
+    // (bounced, dropped, failed), then Opened, Clicked, and Unsubscribed last (the person's own word is never
+    // overwritten). A failure is final for delivery news: an open or a click reported after a bounce does not undo it.
+    internal static int StatusRank(NewsLetterRecipientStatus status) => status switch
+    {
+        NewsLetterRecipientStatus.Queued => 0,
+        NewsLetterRecipientStatus.Sent => 1,
+        NewsLetterRecipientStatus.Deferred => 2,
+        NewsLetterRecipientStatus.Delivered => 3,
+        NewsLetterRecipientStatus.Bounced or NewsLetterRecipientStatus.Dropped or NewsLetterRecipientStatus.Failed => 4,
+        NewsLetterRecipientStatus.Opened => 5,
+        NewsLetterRecipientStatus.Clicked => 6,
+        NewsLetterRecipientStatus.Unsubscribed => 7,
+        _ => 0
+    };
+
+    internal static bool MovesForward(NewsLetterRecipientStatus current, NewsLetterRecipientStatus next) =>
+        StatusRank(next) > StatusRank(current)
+        && !(IsTerminalFailure(current) && next != NewsLetterRecipientStatus.Unsubscribed);
 
     private static bool IsTerminalFailure(NewsLetterRecipientStatus status) =>
         status is NewsLetterRecipientStatus.Bounced

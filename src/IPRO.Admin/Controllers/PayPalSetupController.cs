@@ -1,7 +1,9 @@
 using IPRO.Admin.Models;
+using IPRO.Billing;
 using IPRO.DataAccess.Repositories;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 namespace IPRO.Admin.Controllers;
 
@@ -11,12 +13,14 @@ public class PayPalSetupController : Controller
     private readonly IUnitOfWork _uow;
     private readonly IConfiguration _configuration;
     private readonly IWebHostEnvironment _environment;
+    private readonly PayPalSettings _payPal;
 
-    public PayPalSetupController(IUnitOfWork uow, IConfiguration configuration, IWebHostEnvironment environment)
+    public PayPalSetupController(IUnitOfWork uow, IConfiguration configuration, IWebHostEnvironment environment, IOptions<PayPalSettings> payPal)
     {
         _uow = uow;
         _configuration = configuration;
         _environment = environment;
+        _payPal = payPal.Value;
     }
 
     public async Task<IActionResult> Index()
@@ -26,7 +30,6 @@ public class PayPalSetupController : Controller
         var webhookId = _configuration["PayPal:WebhookId"] ?? string.Empty;
         var returnUrl = _configuration["PayPal:ReturnUrl"] ?? string.Empty;
         var cancelUrl = _configuration["PayPal:CancelUrl"] ?? string.Empty;
-        var baseUrl = _configuration["PayPal:BaseUrl"] ?? string.Empty;
         var packages = (await _uow.BillingRules.GetAllAsync())
             .OrderBy(p => p.MonthlyPrice <= 0 ? decimal.MaxValue : p.MonthlyPrice)
             .ThenBy(p => p.PackageName)
@@ -35,8 +38,11 @@ public class PayPalSetupController : Controller
 
         var model = new PayPalSetupViewModel
         {
-            IsSandbox = string.Equals(_configuration["PayPal:IsSandbox"], "true", StringComparison.OrdinalIgnoreCase),
-            BaseUrl = baseUrl,
+            // 683 (audit 2026-11-26, A02-13): the mode and address PayPal is really called with, from the same bound
+            // settings PayPalBillingService reads. The page said "Live" when PayPal:IsSandbox was missing, while the
+            // service, whose default is sandbox, sent every checkout to the sandbox.
+            IsSandbox = _payPal.IsSandbox,
+            BaseUrl = _payPal.BaseUrl,
             ClientIdPreview = Mask(clientId),
             HasClientId = !string.IsNullOrWhiteSpace(clientId),
             HasClientSecret = !string.IsNullOrWhiteSpace(clientSecret),
@@ -57,21 +63,16 @@ public class PayPalSetupController : Controller
         return View(model);
     }
 
-    private static List<PayPalSettingStatusViewModel> BuildSettingStatuses(PayPalSetupViewModel model, string clientSecret) =>
+    internal static List<PayPalSettingStatusViewModel> BuildSettingStatuses(PayPalSetupViewModel model, string clientSecret) =>
     [
         new()
         {
             Name = "PayPal__IsSandbox",
             Value = model.IsSandbox ? "true" : "false",
             IsConfigured = true,
-            HelpText = "Must match the PayPal app type. Sandbox credentials require true; live credentials require false."
-        },
-        new()
-        {
-            Name = "PayPal__BaseUrl",
-            Value = string.IsNullOrWhiteSpace(model.BaseUrl) ? "Missing" : model.BaseUrl,
-            IsConfigured = !string.IsNullOrWhiteSpace(model.BaseUrl),
-            HelpText = "Sandbox usually uses https://api-m.sandbox.paypal.com. Live uses https://api-m.paypal.com."
+            // 683 (audit 2026-11-26, A02-13): no PayPal__BaseUrl row. Nothing reads such a setting (the address follows
+            // IsSandbox), and its red "Missing" sent the owner after a setting with no effect.
+            HelpText = $"Must match the PayPal app type. Sandbox credentials require true; live credentials require false. Left out, it counts as true. PayPal is called at {model.BaseUrl}, which follows this setting."
         },
         new()
         {

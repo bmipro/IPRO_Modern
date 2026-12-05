@@ -975,6 +975,12 @@ public class ClientsController : Controller
 
         using var stream = file.OpenReadStream();
         var result = await _importer.ImportCsvAsync(stream, AgentId);
+        // 683 (audit 2026-11-26, U01-22): an empty file is said as such, not "Import complete: 0 imported".
+        if (result.Messages.Contains(ContactImporter.EmptyFileMessage))
+        {
+            TempData["Error"] = ContactImporter.EmptyFileMessage;
+            return RedirectToAction(nameof(Index));
+        }
         var limitStatus = await GetContactLimitStatusAsync();
         var remainingSlots = limitStatus.IsUnlimited ? int.MaxValue : Math.Max(0, limitStatus.Remaining);
         if (remainingSlots <= 0)
@@ -1048,7 +1054,9 @@ public class ClientsController : Controller
 
         var limitNote = limitStatus.IsUnlimited ? "" : $" Package limit remaining after import: {Math.Max(0, remainingSlots - toImport.Count)}.";
         var tooLongNote = tooLong == 0 ? "" : $" {tooLong} left out because a value is too long for its field (the first: {firstTooLong}) Shorten it in the file and import again.";
-        TempData["Success"] = $"Import complete: {toImport.Count} imported, {skipped} skipped, {result.Errors} errors.{optOutNote}{limitNote}{tooLongNote}";
+        // 683 (audit 2026-11-26, U01-22): the rows the import could not read, or read only in part, are named.
+        var rowNotes = result.Messages.Count == 0 ? "" : " " + string.Join(" ", result.Messages.Take(3)) + (result.Messages.Count > 3 ? $" ({result.Messages.Count - 3} more rows like these.)" : "");
+        TempData["Success"] = $"Import complete: {toImport.Count} imported, {skipped} skipped, {result.Errors} errors.{optOutNote}{limitNote}{tooLongNote}{rowNotes}";
         return RedirectToAction(nameof(Index));
     }
 

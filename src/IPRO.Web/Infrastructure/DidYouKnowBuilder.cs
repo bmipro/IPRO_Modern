@@ -69,7 +69,11 @@ public static class DidYouKnowBuilder
 
     private static string BuildExcerpt(string html)
     {
-        var text = Regex.Replace(html ?? string.Empty, "<.*?>", " ");
+        // 683 (audit 2026-11-26, W11-15): a tag broken over lines (Word's long <span style=...>) was left in, and the
+        // words of a <style> or <script> block showed as the teaser. Those blocks go first, whole; then every tag, on
+        // one line or many.
+        var text = Regex.Replace(html ?? string.Empty, @"<(style|script)\b[^>]*>.*?</\1\s*>", " ", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+        text = Regex.Replace(text, "<.*?>", " ", RegexOptions.Singleline);
         // 479: the body's entities (&mdash;, &rsquo;, &amp;) read as the characters they stand for; the
         // page encodes the excerpt again, so left in they showed as literal "&mdash;" on the site.
         text = WebUtility.HtmlDecode(text);

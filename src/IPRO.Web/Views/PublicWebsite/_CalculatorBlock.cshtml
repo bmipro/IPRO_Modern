@@ -127,9 +127,11 @@
      screen reader hears it change. It carries the result lines, not the table. *@
   <div class="calc-status visually-hidden" role="status" aria-live="polite"></div>
 </div>
-@if (ViewBag.CalculatorScriptRendered != true)
+@* 683 (audit 2026-11-26, W07-26): the flag lives in Context.Items, as _PriceList's does. In ViewBag it was set on the
+   partial's own copy of ViewData, so every calculator on a page sent the whole script again. *@
+@if (!Context.Items.ContainsKey("calculator-script"))
 {
-    ViewBag.CalculatorScriptRendered = true;
+    Context.Items["calculator-script"] = true;
     <script nonce="@Context.GetCspNonce()">
     (function () {
       if (window.__iproCalcWired) return;

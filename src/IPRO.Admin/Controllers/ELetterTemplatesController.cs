@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.RegularExpressions;
+using IPRO.Admin.Infrastructure;
 using IPRO.Business.Interfaces;
 using IPRO.Business.Services;
 using IPRO.DataAccess;
@@ -91,6 +92,12 @@ public class ELetterTemplatesController : Controller
         if (unknown.Count > 0)
             ModelState.AddModelError(nameof(model.Body),
                 $"These look like merge fields but aren't recognised, and would be sent to clients as-is: {string.Join(", ", unknown)}");
+
+        // 683 (audit 2026-11-26, A03-15): a value longer than its column failed the save with an error page; the
+        // form now says which field is too long (shown in the form's summary, which lists form-wide messages).
+        foreach (var problem in ContentFieldLimits.Problems(
+                     ("Template name", model.Name, 120), ("Description", model.Description, 400), ("Subject line", model.Subject, 200)))
+            ModelState.AddModelError(string.Empty, problem);
 
         if (!ModelState.IsValid)
         {

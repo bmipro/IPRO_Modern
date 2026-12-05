@@ -137,7 +137,13 @@ public class SupportTicketsController : Controller
 
         await _db.SaveChangesAsync();
         await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "SupportTicketReply", $"Replied to ticket #{ticket.Id} ('{ticket.Subject}')");
-        await NotifyAgentAsync(ticket, body);
+        // 683 (audit 2026-11-26, A02-21): the admin is told when the email to the adviser did not go out. A send that
+        // failed without throwing was not logged, and "Reply sent." made support believe the adviser had been told.
+        if (!await NotifyAgentAsync(ticket, body))
+        {
+            TempData["Warning"] = "Reply saved, but the email telling the adviser did NOT go out. They will see the reply when they open Support in their portal; if it is urgent, phone them.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
 
         TempData["Success"] = "Reply sent.";
         return RedirectToAction(nameof(Details), new { id });
@@ -149,7 +155,9 @@ public class SupportTicketsController : Controller
         var ticket = await _db.SupportTickets.FirstOrDefaultAsync(t => t.Id == id);
         if (ticket == null) return NotFound();
 
-        if (!Enum.TryParse<SupportTicketStatus>(status, out var parsed))
+        // 683 (audit 2026-11-26, A02-23): only the four statuses there are. TryParse takes any number, and "7" was saved:
+        // the ticket fell out of every status filter and the adviser read "7".
+        if (!Enum.TryParse<SupportTicketStatus>(status, out var parsed) || !Enum.IsDefined(parsed))
         {
             return BadRequest();
         }
@@ -163,9 +171,14 @@ public class SupportTicketsController : Controller
         return RedirectToAction(nameof(Details), new { id });
     }
 
-    private async Task NotifyAgentAsync(SupportTicket ticket, string body)
+    // True when the adviser was emailed.
+    private async Task<bool> NotifyAgentAsync(SupportTicket ticket, string body)
     {
-        if (string.IsNullOrWhiteSpace(ticket.AgentUser?.Email)) return;
+        if (string.IsNullOrWhiteSpace(ticket.AgentUser?.Email))
+        {
+            _logger.LogWarning("Ticket {TicketId}: adviser {AgentUserId} has no email address, so the reply was not emailed", ticket.Id, ticket.AgentUserId);
+            return false;
+        }
 
         try
         {
@@ -185,11 +198,17 @@ public class SupportTicketsController : Controller
                   <a href="{loginUrl}">{loginUrl}</a> and open <strong>Support &rsaquo; My Tickets</strong>, or use the button above.
                 </p>
                 """;
-            await _email.SendDetailedAsync(ticket.AgentUser.Email, $"{ticket.AgentUser.FirstName} {ticket.AgentUser.LastName}".Trim(), $"[Ticket #{ticket.Id}] {ticket.Subject}", html);
+            var result = await _email.SendDetailedAsync(ticket.AgentUser.Email, $"{ticket.AgentUser.FirstName} {ticket.AgentUser.LastName}".Trim(), $"[Ticket #{ticket.Id}] {ticket.Subject}", html);
+            if (!result.Success)
+            {
+                _logger.LogWarning("Failed to notify agent {AgentUserId} of reply on ticket {TicketId}: {Reason}", ticket.AgentUserId, ticket.Id, result.Message);
+            }
+            return result.Success;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to notify agent {AgentUserId} of reply on ticket {TicketId}", ticket.AgentUserId, ticket.Id);
+            return false;
         }
     }
 

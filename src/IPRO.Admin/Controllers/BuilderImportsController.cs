@@ -409,8 +409,12 @@ public class BuilderImportsController : Controller
         var agent = await _db.AgentUsers.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId);
         if (agent == null) return null;
         var site = await _db.AgentWebsites.AsNoTracking().Include(w => w.Template).FirstOrDefaultAsync(w => w.AgentUserId == agentId);
-        var imports = site == null
-            ? new List<WebsiteBuilderImport>()
+        var restorableId = site == null ? null : await BuilderImportService.LatestAppliedIdAsync(_db, site.Id);
+        // 683 (audit 2026-11-26, A03-19): the list is the 30 newest packages, and the "put the previous site back"
+        // button shows only on a listed row: after 30 later sends the package on the site dropped off the list and
+        // its undo could not be reached. That one row is now always listed too, below the newest 30.
+        var newest = site == null
+            ? new List<int>()
             : await _db.WebsiteBuilderImports.AsNoTracking()
                 // 585: a customer's "See it on my site" is a look, not a package: not listed, open or dropped
                 // (a dropped look is Discarded, and read as a send of theirs that was dropped).
@@ -418,6 +422,14 @@ public class BuilderImportsController : Controller
                             && !(i.Source == WebsiteBuilderImportSources.Customer && i.FileName == WebsiteBuilderImportSources.LookFileName))
                 .OrderByDescending(i => i.Id)
                 .Take(30)
+                .Select(i => i.Id)
+                .ToListAsync();
+        if (restorableId is int kept && !newest.Contains(kept)) newest.Add(kept);
+        var imports = site == null
+            ? new List<WebsiteBuilderImport>()
+            : await _db.WebsiteBuilderImports.AsNoTracking()
+                .Where(i => i.AgentWebsiteId == site.Id && newest.Contains(i.Id))
+                .OrderByDescending(i => i.Id)
                 // The page lists packages; the long columns are read only where they are used.
                 .Select(i => new WebsiteBuilderImport
                 {
@@ -433,7 +445,7 @@ public class BuilderImportsController : Controller
             Agent = agent,
             Website = site,
             Imports = imports,
-            RestorableId = site == null ? null : await BuilderImportService.LatestAppliedIdAsync(_db, site.Id),
+            RestorableId = restorableId,
             Problems = problems ?? Array.Empty<ImportProblem>(),
             RefusedFileName = refusedFileName,
             LatestHandover = site == null ? null : await SiteHandoverService.LatestAsync(_db, site.Id),

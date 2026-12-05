@@ -26,7 +26,7 @@ Either way, remove one with the trash icon next to it; order follows the order y
 
 ### Sidebar Buttons
 
-Further down the same **Edit** page, **Sidebar Buttons** adds a narrow column of link buttons beside the newsletter body, for example "Visit my website" or "Book an appointment". Under **Add Button**, enter the button label and its web address (starting with https:// or http://) and click **Add Button**; remove one with its trash icon. The buttons take your portal color. With no buttons added, the newsletter has no sidebar.
+Further down the same **Edit** page, **Sidebar Buttons** adds a narrow column of link buttons beside the newsletter body, for example "Visit my website" or "Book an appointment". Under **Add Button**, enter the button label and its web address (starting with https:// or http://, or a page of your own site such as /contact, which the email turns into that page's full address) and click **Add Button**; remove one with its trash icon. The buttons take your portal color. With no buttons added, the newsletter has no sidebar.
 
 ### Share to Social
 
@@ -37,7 +37,7 @@ Further down the same **Edit** page, **Sidebar Buttons** adds a narrow column of
 1. Open **Newsletter**.
 2. Locate the newsletter.
 3. Click **Edit** to change the reusable content.
-4. Click **Duplicate** to create a separate version without overwriting the original.
+4. Click **Duplicate** to create a separate version without overwriting the original. The copy keeps the banner, the edition title, the articles and the sidebar buttons; change the edition title if it names an earlier month.
 5. Save before previewing or sending.
 
 The newsletter is reusable. Each send creates a separate send record with its own audience, schedule, and tracking.

@@ -4,6 +4,11 @@
     string status = ViewBag.Status;
     string? search = ViewBag.Search;
     var zone = ViewBag.Zone as string;   // 502
+    // 683 (audit 2026-11-26, A02-27): the search goes into the page links escaped ("R&D" came back on page 2 as "R"),
+    // and the pager shows the pages near this one with previous, next, first and last, not one link per page.
+    var pagerQuery = "/SupportTickets?status=" + Uri.EscapeDataString(status ?? string.Empty) + "&search=" + Uri.EscapeDataString(search ?? string.Empty) + "&page=";
+    var pagerFirst = Math.Max(1, (int)ViewBag.Page - 2);
+    var pagerLast = Math.Min((int)ViewBag.TotalPages, (int)ViewBag.Page + 2);
 }
 
 <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
@@ -75,11 +80,29 @@
       {
         <nav>
           <ul class="pagination">
-          @for (var p = 1; p <= (int)ViewBag.TotalPages; p++)
+          @if ((int)ViewBag.Page > 1)
+          {
+            <li class="page-item"><a class="page-link" href="@(pagerQuery + ((int)ViewBag.Page - 1))">Previous</a></li>
+          }
+          @if (pagerFirst > 1)
+          {
+            <li class="page-item"><a class="page-link" href="@(pagerQuery + 1)">1</a></li>
+            @if (pagerFirst > 2) { <li class="page-item disabled"><span class="page-link">...</span></li> }
+          }
+          @for (var p = pagerFirst; p <= pagerLast; p++)
           {
             <li class="page-item @(p == (int)ViewBag.Page ? "active" : "")">
-              <a class="page-link" href="/SupportTickets?status=@status&search=@search&page=@p">@p</a>
+              <a class="page-link" href="@(pagerQuery + p)">@p</a>
             </li>
+          }
+          @if (pagerLast < (int)ViewBag.TotalPages)
+          {
+            @if (pagerLast < (int)ViewBag.TotalPages - 1) { <li class="page-item disabled"><span class="page-link">...</span></li> }
+            <li class="page-item"><a class="page-link" href="@(pagerQuery + (int)ViewBag.TotalPages)">@ViewBag.TotalPages</a></li>
+          }
+          @if ((int)ViewBag.Page < (int)ViewBag.TotalPages)
+          {
+            <li class="page-item"><a class="page-link" href="@(pagerQuery + ((int)ViewBag.Page + 1))">Next</a></li>
           }
           </ul>
         </nav>

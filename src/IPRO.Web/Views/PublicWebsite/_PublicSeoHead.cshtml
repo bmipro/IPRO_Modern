@@ -41,7 +41,9 @@
         ? Model.CanonicalOrigin
         : $"{Context.Request.Scheme}://{Context.Request.Host}";
     var canonicalUrl = openPost == null ? origin + publicPath : origin + IPRO.Web.Infrastructure.PublicBlogPost.Address(publicPath, openPost);
-    var imagePath = !string.IsNullOrWhiteSpace(openPost?.ImageUrl) ? openPost.ImageUrl : page?.Blocks.OrderBy(b => b.SortOrder).Select(b => b.ImageUrl).FirstOrDefault(url => !string.IsNullOrWhiteSpace(url));
+    // 683 (audit 2026-11-26, W07-27): the share picture comes from a block the page shows. A hidden block's old photo
+    // stayed the page's link-preview picture after the adviser took it off the page.
+    var imagePath = !string.IsNullOrWhiteSpace(openPost?.ImageUrl) ? openPost.ImageUrl : page?.Blocks.Where(b => b.IsVisible).OrderBy(b => b.SortOrder).Select(b => b.ImageUrl).FirstOrDefault(url => !string.IsNullOrWhiteSpace(url));
     imagePath = string.IsNullOrWhiteSpace(imagePath) ? website.LogoUrl : imagePath;
     var imageUrl = string.IsNullOrWhiteSpace(imagePath)
         ? string.Empty

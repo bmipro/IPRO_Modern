@@ -134,6 +134,12 @@ public static class HtmlContentSanitizer
             s.AllowedAttributes.Remove(attr);
         }
 
+        // 683 (audit 2026-11-26, L01-07): an "Email me" or "Call me" link is a contact link, not a risk, and the library
+        // allows only http and https, so every mailto: and tel: link went out as dead text. These two and no others:
+        // javascript:, data:, vbscript: and the rest are still removed.
+        s.AllowedSchemes.Add("mailto");
+        s.AllowedSchemes.Add("tel");
+
         // The allow-list: whatever the library's defaults were, only these render.
         s.AllowedCssProperties.Clear();
         foreach (var prop in FormattingCssProperties)

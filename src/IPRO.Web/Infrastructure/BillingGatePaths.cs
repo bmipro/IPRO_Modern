@@ -18,6 +18,11 @@ public static class BillingGatePaths
             || path.Equals("/ClientInvoices/Export", StringComparison.OrdinalIgnoreCase)
             || path.Equals("/WebsiteLeads/Export", StringComparison.OrdinalIgnoreCase));
 
+    // 683 (audit 2026-11-26, W09-10): Disconnect on the (open) Profile page posts here. A lapsed account could not
+    // take its Google data (tokens and copied events) out of iPro without paying: the post went to /Billing.
+    public static bool IsOwnDataWithdrawal(string? path) =>
+        path != null && path.Equals("/GoogleCalendar/Disconnect", StringComparison.OrdinalIgnoreCase);
+
     // 683 (W10-02): where the gate sends a session it limits. The owner goes to Billing, where the account is
     // renewed. A team member may not open Billing, so they go to the one portal page left open to them that has
     // the menu, Change Password and Logout, and are told why.

@@ -105,7 +105,7 @@ public class GoogleCalendarService : IGoogleCalendarService
         if (!response.IsSuccessStatusCode)
         {
             _logger.LogError("Google token exchange failed: {Response}", json);
-            throw new InvalidOperationException("Google rejected the authorization code. Please try connecting again.");
+            throw ForAdviser("Google rejected the authorization code. Please try connecting again.");
         }
 
         using var document = JsonDocument.Parse(json);
@@ -120,12 +120,12 @@ public class GoogleCalendarService : IGoogleCalendarService
         if (!GrantsCalendarAccess(grantedScopes))
         {
             _logger.LogWarning("Google granted '{Scopes}' without calendar access; the connection is refused.", grantedScopes ?? "(none)");
-            throw new InvalidOperationException("Google did not grant access to your calendar. Connect again and, on Google's screen, tick the box for your calendar events before you allow.");
+            throw ForAdviser("Google did not grant access to your calendar. Connect again and, on Google's screen, tick the box for your calendar events before you allow.");
         }
 
         if (string.IsNullOrWhiteSpace(refreshToken))
         {
-            throw new InvalidOperationException("Google did not return a refresh token. Disconnect any existing IPRO connection for this Google account, then reconnect (Google only issues a refresh token the first time an app is authorized).");
+            throw ForAdviser("Google did not return a refresh token. Disconnect any existing IPRO connection for this Google account, then reconnect (Google only issues a refresh token the first time an app is authorized).");
         }
 
         var accountEmail = await GetAccountEmailAsync(accessToken);
@@ -149,7 +149,7 @@ public class GoogleCalendarService : IGoogleCalendarService
         if (!response.IsSuccessStatusCode)
         {
             _logger.LogError("Google token refresh failed: {Response}", json);
-            throw new InvalidOperationException("Google Calendar connection has expired or was revoked. Please reconnect.");
+            throw ForAdviser("Google Calendar connection has expired or was revoked. Please reconnect.");
         }
 
         using var document = JsonDocument.Parse(json);
@@ -168,8 +168,32 @@ public class GoogleCalendarService : IGoogleCalendarService
         if (!response.IsSuccessStatusCode)
         {
             _logger.LogWarning("Google token revoke returned {Status} - proceeding with local disconnect anyway", response.StatusCode);
+            // 683 (audit 2026-11-26, U01-14): a busy or failing Google (429, 5xx) has not withdrawn the access, so this
+            // throws and the closed-account queue keeps the row for its next try; it took any answer as done. Another
+            // refusal (400 invalid_token: already revoked or expired) will not change on a retry and stays quiet.
+            if (RevokeWorthRetrying(response.StatusCode))
+            {
+                throw new HttpRequestException($"Google did not withdraw the access yet: it answered {(int)response.StatusCode}.", null, response.StatusCode);
+            }
         }
     }
+
+    public static bool RevokeWorthRetrying(System.Net.HttpStatusCode status) =>
+        status == System.Net.HttpStatusCode.TooManyRequests || (int)status >= 500;
+
+    // 683 (audit 2026-11-26, W09-08): a sentence written for the adviser is marked, so the Connect page shows it
+    // and only it. Any other failure (a timeout, an unreadable answer, a database error) has text for the log,
+    // not for the screen. Still an InvalidOperationException, as every caller and test knows it.
+    private const string AdviserSentence = "IPRO.GoogleCalendar.AdviserSentence";
+
+    public static InvalidOperationException ForAdviser(string message)
+    {
+        var ex = new InvalidOperationException(message);
+        ex.Data[AdviserSentence] = true;
+        return ex;
+    }
+
+    public static bool IsForAdviser(Exception ex) => ex.Data[AdviserSentence] is true;
 
     public async Task<GoogleEventListResult> ListEventsAsync(string accessToken, string calendarId, string? syncToken)
     {

@@ -39,7 +39,7 @@ public class EmailSetupController : Controller
         {
             Provider = provider,
             HasAzureConnectionString = IsAzureConnectionStringConfigured(azureConnectionString),
-            AzureConnectionStringPreview = MaskApiKey(azureConnectionString),
+            AzureConnectionStringPreview = MaskAzureConnectionString(azureConnectionString),
             HasSendGridApiKey = IsSendGridKeyConfigured(apiKey),
             SendGridApiKeyPreview = MaskApiKey(apiKey),
             FromEmail = fromEmail,
@@ -57,7 +57,7 @@ public class EmailSetupController : Controller
     private static bool IsAzureConnectionStringConfigured(string value) =>
         !string.IsNullOrWhiteSpace(value) && value.Contains("endpoint=", StringComparison.OrdinalIgnoreCase);
 
-    private static List<EmailSettingStatusViewModel> BuildSettings(EmailSetupViewModel model) =>
+    internal static List<EmailSettingStatusViewModel> BuildSettings(EmailSetupViewModel model) =>
     [
         new()
         {
@@ -80,7 +80,10 @@ public class EmailSetupController : Controller
             Name = "Email__FromEmail",
             Value = string.IsNullOrWhiteSpace(model.FromEmail) ? "Missing" : model.FromEmail,
             IsConfigured = !string.IsNullOrWhiteSpace(model.FromEmail),
-            HelpText = "Sender address. This exact email or its domain must be verified in SendGrid."
+            // 683 (audit 2026-11-26, A02-14): the help follows the provider that is sending; it named SendGrid on Azure.
+            HelpText = model.IsAzureProvider
+                ? "Sender address. Its domain must be verified in Azure Communication Services, with a matching sender username."
+                : "Sender address. This exact email or its domain must be verified in SendGrid."
         },
         new()
         {
@@ -102,6 +105,22 @@ public class EmailSetupController : Controller
         !string.IsNullOrWhiteSpace(value) &&
         value.StartsWith("SG.", StringComparison.Ordinal) &&
         !value.Contains("YOUR_SENDGRID_KEY", StringComparison.OrdinalIgnoreCase);
+
+    // 683 (audit 2026-11-26, A02-14): the Azure connection string is judged as one: only its endpoint's host is shown,
+    // never the access key. It went through the SendGrid check and read "does not look like a SendGrid key" on
+    // production, the screen meant for an email outage pointing at a key that was never wrong.
+    internal static string MaskAzureConnectionString(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return "Missing";
+        foreach (var part in value.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!part.StartsWith("endpoint=", StringComparison.OrdinalIgnoreCase)) continue;
+            return Uri.TryCreate(part["endpoint=".Length..].Trim(), UriKind.Absolute, out var endpoint) && !string.IsNullOrEmpty(endpoint.Host)
+                ? $"Configured (endpoint {endpoint.Host})"
+                : "Configured but its endpoint= is not a web address";
+        }
+        return "Configured but has no endpoint= part";
+    }
 
     private static string MaskApiKey(string value)
     {

@@ -125,12 +125,28 @@ public class ECardDesignsController : Controller
                 ModelState.AddModelError(nameof(model.Emoji), "Pick an emoji for the card face.");
         }
 
+        // 683 (audit 2026-11-26, A03-15): a value longer than its column failed the save with an error page; the
+        // form now says which field is too long (shown in the form's summary, which lists form-wide messages).
+        foreach (var problem in ContentFieldLimits.Problems(
+                     ("Occasion", model.Occasion, 80), ("Design name", model.Name, 120), ("Default header", model.DefaultHeaderText, 200),
+                     ("Default message", model.DefaultMessage, 600), ("Colour", model.Accent, 20), ("Emoji", model.Emoji, 20)))
+            ModelState.AddModelError(string.Empty, problem);
+
         string? uploadedUrl = null;
+        int uploadedWidth = 0, uploadedHeight = 0;
         if (artwork is { Length: > 0 })
         {
             var (ok, error, url) = await TryUploadArtworkAsync(artwork);
             if (!ok) ModelState.AddModelError("artwork", error!);
-            else uploadedUrl = url;
+            else
+            {
+                uploadedUrl = url;
+                // 683 (audit 2026-11-26, A03-18): the size came only from hidden fields the page's script fills once
+                // the picture shows; submitted before that (or with the script failing) a new picture kept the old
+                // size, or 0 x 0. The size is now read from the file itself; the form's numbers are used only for a
+                // file whose header cannot be read.
+                (uploadedWidth, uploadedHeight) = await ArtworkSizeAsync(artwork, model.Width, model.Height);
+            }
         }
         // 631: a new design's picture is the one uploaded here; the form has no picture address to type.
         else if (model.Kind == ECardArtKinds.Image && (isNew || string.IsNullOrWhiteSpace(model.ImageUrl)))
@@ -140,8 +156,10 @@ public class ECardDesignsController : Controller
 
         if (!ModelState.IsValid) { ViewBag.WebBaseUrl = WebBaseUrl; return View(model); }
 
+        var changes = new List<string>();
         if (isNew)
         {
+            if (model.SendAfterUnsubscribe) changes.Add("sends to unsubscribed clients: ON");
             // 631: the new design is the fields the form shows, nothing else the request names.
             var now = DateTime.UtcNow;
             _db.ECardDesigns.Add(new ECardDesign
@@ -153,8 +171,8 @@ public class ECardDesignsController : Controller
                 DefaultHeaderText = model.DefaultHeaderText,
                 DefaultMessage = model.DefaultMessage,
                 ImageUrl = uploadedUrl ?? string.Empty,
-                Width = uploadedUrl != null ? model.Width : 0,
-                Height = uploadedUrl != null ? model.Height : 0,
+                Width = uploadedUrl != null ? uploadedWidth : 0,
+                Height = uploadedUrl != null ? uploadedHeight : 0,
                 Accent = model.Accent,
                 Emoji = model.Emoji,
                 IsDark = model.IsDark,
@@ -171,6 +189,14 @@ public class ECardDesignsController : Controller
             var existing = await _db.ECardDesigns.FirstOrDefaultAsync(d => d.Id == model.Id);
             if (existing == null) return NotFound();
 
+            // 683 (audit 2026-11-26, A03-16): the audit entry said only "updated", so turning on sends to unsubscribed
+            // clients (a consent question under CASL) left no record of who did it or when. The switches that
+            // change who receives a design are now named in the entry, before and after.
+            if (existing.SendAfterUnsubscribe != model.SendAfterUnsubscribe)
+                changes.Add($"sends to unsubscribed clients: {OnOff(existing.SendAfterUnsubscribe)} -> {OnOff(model.SendAfterUnsubscribe)}");
+            if (existing.IsActive != model.IsActive)
+                changes.Add($"offered to advisers: {OnOff(existing.IsActive)} -> {OnOff(model.IsActive)}");
+
             existing.Occasion = model.Occasion;
             existing.Name = model.Name;
             existing.Kind = model.Kind;
@@ -186,8 +212,8 @@ public class ECardDesignsController : Controller
             if (uploadedUrl != null)
             {
                 existing.ImageUrl = uploadedUrl;
-                existing.Width = model.Width;
-                existing.Height = model.Height;
+                existing.Width = uploadedWidth;
+                existing.Height = uploadedHeight;
             }
             existing.UpdatedAt = DateTime.UtcNow;
         }
@@ -195,7 +221,8 @@ public class ECardDesignsController : Controller
         await _db.SaveChangesAsync();
         await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername,
             isNew ? "ECardDesignCreate" : "ECardDesignEdit",
-            $"E-card design '{model.Name}' ({model.Key}) {(isNew ? "created" : "updated")}");
+            $"E-card design '{model.Name}' ({model.Key}) {(isNew ? "created" : "updated")}" +
+            (changes.Count > 0 ? "; " + string.Join("; ", changes) : string.Empty));
         TempData["Success"] = "E-card design saved.";
         return RedirectToAction(nameof(Index));
     }
@@ -232,6 +259,31 @@ public class ECardDesignsController : Controller
         var result = await AdminImageUpload.TryUploadAsync(file, _services, ArtworkContainer, "design");
         return (result.Ok, result.Error, result.Url);
     }
+
+    // 683 (audit 2026-11-26, A03-18): the picture's width and height from its own header (the importer's reader,
+    // no decoding); the form's numbers only when the header cannot be read. The file is at most 8 MB
+    // (AdminImageUpload refused anything larger before this runs).
+    private static async Task<(int Width, int Height)> ArtworkSizeAsync(IFormFile file, int postedWidth, int postedHeight)
+    {
+        await using var stream = file.OpenReadStream();
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer);
+        var bytes = buffer.ToArray();
+        var kind = UploadedPicture.Of(bytes.AsSpan(0, Math.Min(bytes.Length, UploadedPicture.HeaderLength)));
+        if (kind != null && IPRO.Business.SiteImport.ImageDimensions.TryRead(bytes, kind.Extension, out var width, out var height) && width > 0 && height > 0)
+            return ChooseArtworkSize(width, height, postedWidth, postedHeight);
+        return (Math.Max(0, postedWidth), Math.Max(0, postedHeight));
+    }
+
+    // A phone photo's header can hold the sensor's size while its orientation tag tells viewers to turn it. When the
+    // form's numbers are exactly the header's, swapped, the browser has already turned it: those are the size people see.
+    internal static (int Width, int Height) ChooseArtworkSize(int headerWidth, int headerHeight, int postedWidth, int postedHeight) =>
+        postedWidth > 0 && postedHeight > 0 && headerWidth != headerHeight
+            && postedWidth == headerHeight && postedHeight == headerWidth
+            ? (postedWidth, postedHeight)
+            : (headerWidth, headerHeight);
+
+    private static string OnOff(bool value) => value ? "ON" : "OFF";
 
     // Keys are URL-ish and stable. If the admin didn't type one, derive it from occasion + name.
     private static string NormaliseKey(string? key, string occasion, string name)

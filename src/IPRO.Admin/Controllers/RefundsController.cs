@@ -158,17 +158,47 @@ public class RefundsController : Controller
             return RedirectToAction(nameof(Index));
         }
 
-        row.RefundStatus = RefundStatus.Waived;
-        row.RefundResolvedAt = DateTime.UtcNow;
-        row.RefundResolutionNote = $"{row.RefundResolutionNote} | Waived: {reason.Trim()}";
-        await _db.SaveChangesAsync();
+        // 683 (audit 2026-11-26, A02-12): the waiver is written only while the refund is still pending, and the note is
+        // kept within its 500 characters. A long reason threw an error page, and a waive racing Mark Refunded turned a
+        // refund already credit-noted into "Waived".
+        if (!await WaiveIfPendingAsync(_db, row.Id, WaivedNote(row.RefundResolutionNote, reason.Trim()), DateTime.UtcNow))
+        {
+            TempData["Error"] = "That refund was resolved a moment ago (another tab or another admin); nothing was changed.";
+            return RedirectToAction(nameof(Index));
+        }
         await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "RefundWaived",
             $"Cancel change #{row.Id} agent #{row.AgentUserId}: {row.RefundGrossAmount:0.00} {row.Currency} waived: {reason.Trim()}");
         TempData["Success"] = "Refund marked waived.";
         return RedirectToAction(nameof(Index));
     }
 
+    // 683 (audit 2026-11-26, A02-12): SubscriptionChanges.RefundResolutionNote is varchar(500). The waiver keeps the
+    // older text where it fits and gives way at its end, never the reason; a reason longer than the column is cut.
+    internal const int ResolutionNoteLength = 500;
+
+    // True when this call waived the refund; false when it was no longer pending (marked Refunded or Waived since).
+    internal static async Task<bool> WaiveIfPendingAsync(IPRODbContext db, int id, string note, DateTime resolvedAt) =>
+        await db.SubscriptionChanges
+            .Where(c => c.Id == id && c.ChangeType == SubscriptionChangeType.Cancel && c.RefundStatus == RefundStatus.Pending)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(c => c.RefundStatus, RefundStatus.Waived)
+                .SetProperty(c => c.RefundResolvedAt, resolvedAt)
+                .SetProperty(c => c.RefundResolutionNote, note)) > 0;
+
+    internal static string WaivedNote(string? existing, string reason)
+    {
+        var suffix = $" | Waived: {reason}";
+        var start = existing ?? string.Empty;
+        var room = ResolutionNoteLength - suffix.Length;
+        if (room <= 0)
+        {
+            var alone = suffix.TrimStart(' ', '|').TrimStart();
+            return alone.Length <= ResolutionNoteLength ? alone : alone[..ResolutionNoteLength];
+        }
+        return (start.Length <= room ? start : start[..room]) + suffix;
+    }
+
     private async Task<SubscriptionChange?> LoadPendingAsync(int id) =>
-        await _db.SubscriptionChanges.FirstOrDefaultAsync(c =>
+        await _db.SubscriptionChanges.AsNoTracking().FirstOrDefaultAsync(c =>
             c.Id == id && c.ChangeType == SubscriptionChangeType.Cancel && c.RefundStatus == RefundStatus.Pending);
 }

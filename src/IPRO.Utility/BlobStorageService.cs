@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 using Microsoft.Extensions.Configuration;
@@ -45,9 +46,49 @@ public class AzureBlobStorageService : IBlobStorageService, IBlobDeleteWithOutco
         _logger = logger;
     }
 
+    // 683 (audit 2026-11-26, U01-13): the one table of the containers this storage uploads to and whether each is
+    // private. A container's privacy was whatever the last caller's isPrivate said, re-set on every upload: one
+    // caller passing the wrong flag would have made a private container (client documents, backups) public.
+    public static readonly IReadOnlyDictionary<string, bool> ContainerIsPrivate = new Dictionary<string, bool>(StringComparer.Ordinal)
+    {
+        ["agent-photos"] = false,
+        ["agent-logos"] = false,
+        ["article-media"] = false,
+        ["website-media"] = false,
+        ["website-gallery"] = false,
+        ["ecard-art"] = false,
+        ["starter-content"] = false,
+        ["agent-documents"] = true,
+        ["portal-documents"] = true,
+        ["db-backups"] = true
+    };
+
+    // 683 (audit 2026-11-26, U01-13): a container not in the table, or a flag that disagrees with it, is refused
+    // before anything is stored or changed.
+    public static bool CheckedAccess(string containerName, bool isPrivate)
+    {
+        if (!ContainerIsPrivate.TryGetValue(containerName ?? string.Empty, out var tablePrivate))
+        {
+            throw new InvalidOperationException($"'{containerName}' is not one of this storage's containers, so nothing was stored there.");
+        }
+        if (tablePrivate != isPrivate)
+        {
+            throw new InvalidOperationException($"The container '{containerName}' is {(tablePrivate ? "private" : "public")}; a caller asked for it {(isPrivate ? "private" : "public")}, so nothing was stored or changed.");
+        }
+        return tablePrivate;
+    }
+
+    // 683 (audit 2026-11-26, U01-13): the containers this process has already created and set, so an upload makes
+    // its two storage calls the first time only (they were made before every file: about 80 for 20 gallery photos).
+    private readonly ConcurrentDictionary<string, bool> _ensured = new(StringComparer.Ordinal);
+
     public async Task<string> UploadAsync(Stream fileStream, string fileName, string containerName, string contentType, bool isPrivate)
     {
-        await EnsureContainerAccessAsync(containerName, isPrivate);
+        CheckedAccess(containerName, isPrivate);
+        if (!_ensured.ContainsKey(containerName))
+        {
+            await EnsureContainerAccessAsync(containerName, isPrivate);
+        }
 
         var container = _client.GetBlobContainerClient(containerName);
         // 683 (audit 2026-11-26, W03-23): cut at '\' as well as '/'. On Linux Path.GetFileName keeps a backslash,
@@ -63,10 +104,11 @@ public class AzureBlobStorageService : IBlobStorageService, IBlobDeleteWithOutco
 
     public async Task EnsureContainerAccessAsync(string containerName, bool isPrivate)
     {
+        var accessType = CheckedAccess(containerName, isPrivate) ? PublicAccessType.None : PublicAccessType.Blob;
         var container = _client.GetBlobContainerClient(containerName);
-        var accessType = isPrivate ? PublicAccessType.None : PublicAccessType.Blob;
         await container.CreateIfNotExistsAsync(accessType);
         await container.SetAccessPolicyAsync(accessType);
+        _ensured[containerName] = true;
     }
 
     // 573: a file is deleted only under the exact address this service gives it. An address is
@@ -164,7 +206,7 @@ public class AzureBlobStorageService : IBlobStorageService, IBlobDeleteWithOutco
         {
             // Built through the container client's own Uri (not GetPublicUrl) so Azurite's
             // path-style addressing in local dev produces the same URLs the app stored at upload.
-            urls.Add($"{container.Uri}/{blob.Name}");
+            urls.Add(ListedAddress(container, blob.Name));
         }
         return urls;
     }
@@ -177,10 +219,16 @@ public class AzureBlobStorageService : IBlobStorageService, IBlobDeleteWithOutco
         if (!await container.ExistsAsync()) return files;
         await foreach (var blob in container.GetBlobsAsync())
         {
-            files.Add(new BlobFileInfo($"{container.Uri}/{blob.Name}", blob.Name, blob.Properties.ContentLength, blob.Properties.CreatedOn));
+            files.Add(new BlobFileInfo(ListedAddress(container, blob.Name), blob.Name, blob.Properties.ContentLength, blob.Properties.CreatedOn));
         }
         return files;
     }
+
+    // 683 (audit 2026-11-26, U01-12): a listed file's address is spelled the way UploadAsync returned it (the blob
+    // client's Uri, which keeps a '#', '%' or '?' in the name escaped). The raw name was pasted in, so the orphan
+    // report compared "Invoice #12.pdf" with the stored "Invoice %2312.pdf" and listed a file in use as unused.
+    public static string ListedAddress(BlobContainerClient container, string blobName) =>
+        container.GetBlobClient(blobName).Uri.ToString();
 
     // Azurite uses path-style URLs (account name as a path segment) while real Azure Storage
     // uses virtual-hosted-style URLs (account name in the host). Strip the service client's own

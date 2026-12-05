@@ -93,8 +93,14 @@ public class PromotionCodesController : Controller
             var restrictedPackage = await _uow.BillingRules.GetByIdAsync(model.RestrictedBillingRuleId.Value);
             if (restrictedPackage != null)
             {
-                var discountedMonthly = ComputeDiscountedAmount(restrictedPackage.MonthlyPrice, model.RecurringDiscountType, model.RecurringDiscountValue);
-                var discountedAnnual = ComputeDiscountedAmount(restrictedPackage.AnnualPrice, model.RecurringDiscountType, model.RecurringDiscountValue);
+                // 683 (audit 2026-11-26, A02-15): only the billing periods the package sells (a price above 0) and the
+                // code's "Applies to" allows are tested. A package with no annual price failed this test for every
+                // permanent discount, as its "annual price" of 0 was already at $0.
+                var period = PromotionCodePeriod.Parse(appliesTo);
+                var monthlyOffered = restrictedPackage.MonthlyPrice > 0 && period != BillingPeriod.Annually;
+                var annualOffered = restrictedPackage.AnnualPrice > 0 && period != BillingPeriod.Monthly;
+                var discountedMonthly = monthlyOffered ? ComputeDiscountedAmount(restrictedPackage.MonthlyPrice, model.RecurringDiscountType, model.RecurringDiscountValue) : 1m;
+                var discountedAnnual = annualOffered ? ComputeDiscountedAmount(restrictedPackage.AnnualPrice, model.RecurringDiscountType, model.RecurringDiscountValue) : 1m;
                 var effectiveSetupFee = model.SetupFeeDiscountType != PromoDiscountType.None
                     ? ComputeDiscountedAmount(restrictedPackage.SetupFee, model.SetupFeeDiscountType, model.SetupFeeDiscountValue)
                     : restrictedPackage.SetupFee;
@@ -114,6 +120,14 @@ public class PromotionCodesController : Controller
         if (model.SetupFeeDiscountType != PromoDiscountType.None && model.SetupFeeDiscountValue <= 0)
         {
             ModelState.AddModelError(nameof(model.SetupFeeDiscountValue), "Enter a setup fee discount value greater than zero.");
+        }
+
+        // 683 (audit 2026-11-26, A02-15): the ranges a code must be inside to work at checkout. A duration of 0 cycles
+        // was saved and every customer who used the code was told it "can't be set up with PayPal"; a percent over 100
+        // and a negative or zero cap made no sense either. Blank still means forever and unlimited.
+        foreach (var (field, message) in RangeProblems(model))
+        {
+            ModelState.AddModelError(field, message);
         }
 
         if (!ModelState.IsValid)
@@ -189,6 +203,20 @@ public class PromotionCodesController : Controller
         await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, isNew ? "PromotionCodeCreate" : "PromotionCodeEdit", $"Promotion code '{model.Code}' {(isNew ? "created" : "updated")} ({(periodLimit.HasValue ? PromotionCodePeriod.Words(periodLimit.Value) + " only" : "monthly and annual billing")})");
         TempData["Success"] = "Promotion code saved.";
         return RedirectToAction(nameof(Index));
+    }
+
+    internal static List<(string Field, string Message)> RangeProblems(PromotionCode model)
+    {
+        var problems = new List<(string Field, string Message)>();
+        if (model.RecurringDiscountType != PromoDiscountType.None && model.RecurringDurationCycles is < 1)
+            problems.Add((nameof(model.RecurringDurationCycles), "Enter a duration of 1 cycle or more, or leave it blank for a permanent discount."));
+        if (model.RecurringDiscountType == PromoDiscountType.PercentOff && model.RecurringDiscountValue > 100)
+            problems.Add((nameof(model.RecurringDiscountValue), "A percent off cannot be more than 100."));
+        if (model.SetupFeeDiscountType == PromoDiscountType.PercentOff && model.SetupFeeDiscountValue > 100)
+            problems.Add((nameof(model.SetupFeeDiscountValue), "A setup fee percent off cannot be more than 100."));
+        if (model.MaxRedemptions is < 1)
+            problems.Add((nameof(model.MaxRedemptions), "Enter a maximum of 1 use or more, or leave it blank for no limit. To stop a code, turn Active off."));
+        return problems;
     }
 
     private static decimal ComputeDiscountedAmount(decimal original, PromoDiscountType type, decimal value) => type switch
