@@ -191,6 +191,14 @@
                   "Newfoundland", "Northwest Territories", "Nova Scotia", "Nunavut", "Ontario",
                   "Prince Edward Island", "Quebec", "Saskatchewan", "Yukon Territory" };
               }
+              @* 683 (audit 2026-11-26, W01-20): iPro's own sales tax is worked out from the province and country; only the
+                 account owner changes them (the controller keeps them on a team member's save). *@
+              @if (emailChangeByTeamMember)
+              {
+                <input id="Province" type="text" class="form-control" value="@Model.Province" readonly />
+              }
+              else
+              {
               <select asp-for="Province" class="form-select" required>
                 @if (!string.IsNullOrWhiteSpace(Model.Province) && !provinceOptions.Contains(Model.Province, StringComparer.OrdinalIgnoreCase))
                 {
@@ -201,6 +209,7 @@
                   <option>@prov</option>
                 }
               </select>
+              }
             </div>
             <div class="col-md-4">
               <label asp-for="PostalCode" class="form-label fw-semibold">Postal Code <span class="text-danger">*</span></label>
@@ -208,7 +217,15 @@
             </div>
             <div class="col-md-6">
               <label asp-for="Country" class="form-label fw-semibold">Country <span class="text-danger">*</span></label>
-              <input asp-for="Country" class="form-control" maxlength="80" required />
+              @if (emailChangeByTeamMember)
+              {
+                <input id="Country" type="text" class="form-control" value="@Model.Country" readonly />
+                <div class="form-text">Only the account owner can change the province and country: iPro's sales tax on the account's bill is worked out from them.</div>
+              }
+              else
+              {
+                <input asp-for="Country" class="form-control" maxlength="80" required />
+              }
             </div>
             <div class="col-md-6">
               <label asp-for="TimeZone" class="form-label fw-semibold">Time Zone</label>

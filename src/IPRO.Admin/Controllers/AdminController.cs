@@ -61,12 +61,15 @@ public class AdminController : Controller
 
         if (!verified)
         {
-            var shownName = normalizedUsername.Length > 100 ? normalizedUsername[..100] : normalizedUsername;
+            // 683 (audit 2026-11-26, A01-09): the typed name is written only when it is an admin's. A name that is no account
+            // is sometimes a password typed in the wrong box, and it sat in clear on the Audit Log screen (SignInLockout
+            // never logs it, for that reason).
+            var shownName = user != null ? $"'{user.Username}'" : "a name that is no admin account";
             await _auditLog.LogAsync(user?.Id ?? 0, user?.Username ?? "unknown", "LoginFailed",
-                $"Failed login attempt for username '{shownName}'.{(attempt.Locked ? " Sign-in for this name is locked." : string.Empty)}");
+                $"Failed login attempt for username {shownName}.{(attempt.Locked ? " Sign-in for this name is locked." : string.Empty)}");
             if (attempt.LockedNow.Count > 0 || attempt.UnknownNameLockedNow)
                 await _auditLog.LogAsync(user?.Id ?? 0, user?.Username ?? "unknown", "SignInLocked",
-                    $"Sign-in for '{shownName}' locked for 15 minutes after 5 wrong passwords in a row.");
+                    $"Sign-in for {shownName} locked for 15 minutes after 5 wrong passwords in a row.");
             // Every refusal answers 1.5 seconds after the request began, however little it took to decide.
             await SignInLockout.PadAsync(started);
             ModelState.AddModelError("", attempt.Locked ? LockedMessage : "Invalid credentials.");

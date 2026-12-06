@@ -1510,6 +1510,10 @@ public class PublicWebsiteController : Controller
                 if (movedTo != null) return MovedForGood(movedTo);
             }
 
+            // 683 (audit 2026-11-26, W07-16): a longer address whose first part is a page (/contact/x/y) showed that page
+            // with 200 and counted a view, so every junk path under a page was a duplicate of it; it is "not found" now.
+            if (currentPage != null && !string.Equals(requestedAddress, normalizedSlug, StringComparison.Ordinal)) currentPage = null;
+
             if (currentPage == null && IPRO.Web.Infrastructure.AccessibilityStatement.IsAddress(slug))
             {
                 // 579: every site's accessibility statement, linked from its footer, written from what

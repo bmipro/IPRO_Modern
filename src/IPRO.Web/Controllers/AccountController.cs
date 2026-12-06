@@ -424,7 +424,8 @@ public class AccountController : Controller
         {
             return await RerenderRegisterAsync(model);
         }
-        if (await _agents.EmailExistsAsync(model.Email))
+        // 683 (audit 2026-11-26, W01-10): a team member's login email is taken too (LoginEmails).
+        if (await LoginEmails.TakenAsync(_db, model.Email))
         {
             ModelState.AddModelError("", "An account already exists for this email address.");
             return await RerenderRegisterAsync(model);
@@ -823,14 +824,26 @@ public class AccountController : Controller
         if (agent == null) return RedirectToAction(nameof(Login));
 
         NormalizeProfile(model);
+        // 683 (audit 2026-11-26, W01-20): iPro's own sales tax on the account's bill is worked out from the province and
+        // country, and the bill is the owner's alone (Billing is owner-only). A team member's save keeps them as they are,
+        // as it keeps the login email; the page shows them read-only to a team member.
+        var keepsTaxAddress = User.FindFirstValue("TeamMemberId") != null;
+        if (keepsTaxAddress)
+        {
+            model.Province = agent.Province ?? "";
+            model.Country = agent.Country ?? "";
+            // The read-only boxes post nothing, so the binder's [Required] messages for them are not this person's to fix.
+            ModelState.Remove(nameof(model.Province));
+            ModelState.Remove(nameof(model.Country));
+        }
         if (string.IsNullOrWhiteSpace(model.FirstName)) ModelState.AddModelError("", "First name is required.");
         if (string.IsNullOrWhiteSpace(model.LastName)) ModelState.AddModelError("", "Last name is required.");
         if (string.IsNullOrWhiteSpace(model.Email)) ModelState.AddModelError("", "Email is required.");
         if (string.IsNullOrWhiteSpace(model.CompanyName)) ModelState.AddModelError("", "Company name is required.");
         if (string.IsNullOrWhiteSpace(model.City)) ModelState.AddModelError("", "City is required.");
-        if (string.IsNullOrWhiteSpace(model.Province)) ModelState.AddModelError("", "Province/state is required.");
+        if (!keepsTaxAddress && string.IsNullOrWhiteSpace(model.Province)) ModelState.AddModelError("", "Province/state is required.");
         if (string.IsNullOrWhiteSpace(model.PostalCode)) ModelState.AddModelError("", "Postal code is required.");
-        if (string.IsNullOrWhiteSpace(model.Country)) ModelState.AddModelError("", "Country is required.");
+        if (!keepsTaxAddress && string.IsNullOrWhiteSpace(model.Country)) ModelState.AddModelError("", "Country is required.");
         if (string.IsNullOrWhiteSpace(model.Phone)) ModelState.AddModelError("", "Business phone is required.");
         if (string.IsNullOrWhiteSpace(model.BusinessType)) ModelState.AddModelError("", "Business type is required.");
         // 661: a link that is there must be one Google's review box can open.
@@ -838,7 +851,7 @@ public class AccountController : Controller
             ModelState.AddModelError(nameof(model.GoogleReviewUrl), "The Google review link must be a web address starting with https://, such as the one Google gives under Ask for reviews.");
 
         // 678 (audit 2026-11-24 C-6): the address iPro's own sales tax is worked out from.
-        if (!string.IsNullOrWhiteSpace(model.Country) && IPRO.Billing.TaxAddress.Problem(model.Country, model.Province) is { } taxProblem)
+        if (!keepsTaxAddress && !string.IsNullOrWhiteSpace(model.Country) && IPRO.Billing.TaxAddress.Problem(model.Country, model.Province) is { } taxProblem)
         {
             ModelState.AddModelError(nameof(model.Province), taxProblem.Replace(" on your Profile first", string.Empty));
         }
@@ -857,8 +870,9 @@ public class AccountController : Controller
         // 678 (audit 2026-11-24 A-5): whether another account has an address is said only after the password (and code)
         // proof has passed. Checked before it, the Profile form told any signed-in person which addresses have iPro
         // accounts, which the sign-in and Forgot password pages are careful never to tell.
+        // 683 (audit 2026-11-26, W01-10): a team member's login email (of any account) is taken too (LoginEmails).
         if (emailChanging && ModelState.IsValid
-            && await _uow.AgentUsers.FirstOrDefaultAsync(u => u.Email == model.Email && u.Id != agent.Id) != null)
+            && await LoginEmails.TakenAsync(_db, model.Email, agent.Id))
         {
             ModelState.AddModelError("", "Another account already uses that email address.");
         }

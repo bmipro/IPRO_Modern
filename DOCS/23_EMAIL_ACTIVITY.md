@@ -17,7 +17,7 @@ Each row shows:
 - **Type**, with its icon.
 - **Subject**, with a grey second line: the audience for a newsletter or poll, the occasion for an e-card, the campaign name and step number for a drip step, the invoice number and client for an invoice email.
 - **Status**.
-- **Recipients / Sent / Delivered / Opened / Failed** counts.
+- **Recipients / Sent / Delivered / Opened / Failed** counts. A recipient who reported the email as spam is not counted in Failed here either: the email arrived.
 - **When**, in your own time zone.
 - A **Detail** button.
 

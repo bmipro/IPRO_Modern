@@ -15,9 +15,31 @@ public static class CsvCell
     {
         value ??= string.Empty;
         if (value.Length == 0) return value;
+        // 683 (audit 2026-11-26, DAT-5): Excel set to a ';' list separator (French Canada) splits a cell at each ';',
+        // so "Pat;=HYPERLINK(...)" opened there as two cells, the second a formula. Each piece after a ';' gets the
+        // same apostrophe a cell's start gets.
+        if (value.Contains(';')) value = AfterSemicolons(value);
         var first = value[0];
         if (first is not ('=' or '+' or '-' or '@' or '\t' or '\r')) return value;
         return NumberLike.IsMatch(value) ? value : "'" + value;
+    }
+
+    private static bool IsTrigger(char c) => c is '=' or '+' or '-' or '@' or '\t' or '\r';
+
+    // 683 (DAT-5): an apostrophe after each ';' whose piece would start a formula; a piece that is a plain number
+    // ("10;-5") is left as it is, as a whole cell is.
+    private static string AfterSemicolons(string value)
+    {
+        var text = new System.Text.StringBuilder(value.Length + 4);
+        for (var i = 0; i < value.Length; i++)
+        {
+            text.Append(value[i]);
+            if (value[i] != ';' || i + 1 >= value.Length || !IsTrigger(value[i + 1])) continue;
+            var end = value.IndexOf(';', i + 1);
+            var piece = end < 0 ? value[(i + 1)..] : value[(i + 1)..end];
+            if (!NumberLike.IsMatch(piece)) text.Append('\'');
+        }
+        return text.ToString();
     }
 
     // One CSV field: neutralized, then quoted when it holds a comma, a quote or a line break.

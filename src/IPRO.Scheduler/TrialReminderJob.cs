@@ -29,7 +29,8 @@ public class TrialReminderJob
 
     public async Task RunAsync()
     {
-        var today = DateTime.UtcNow.Date;
+        // 683 (audit 2026-11-26, S01-18): the stages are judged against this moment, not the UTC date (see below).
+        var now = DateTime.UtcNow;
 
         // 683 (audit 2026-11-26, S01-10): read without tracking. The count is now written by one conditional
         // statement per adviser (below), never by a save of these rows.
@@ -42,9 +43,13 @@ public class TrialReminderJob
         // 641 (the fresh sweep, 2026-11-20): an adviser who EVER subscribed is past the trial, not only one whose
         // subscription is active today. TrialEndsAt is never cleared, so an adviser who subscribed during the trial
         // and cancelled later (still paid through) was told "Your IPRO portal access is now limited".
+        // 683 (audit 2026-11-26, B01-18): a cancelled row counts only if it was ever a subscription (paid through a date,
+        // or with a paid invoice). A checkout the adviser abandoned at PayPal, or one PayPal never started, is closed as
+        // Cancelled too, and it ended the trial notices of an adviser who never subscribed.
         var subscribedAgentIds = (await _db.Billings
             .Where(b => agentIds.Contains(b.AgentUserId)
-                        && (b.Status == BillingStatus.Active || b.Status == BillingStatus.Cancelled || b.Status == BillingStatus.Expired))
+                        && (b.Status == BillingStatus.Active || b.Status == BillingStatus.Cancelled || b.Status == BillingStatus.Expired)
+                        && (b.Status == BillingStatus.Active || b.PaidThroughAt != null || _db.Invoices.Any(i => i.BillingId == b.Id && i.IsPaid)))
             .Select(b => b.AgentUserId)
             .ToListAsync())
             .ToHashSet();
@@ -60,8 +65,14 @@ public class TrialReminderJob
 
             try
             {
-                var trialEndsAt = agent.TrialEndsAt!.Value.Date;
-                var daysRemaining = (trialEndsAt - today).Days;
+                // 683 (audit 2026-11-26, S01-18): the stages compared the UTC DATE of the trial's end with today's, while
+                // access is shut at the exact time (PackageEntitlementService.IsAccessGatedAsync). A trial ending at 8 p.m.
+                // was told "Your trial has ended" at midnight, 20 hours early, and "access is now limited" a day before
+                // it was. Each stage is now due only once its moment has passed: the days left are counted up (20 hours
+                // left is "1 day"), and the trial and the grace end at their exact times.
+                var trialEndsAt = agent.TrialEndsAt!.Value;
+                var graceEndsAt = trialEndsAt.AddDays(graceDays);
+                var daysRemaining = (int)Math.Ceiling((trialEndsAt - now).TotalDays);
 
                 // One shared, monotonically-increasing "stage" counter covers all three kinds of
                 // notification (pre-expiry reminders, trial-ended, grace-ended) using the same
@@ -71,8 +82,8 @@ public class TrialReminderJob
                 // forever) or a replay of every missed intermediate stage.
                 var offsets = ParseOffsets(packagesById.TryGetValue(agent.PackageId, out var package) ? package.TrialReminderDayOffsets : null);
                 var reminderDue = offsets.Count(o => daysRemaining <= o);
-                var trialEndedDue = daysRemaining <= 0 ? 1 : 0;
-                var graceEndedDue = -daysRemaining >= graceDays ? 1 : 0;
+                var trialEndedDue = now >= trialEndsAt ? 1 : 0;
+                var graceEndedDue = now >= graceEndsAt ? 1 : 0;
                 var dueCount = reminderDue + trialEndedDue + graceEndedDue;
 
                 // 683 (S01-09): the last notice ("access is now limited") is owed once, soon after the grace ends.
@@ -81,7 +92,7 @@ public class TrialReminderJob
                 // had lapsed, however long ago, and each was told again that their access is now limited. Later
                 // than NoticeCatchUpDays after the grace ended nothing more is said: the count is brought up to
                 // date without an email.
-                if (graceEndedDue == 1 && (today - trialEndsAt.AddDays(graceDays)).Days > NoticeCatchUpDays)
+                if (graceEndedDue == 1 && (now - graceEndsAt).Days > NoticeCatchUpDays)
                 {
                     if (dueCount > agent.TrialRemindersSentCount)
                     {

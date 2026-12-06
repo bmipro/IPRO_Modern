@@ -376,7 +376,7 @@ IPRO's automatic background check backs off over time for a domain that keeps fa
 2. Add each domain under **Your domains**. Each one gets its own step-by-step guide.
 3. Follow each domain's guide: first its own `_ipro-verify` TXT record (every domain has its own value), then its
    `www` CNAME. A domain is not connected until both are seen.
-4. Click **Primary** beside the domain your website's links and your emails should use.
+4. Click **Primary** beside the domain your website's links and your emails should use. A domain still being set up cannot take the place of one that already works; make it primary once its guide is finished.
 5. Remove unused domains with **Remove** — type the exact domain name to confirm, since this cannot be undone.
 
 All bound domains display the same agent website and selected content.
@@ -503,7 +503,7 @@ Public submissions are handled as follows:
 
 1. Basic bot, captcha, and duplicate protection is applied.
 2. The submission is always saved as a website lead.
-3. If the email already exists, the lead is linked to that CRM contact. The contact's own details are not changed: a name or phone typed in the form stays on the lead, for you to copy to the contact once you know it is right.
+3. If the email already exists, the lead is linked to that CRM contact. The contact's own details are not changed: a name or phone typed in the form stays on the lead, for you to copy to the contact once you know it is right. When they differ, the lead shows a **Copy phone and name to this client** button that copies them in one click and notes the change in the contact's history.
 4. If it does not exist and the package has contact capacity, a CRM contact is created.
 5. If the package contact limit is reached, the lead remains available without losing the submission. The lead card shows the processing note so the agent knows why it was not added to CRM.
 6. A timeline note is added to connected CRM contacts.

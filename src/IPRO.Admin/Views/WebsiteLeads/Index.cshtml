@@ -1,6 +1,10 @@
 @model IPRO.Admin.Controllers.WebsiteLeadsAdminViewModel
+@inject Microsoft.Extensions.Configuration.IConfiguration AdminTimesConfiguration
 @{
     ViewData["Title"] = "Website Leads";
+    // 683 (audit 2026-11-26, A02-26): times on the SuperAdmin clock (Eastern unless Admin:TimeZone says otherwise), labelled,
+    // as the header shows them. The server's own local time is UTC on the Linux host, so the times read four or five hours off.
+    var adminZone = IPRO.Admin.Infrastructure.AdminClock.Zone(AdminTimesConfiguration);
     var tab = (string)(ViewBag.Tab ?? "leads");
     var search = ViewBag.Search as string;
     var reason = ViewBag.Reason as string;
@@ -61,7 +65,7 @@
                 @foreach (var lead in Model.Leads)
                 {
                     <tr>
-                        <td class="text-nowrap small">@lead.CreatedAt.ToLocalTime().ToString("MMM d, yyyy h:mm tt")</td>
+                        <td class="text-nowrap small">@IPRO.Admin.Infrastructure.AdminClock.Format(lead.CreatedAt, adminZone)</td>
                         <td>@($"{lead.AgentUser.FirstName} {lead.AgentUser.LastName}".Trim())<div class="small text-muted">@lead.AgentUser.Email</div></td>
                         <td>@lead.FirstName @lead.LastName<div class="small text-muted">@lead.Email</div></td>
                         <td><span class="badge bg-info-subtle text-info-emphasis">@(lead.SubmissionType == IPRO.Entities.WebsiteLeadTypes.Newsletter ? "Newsletter" : "Contact")</span></td>
@@ -121,7 +125,7 @@ else
                 @foreach (var attempt in Model.Attempts)
                 {
                     <tr>
-                        <td class="text-nowrap small">@attempt.CreatedAt.ToLocalTime().ToString("MMM d, yyyy h:mm tt")</td>
+                        <td class="text-nowrap small">@IPRO.Admin.Infrastructure.AdminClock.Format(attempt.CreatedAt, adminZone)</td>
                         <td>@($"{attempt.AgentUser.FirstName} {attempt.AgentUser.LastName}".Trim())</td>
                         <td><span class="badge bg-danger-subtle text-danger-emphasis">@attempt.Reason</span></td>
                         <td class="small">@attempt.SourceDomain</td>

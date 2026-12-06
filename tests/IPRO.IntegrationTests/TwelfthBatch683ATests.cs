@@ -461,7 +461,7 @@ public class TwelfthBatch683ATests
 
         // The newsletter page does the same (its controller needs the whole newsletter set-up to build: pinned as text).
         var newsletter = TwoStep593.Read(@"src\IPRO.Web\Controllers\NewsletterController.cs");
-        Assert.Contains("if (failedDraft && await IPRO.Business.Services.AiDraftAllowance.FailedAsync(_db, AgentId, result.Failure, result.InputTokens, result.OutputTokens, DateTime.UtcNow))", newsletter);
+        Assert.Contains("if (failedDraft && await IPRO.Business.Services.AiDraftAllowance.FailedAsync(_db, AgentId, result.Failure, result.InputTokens, result.OutputTokens, DateTime.UtcNow, allowance.Day))", newsletter);
         Assert.Contains("IPRO.Business.Services.AiDraftAllowance.CountedFailureMessage(\"newsletter\")", newsletter);
     }
 

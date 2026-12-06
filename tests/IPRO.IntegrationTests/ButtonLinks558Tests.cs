@@ -49,7 +49,7 @@ public class ButtonLinks558Tests
         Assert.Contains("tel:416-555-0199", message);
 
         var controller = Read(@"src\IPRO.Web\Controllers\WebsitePagesController.cs");
-        Assert.Contains("if (!string.IsNullOrWhiteSpace(buttonUrl) && string.IsNullOrEmpty(block.ButtonUrl))", controller);
+        Assert.Contains("if (!string.IsNullOrWhiteSpace(buttonUrl) && string.IsNullOrEmpty(block.ButtonUrl)", controller);   // 683 (W08-11): a link dropped only for its length is said with the fitted texts
         Assert.Contains("TempData[\"Error\"] = IPRO.Web.Infrastructure.ButtonLinks.NotKept(buttonUrl);", controller);
         // One rule for every button a block or the header carries.
         Assert.Contains("private static string NormalizeLink(string? value) => IPRO.Web.Infrastructure.ButtonLinks.Normalize(value, NormalizeUrl);", controller);

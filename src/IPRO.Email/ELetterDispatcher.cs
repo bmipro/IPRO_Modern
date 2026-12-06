@@ -96,10 +96,10 @@ public class ELetterDispatcher
 
                 // No greeting exemption here: an e-letter is correspondence, never a birthday card,
                 // so an unsubscribed client never receives one.
-                if (_consent.IsSuppressed(client, EmailChannel.ELetter))
+                if (!string.IsNullOrWhiteSpace(client.Email) && _consent.IsSuppressed(client, EmailChannel.ELetter))   // 683 (W06-15): no address is said below
                 {
                     recipient.Status = ELetterRecipientStatuses.Failed;
-                    recipient.FailureReason = "Recipient has unsubscribed from these emails.";
+                    recipient.FailureReason = SkippedRecipientReasons.OptedOut(client);   // 683 (W06-15): unsubscribed, bounced or a spam report
                     recipient.UpdatedAt = DateTime.UtcNow;
                     suppressedCount++;
                     // 544: saved here, because `continue` skips the save at the bottom of the loop; the

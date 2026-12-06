@@ -3,6 +3,10 @@
     ViewData["Title"] = "Lead Details";
     var answers = ViewBag.Answers as IReadOnlyCollection<IPRO.Entities.WebsiteFormSubmissionAnswer> ?? new List<IPRO.Entities.WebsiteFormSubmissionAnswer>();
     var agentTimeZone = ViewBag.AgentTimeZone as string ?? IPRO.Web.Infrastructure.AgentTimeZoneHelper.DefaultTimeZone;
+    // 683 (W07-29), decision 34: the client the lead is linked to, or this adviser's client with its email.
+    var copyClients = ViewBag.CopyClients as IDictionary<int, IPRO.Entities.Client> ?? new Dictionary<int, IPRO.Entities.Client>();
+    var copyTo = Model.Client ?? (copyClients.TryGetValue(Model.Id, out var sameEmail) ? sameEmail : null);
+    var copyChanges = copyTo == null ? new List<IPRO.Web.Infrastructure.WebsiteLeadCopy.Change>() : IPRO.Web.Infrastructure.WebsiteLeadCopy.Changes(Model, copyTo);
     string StatusClass(string value) => value switch
     {
         IPRO.Entities.WebsiteLeadStatuses.Contacted => "bg-success-subtle text-success",
@@ -25,6 +29,17 @@
   </div>
   <span class="badge @StatusClass(Model.Status)">@Model.Status</span>
 </div>
+
+@if (copyChanges.Count > 0)
+{
+  <form asp-action="CopyToClient" method="post" class="mb-4 d-flex flex-wrap align-items-center gap-2">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="id" value="@Model.Id" />
+    <input type="hidden" name="returnUrl" value="/WebsiteLeads/Details/@Model.Id" />
+    <span class="small text-muted">Differs from the client's record: @(IPRO.Web.Infrastructure.WebsiteLeadCopy.Describe(copyChanges)).</span>
+    <button type="submit" class="btn btn-sm btn-outline-primary"><i class="fas fa-user-pen me-1"></i>@IPRO.Web.Infrastructure.WebsiteLeadCopy.ButtonText</button>
+  </form>
+}
 
 <div class="card border-0 shadow-sm mb-4">
   <div class="card-body p-4">

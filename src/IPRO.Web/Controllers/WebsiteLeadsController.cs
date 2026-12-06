@@ -49,6 +49,7 @@ public class WebsiteLeadsController : Controller
             .Skip((page - 1) * PageSize)
             .Take(PageSize)
             .ToListAsync();
+        ViewBag.CopyClients = await UnlinkedClientsAsync(leads);
 
         return View(leads);
     }
@@ -98,7 +99,79 @@ public class WebsiteLeadsController : Controller
             .OrderBy(a => a.SortOrder)
             .ToListAsync();
         ViewBag.AgentTimeZone = await AgentTimeZoneHelper.ResolveForAgentAsync(_db, AgentId);
+        ViewBag.CopyClients = await UnlinkedClientsAsync(new List<WebsiteLead> { lead });
         return View(lead);
+    }
+
+    // 683 (audit 2026-11-26, W07-29), the owner's decision 34 (2026-12-05): a website form no longer writes a visitor's
+    // phone or names into a client found by email; the lead keeps them. This copies them into that client when the
+    // adviser presses "Copy phone and name to this client" on the lead: only the lead's phone and names, only where they
+    // differ from the record (WebsiteLeadCopy), and a line in the client's history says what changed. Nothing else
+    // copies them. The client is the one the lead is linked to, or else this adviser's client with the lead's email.
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> CopyToClient(int id, string? returnUrl = null)
+    {
+        var lead = await _db.WebsiteLeads.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.AgentUserId == AgentId);
+        if (lead == null) return NotFound();
+
+        var client = lead.ClientId.HasValue
+            ? await _db.Clients.FirstOrDefaultAsync(c => c.Id == lead.ClientId.Value && c.AgentUserId == AgentId)
+            : string.IsNullOrWhiteSpace(lead.Email)
+                ? null
+                : await _db.Clients.OrderBy(c => c.Id).FirstOrDefaultAsync(c => c.AgentUserId == AgentId && c.Email == lead.Email);
+        if (client == null)
+        {
+            TempData["Error"] = "This lead has no client in your contacts to copy to.";
+            return LocalRedirect(SafeReturnUrl(returnUrl));
+        }
+
+        var changes = WebsiteLeadCopy.Differences(lead, client);
+        if (changes.Count == 0)
+        {
+            TempData["Success"] = "Nothing to copy: the client's record already has this lead's phone and name.";
+            return LocalRedirect(SafeReturnUrl(returnUrl));
+        }
+        if (WebsiteLeadCopy.RecordChangedSince(lead, client))
+        {
+            TempData["Error"] = "Nothing was copied: the client's record was changed after this lead arrived, so it may already be more up to date. Edit the client's page if this lead's details are the right ones.";
+            return LocalRedirect(SafeReturnUrl(returnUrl));
+        }
+
+        WebsiteLeadCopy.Apply(client, changes);
+        client.UpdatedAt = DateTime.UtcNow;
+        var agentTimeZone = await AgentTimeZoneHelper.ResolveForAgentAsync(_db, AgentId);
+        var sentOn = AgentTimeZoneHelper.FromUtc(lead.CreatedAt, agentTimeZone).ToString("MMM d, yyyy");
+        var from = string.IsNullOrWhiteSpace(lead.SourceDomain) ? string.Empty : $" on {lead.SourceDomain}";
+        _db.ClientComments.Add(new ClientComment
+        {
+            ClientId = client.Id,
+            Comment = $"Copied from the website lead sent{from} on {sentOn}: {WebsiteLeadCopy.Describe(changes)}.",
+            CreatedAt = DateTime.UtcNow
+        });
+        await _db.SaveChangesAsync();
+
+        TempData["Success"] = $"Copied to the client's record: {WebsiteLeadCopy.Describe(changes)}.";
+        return LocalRedirect(SafeReturnUrl(returnUrl));
+    }
+
+    // Decision 34: for leads that are not linked to a client (saved as a lead only), this adviser's client with the same
+    // email, by lead id. One query for the page; the leads that are linked show their own client (Include).
+    private async Task<Dictionary<int, Client>> UnlinkedClientsAsync(List<WebsiteLead> leads)
+    {
+        var emails = leads.Where(l => !l.ClientId.HasValue && !string.IsNullOrWhiteSpace(l.Email))
+            .Select(l => l.Email).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var found = new Dictionary<int, Client>();
+        if (emails.Count == 0) return found;
+        var clients = await _db.Clients.AsNoTracking()
+            .Where(c => c.AgentUserId == AgentId && emails.Contains(c.Email))
+            .OrderBy(c => c.Id)
+            .ToListAsync();
+        foreach (var lead in leads.Where(l => !l.ClientId.HasValue))
+        {
+            var client = clients.FirstOrDefault(c => string.Equals(c.Email, lead.Email, StringComparison.OrdinalIgnoreCase));
+            if (client != null) found[lead.Id] = client;
+        }
+        return found;
     }
 
     [HttpPost, ValidateAntiForgeryToken]

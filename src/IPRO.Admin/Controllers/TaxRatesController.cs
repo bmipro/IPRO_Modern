@@ -34,6 +34,11 @@ public class TaxRatesController : Controller
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Index(TaxRateEditViewModel model)
     {
+        // 683 (audit 2026-11-26, A02-18): the label is kept to its column (80 characters); a longer one was an error page.
+        if (model.Rates.Any(r => (r.TaxLabel ?? string.Empty).Trim().Length > TaxLabelMaxLength))
+        {
+            ModelState.AddModelError(string.Empty, $"A tax label can be at most {TaxLabelMaxLength} characters.");
+        }
         if (!ModelState.IsValid)
         {
             return View(model);
@@ -49,16 +54,16 @@ public class TaxRatesController : Controller
         {
             if (!taxRatesById.TryGetValue(row.Id, out var taxRate)) continue;
 
-            var newCode = row.ProvinceCode.Trim().ToUpperInvariant();
+            // 683 (audit 2026-11-26, A02-18): the province code and name are not taken from the form. Tax is found by matching
+            // the adviser's province to this code, so a typo ("OM") left Ontario with no rate (0% tax) until a restart's
+            // seeder added a second Ontario row; a duplicate code was an error page. The page shows them as text.
             var newLabel = row.TaxLabel.Trim();
             var newRate = Math.Round(row.RatePercent / 100m, 5, MidpointRounding.AwayFromZero);
-            if (taxRate.ProvinceCode != newCode || taxRate.TaxLabel != newLabel || taxRate.Rate != newRate || taxRate.IsActive != row.IsActive)
+            if (taxRate.TaxLabel != newLabel || taxRate.Rate != newRate || taxRate.IsActive != row.IsActive)
             {
-                changes.Add($"{taxRate.ProvinceCode} {taxRate.TaxLabel} {taxRate.Rate * 100m:0.###}% {(taxRate.IsActive ? "active" : "inactive")} -> {newCode} {newLabel} {newRate * 100m:0.###}% {(row.IsActive ? "active" : "inactive")}");
+                changes.Add($"{taxRate.ProvinceCode} {taxRate.TaxLabel} {taxRate.Rate * 100m:0.###}% {(taxRate.IsActive ? "active" : "inactive")} -> {taxRate.ProvinceCode} {newLabel} {newRate * 100m:0.###}% {(row.IsActive ? "active" : "inactive")}");
             }
 
-            taxRate.ProvinceCode = newCode;
-            taxRate.ProvinceName = row.ProvinceName.Trim();
             taxRate.TaxLabel = newLabel;
             taxRate.Rate = newRate;
             taxRate.IsActive = row.IsActive;
@@ -77,6 +82,8 @@ public class TaxRatesController : Controller
             : $"Tax rates updated. {drift} running subscription{(drift == 1 ? " is" : "s are")} still charged and invoiced at another rate: see the list below.";
         return RedirectToAction(nameof(Index));
     }
+
+    public const int TaxLabelMaxLength = 80;
 
     private async Task<TaxRateEditViewModel> BuildModelAsync()
     {

@@ -363,6 +363,10 @@ public static class StartupSchemaRepair
         await EnsureTableColumnAsync(db, "WebsiteTemplates", columnName, alterSql);
     }
 
+    // 683 (L01-23): the name EF gives the model's index on these three columns, so a test database (built from the
+    // model) and production (built here) have the same one.
+    public const string WebsiteLeadNotificationIndex = "IX_WebsiteLeads_NotificationSent_NotificationSentAt_CreatedAt";
+
     public static async Task EnsureWebsiteLeadSchemaAsync(IPRODbContext db)
     {
         await db.Database.OpenConnectionAsync();
@@ -372,6 +376,10 @@ public static class StartupSchemaRepair
             await EnsureTableColumnAsync(db, "WebsiteLeads", "NotificationError", "ALTER TABLE `WebsiteLeads` ADD COLUMN `NotificationError` varchar(500) CHARACTER SET utf8mb4 NOT NULL DEFAULT ''");
             // 632 H-2 (2026-11-24): when the notification went, so one sent later counts in the hour it was sent.
             await EnsureTableColumnAsync(db, "WebsiteLeads", "NotificationSentAt", "ALTER TABLE `WebsiteLeads` ADD COLUMN `NotificationSentAt` datetime(6) NULL");
+            // 683 (audit 2026-11-26, L01-23): the hourly counts every public lead form asks for
+            // (WebsiteLeadNotifications.SentSince) read this index instead of the whole table.
+            await EnsureUniqueIndexAsync(db, "WebsiteLeads", WebsiteLeadNotificationIndex,
+                $"ALTER TABLE `WebsiteLeads` ADD INDEX `{WebsiteLeadNotificationIndex}` (`NotificationSent`, `NotificationSentAt`, `CreatedAt`)");
         }
         finally
         {
@@ -620,6 +628,36 @@ public static class StartupSchemaRepair
             "ALTER TABLE `SupportTicketMessages` ADD INDEX `IX_SupportTicketMessages_SupportTicketId` (`SupportTicketId`)");
     }
 
+    // 683 (audit 2026-11-26, D02-11): the three PromotionCodes text columns made nullable ONLY while one of them is
+    // still NOT NULL. The ALTER ran at every start of both apps, taking an exclusive lock on the table each time (a
+    // checkout reading promotion codes during a restart waited behind it). True when it ran.
+    public static async Task<bool> MakePromotionCodeTextsNullableAsync(IPRODbContext db)
+    {
+        long notNull;
+        var ownsConnection = db.Database.GetDbConnection().State != System.Data.ConnectionState.Open;
+        if (ownsConnection) await db.Database.OpenConnectionAsync();
+        try
+        {
+            await using var check = db.Database.GetDbConnection().CreateCommand();
+            check.CommandText =
+                "SELECT COUNT(1) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'PromotionCodes' " +
+                "AND COLUMN_NAME IN ('Description', 'PayPalPromoPlanIdMonthly', 'PayPalPromoPlanIdAnnual') AND IS_NULLABLE = 'NO';";
+            notNull = Convert.ToInt64(await check.ExecuteScalarAsync());
+        }
+        finally
+        {
+            if (ownsConnection) await db.Database.CloseConnectionAsync();
+        }
+        if (notNull == 0) return false;
+
+        await db.Database.ExecuteSqlRawAsync(@"
+    ALTER TABLE `PromotionCodes`
+        MODIFY COLUMN `Description` varchar(300) CHARACTER SET utf8mb4 NULL,
+        MODIFY COLUMN `PayPalPromoPlanIdMonthly` varchar(80) CHARACTER SET utf8mb4 NULL,
+        MODIFY COLUMN `PayPalPromoPlanIdAnnual` varchar(80) CHARACTER SET utf8mb4 NULL;");
+        return true;
+    }
+
     public static async Task EnsurePromotionCodeSchemaAsync(IPRODbContext db)
     {
         await db.Database.ExecuteSqlRawAsync(@"
@@ -644,11 +682,7 @@ public static class StartupSchemaRepair
         UNIQUE KEY `IX_PromotionCodes_Code` (`Code`)
     ) CHARACTER SET=utf8mb4;");
 
-        await db.Database.ExecuteSqlRawAsync(@"
-    ALTER TABLE `PromotionCodes`
-        MODIFY COLUMN `Description` varchar(300) CHARACTER SET utf8mb4 NULL,
-        MODIFY COLUMN `PayPalPromoPlanIdMonthly` varchar(80) CHARACTER SET utf8mb4 NULL,
-        MODIFY COLUMN `PayPalPromoPlanIdAnnual` varchar(80) CHARACTER SET utf8mb4 NULL;");
+        await MakePromotionCodeTextsNullableAsync(db);
 
         await db.Database.ExecuteSqlRawAsync(@"
     CREATE TABLE IF NOT EXISTS `PromotionCodeRedemptions` (

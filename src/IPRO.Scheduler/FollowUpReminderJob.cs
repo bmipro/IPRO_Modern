@@ -128,6 +128,8 @@ public class FollowUpReminderJob
 
         foreach (var (agent, local) in due)
         {
+            // 683 (audit 2026-11-26, S01-22): the day this pass claimed, so an error after the claim can hand it back.
+            DateTime? claimedDay = null;
             try
             {
                 if (!access.TryGetValue(agent.Id, out var hasAccess) || !hasAccess) continue;
@@ -143,6 +145,7 @@ public class FollowUpReminderJob
                     .Where(r => r.AgentUserId == agent.Id && r.IsEnabled && (r.LastDecidedOn == null || r.LastDecidedOn < today))
                     .ExecuteUpdateAsync(u => u.SetProperty(r => r.LastDecidedOn, (DateTime?)today));
                 if (claimed == 0) continue;
+                claimedDay = today;
 
                 // DueAt is the adviser's own calendar date -- see the note at the top. No conversion.
                 var tomorrow = today.AddDays(1);
@@ -204,6 +207,22 @@ public class FollowUpReminderJob
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Follow-up reminder failed for agent {AgentId}", agent.Id);
+                // 683 (audit 2026-11-26, S01-22): an error after the day was claimed (a database timeout while counting,
+                // a send that threw) left the day decided and no email went, with nobody told. The day is handed back,
+                // as for a send that was only "not right now", so the next hourly pass tries again.
+                if (claimedDay is { } day)
+                {
+                    try
+                    {
+                        await _db.AgentFollowUpReminders
+                            .Where(r => r.AgentUserId == agent.Id && r.LastDecidedOn == day)
+                            .ExecuteUpdateAsync(u => u.SetProperty(r => r.LastDecidedOn, agent.LastDecidedOn));
+                    }
+                    catch (Exception releaseEx)
+                    {
+                        _logger.LogError(releaseEx, "Could not hand back the follow-up reminder day for agent {AgentId}", agent.Id);
+                    }
+                }
             }
         }
     }

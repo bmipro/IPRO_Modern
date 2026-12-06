@@ -147,6 +147,10 @@ public class AdminUsersController : Controller
 
         if (!ModelState.IsValid)
         {
+            // 683 (audit 2026-11-26, A01-27): the refused values are shown on a row the context no longer tracks. They were
+            // set on the tracked row, so any save later in this request (an audit line, say) would have written a refused
+            // demotion of the last Super Admin.
+            _uow.Context.Entry(user).State = EntityState.Detached;
             user.FullName = fullName;
             user.Role = role;
             user.IsActive = isActive;

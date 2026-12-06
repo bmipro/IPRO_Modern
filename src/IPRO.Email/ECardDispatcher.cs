@@ -116,10 +116,17 @@ public class ECardDispatcher
                 // still requires the client to have opted back in; EmailConsentService owns that
                 // rule and this is not the place to second-guess it.
                 var client = await _db.Clients.FirstOrDefaultAsync(c => c.Id == recipient.ClientId);
-                if (client == null || _consent.IsSuppressed(client, EmailChannel.ECard, design.SendAfterUnsubscribe))
+                // 683 (audit 2026-11-26, W06-15): the reason is what stopped it. IsSuppressed is also true for a client
+                // with no email address, so the "no longer has an email address" branch below it never ran, and a
+                // deleted, bounced or spam-reporting client was reported as unsubscribed. SkippedRecipientReasons.For
+                // asks in order: deleted, no address, then the consent check, worded by EmailOptOut.ReasonOf.
+                var skipped = client == null
+                    ? SkippedRecipientReasons.ClientGone
+                    : SkippedRecipientReasons.For(client, _consent.IsSuppressed(client, EmailChannel.ECard, design.SendAfterUnsubscribe));
+                if (client == null || skipped != null)
                 {
                     recipient.Status = ECardRecipientStatuses.Failed;
-                    recipient.FailureReason = "Recipient has unsubscribed from these emails.";
+                    recipient.FailureReason = skipped ?? SkippedRecipientReasons.ClientGone;
                     recipient.UpdatedAt = DateTime.UtcNow;
                     suppressedCount++;
                     // 544: saved here, because `continue` skips the save at the bottom of the loop. The
@@ -132,14 +139,7 @@ public class ECardDispatcher
                 // 641 (the fresh sweep, 2026-11-20): to the client's address NOW, not the one copied when the card was
                 // written. Consent is judged on the live client row above; the address must be the same row's, or a
                 // client whose bounced address was corrected (which lifts the bounce) got the card at the old one.
-                if (string.IsNullOrWhiteSpace(client.Email))
-                {
-                    recipient.Status = ECardRecipientStatuses.Failed;
-                    recipient.FailureReason = "The client no longer has an email address.";
-                    recipient.UpdatedAt = DateTime.UtcNow;
-                    await _db.SaveChangesAsync();
-                    continue;
-                }
+                // (A client with no address is skipped above, with that reason.)
                 recipient.Email = client.Email.Trim();
 
                 // Every card now carries a working unsubscribe. Its absence was the one concrete

@@ -174,6 +174,32 @@ public sealed class TwoStepGate
             return current == null ? CodeResult.Wrong : TwoStepStore.IsCodeHeld(current) ? CodeResult.Held : CodeResult.Locked;
         }
 
+        // 683 (audit 2026-11-26, W12-07): the try BeginCodeAsync took was never released when the check then failed (a
+        // database error): at the fifth such try the count stood at 5 with no lock and no end time, and every later code
+        // was answered "locked for 15 minutes" until SuperAdmin pressed Unlock. The try goes back, as for KEY-3: the failure
+        // was iPro's, not a wrong code.
+        try
+        {
+            return await CheckTakenCodeAsync(http, account, typed, now);
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                await TwoStepTries.GiveBackAsync(_db, account);
+            }
+            catch (Exception giveBackFailed)
+            {
+                _logger.LogError(giveBackFailed, "683 (W12-07): the two-step code try of {Account} could not be given back after a failed check", TwoStepNotices.Describe(account));
+            }
+            _logger.LogError(ex, "683 (W12-07): a two-step code of {Account} could not be checked; the try was given back", TwoStepNotices.Describe(account));
+            throw;
+        }
+    }
+
+    // CheckCodeAsync after BeginCodeAsync took the try.
+    private async Task<CodeResult> CheckTakenCodeAsync(HttpContext http, TwoStepAccount account, string? typed, DateTime now)
+    {
         var row = await TwoStepStore.FindAsync(_db, account);
         var result = CodeResult.Wrong;
         if (row != null)
@@ -240,7 +266,10 @@ public sealed class TwoStepGate
     {
         var code = await TwoStepStore.IssueEmailCodeAsync(_db, account, stamp, _now());
         if (code == null) return EmailCodeResult.TooSoon;
-        return await _notices.SendCodeAsync(account, code, forSetup: false) ? EmailCodeResult.Sent : EmailCodeResult.NotSent;
+        if (await _notices.SendCodeAsync(account, code, forSetup: false)) return EmailCodeResult.Sent;
+        // 683 (audit 2026-11-26, W12-08): a code whose email did not go does not use up the hour's five (TwoStepEmailCodeGiveBack).
+        await TwoStepEmailCodeGiveBack.GiveBackAsync(_db, account, stamp, code);
+        return EmailCodeResult.NotSent;
     }
 
     // "p***@lee.example.com": enough for the person to know which inbox, not enough to give it away.

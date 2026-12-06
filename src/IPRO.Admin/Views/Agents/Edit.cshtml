@@ -73,7 +73,8 @@
                         <option value="">Click here</option>
                         @foreach (var package in packages)
                         {
-                            <option value="@package.Id">@package.PackageName</option>
+                            @* 683 (audit 2026-11-26, A01-17): the adviser's own retired package is listed so the form keeps it. *@
+                            <option value="@package.Id">@package.PackageName@(package.IsActive ? "" : " (no longer offered)")</option>
                         }
                     </select>
                 </div>

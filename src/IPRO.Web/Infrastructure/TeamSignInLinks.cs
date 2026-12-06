@@ -52,6 +52,15 @@ public static class TeamSignInLinks
         return token;
     }
 
+    // 683 (audit 2026-11-26, W12-10): a link waiting in an inbox stops working (the caller saves the row). Used where
+    // the owner takes back what the link would give: a deactivation (reactivating within the hour brought the link
+    // back to life) and a new temporary password after a two-step hold (someone has their password).
+    public static void Revoke(TeamMember member)
+    {
+        member.SignInLinkHash = null;
+        member.SignInLinkExpiresAt = null;
+    }
+
     // The member the link is for, while it is unused and in time, and they and their owner are active.
     public static async Task<TeamMember?> FindAsync(IPRODbContext db, string? token, DateTime nowUtc)
     {

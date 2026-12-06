@@ -31,11 +31,16 @@
           {
             <tr>
               <td>
+                @* 683 (audit 2026-11-26, A02-18): the code and province are shown, not edited: tax is found by this code. *@
                 <input type="hidden" asp-for="Rates[i].Id"/>
-                <input asp-for="Rates[i].ProvinceCode" class="form-control form-control-sm text-uppercase" maxlength="10"/>
+                <input type="hidden" asp-for="Rates[i].ProvinceCode"/>
+                <span class="fw-semibold">@Model.Rates[i].ProvinceCode</span>
               </td>
-              <td><input asp-for="Rates[i].ProvinceName" class="form-control form-control-sm"/></td>
-              <td><input asp-for="Rates[i].TaxLabel" class="form-control form-control-sm" placeholder="13% HST"/></td>
+              <td>
+                <input type="hidden" asp-for="Rates[i].ProvinceName"/>
+                @Model.Rates[i].ProvinceName
+              </td>
+              <td><input asp-for="Rates[i].TaxLabel" class="form-control form-control-sm" placeholder="13% HST" maxlength="80"/></td>
               <td>
                 <div class="input-group input-group-sm">
                   <input asp-for="Rates[i].RatePercent" type="number" step="0.001" min="0" max="100" class="form-control"/>

@@ -70,6 +70,10 @@ public class TeamController : Controller
         }
 
         var seatLimit = await ResolveSeatLimitAsync();
+        // 683 (audit 2026-11-26, W01-09): the seats are counted and the member saved in one transaction, behind a lock on
+        // the owner's row: two Add posts sent together both counted a free seat and both saved, one seat over the package.
+        await using var adding = await _uow.Context.Database.BeginTransactionAsync();
+        await LockSeatsAsync();
         var activeCount = (await _uow.TeamMembers.FindAsync(t => t.AgentUserId == AgentId && t.IsActive)).Count();
         if (activeCount >= seatLimit)
         {
@@ -79,11 +83,19 @@ public class TeamController : Controller
             return RedirectToAction(nameof(Index));
         }
 
+        // 683 (audit 2026-11-26, W01-11): the answer below says whether an address has an iPro login (any account's).
+        // An owner may ask it AddTries.PerWindow times an hour, enough for a whole team and its typing mistakes; a
+        // script reading which addresses have logins is stopped there.
+        if (!AddTries.Allow(AgentId, DateTime.UtcNow))
+        {
+            TempData["Error"] = AddTries.Refusal;
+            return RedirectToAction(nameof(Index));
+        }
+
         // The email must be unique across BOTH login tables: at sign-in agents are tried first, so
         // a team member sharing an agent's email could never authenticate.
-        var takenByAgent = await _uow.AgentUsers.FirstOrDefaultAsync(a => a.Email == email);
-        var takenByMember = await _uow.TeamMembers.FirstOrDefaultAsync(t => t.Email == email);
-        if (takenByAgent != null || takenByMember != null)
+        // 683 (audit 2026-11-26, W01-10): the same question sign-up and the Profile ask (LoginEmails).
+        if (await IPRO.Web.Infrastructure.LoginEmails.TakenAsync(_uow.Context, email))
         {
             TempData["Error"] = "That email address is already used by another login.";
             return RedirectToAction(nameof(Index));
@@ -102,6 +114,7 @@ public class TeamController : Controller
         member.PasswordHash = _hasher.HashPassword(member, temporaryPassword);
         await _uow.TeamMembers.AddAsync(member);
         await _uow.SaveChangesAsync();
+        await adding.CommitAsync();
 
         // Shown ONCE, never emailed (C-1: credentials do not travel by email). The owner hands it
         // to their staff member; first login forces a password change.
@@ -201,6 +214,7 @@ public class TeamController : Controller
             temporaryPassword = EncryptionService.GenerateToken(12);
             member.PasswordHash = _hasher.HashPassword(member, temporaryPassword);
             member.MustChangePassword = true;
+            IPRO.Web.Infrastructure.TeamSignInLinks.Revoke(member);   // 683 (audit 2026-11-26, W12-10)
             await _uow.SaveChangesAsync();
             await IPRO.DataAccess.SignInLockout.ClearAsync(_uow.Context, account.SignIn, DateTime.UtcNow);
         }
@@ -234,9 +248,14 @@ public class TeamController : Controller
         var member = await GetOwnedMemberAsync(id);
         if (member == null) return NotFound();
 
+        // 683 (audit 2026-11-26, W01-09): a reactivation counts the seats and saves in one transaction (as Add does). The
+        // limit is read before it: the first plain read inside the transaction fixes what the count sees, so it must
+        // come after the lock.
+        var seatLimit = member.IsActive ? 0 : await ResolveSeatLimitAsync();
+        await using var toggling = await _uow.Context.Database.BeginTransactionAsync();
         if (!member.IsActive)
         {
-            var seatLimit = await ResolveSeatLimitAsync();
+            await LockSeatsAsync();
             var activeCount = (await _uow.TeamMembers.FindAsync(t => t.AgentUserId == AgentId && t.IsActive)).Count();
             if (activeCount >= seatLimit)
             {
@@ -246,8 +265,12 @@ public class TeamController : Controller
         }
 
         member.IsActive = !member.IsActive;
+        // 683 (audit 2026-11-26, W12-10): a sign-in link sent before the deactivation must not work again if they are
+        // reactivated within its hour.
+        if (!member.IsActive) IPRO.Web.Infrastructure.TeamSignInLinks.Revoke(member);
         // Tracked: this column only (593: Update() wrote the whole row back, password hash included).
         await _uow.SaveChangesAsync();
+        await toggling.CommitAsync();
         TempData["Success"] = member.IsActive
             ? $"{member.FullName} can sign in again."
             : $"{member.FullName} can no longer sign in. Their existing session ends within 8 hours; reset their password to be certain.";
@@ -273,6 +296,37 @@ public class TeamController : Controller
     {
         var member = await _uow.TeamMembers.GetByIdAsync(id);
         return member != null && member.AgentUserId == AgentId ? member : null;
+    }
+
+    // 683 (audit 2026-11-26, W01-09): inside the caller's transaction, the owner's own row is locked, so two requests
+    // counting this account's seats go one after the other and the second one sees the first one's member.
+    private async Task LockSeatsAsync()
+    {
+        var lockedOwnerId = AgentId;
+        await _uow.Context.Database.ExecuteSqlInterpolatedAsync($"SELECT `Id` FROM `AgentUsers` WHERE `Id` = {lockedOwnerId} FOR UPDATE");
+    }
+
+    // 683 (audit 2026-11-26, W01-11): how often an owner may ask Add about an address, per account (WebsiteController.GuideLooks
+    // is the model: the rate limiter runs before the sign-in is read, so it can only count per visitor address).
+    internal static class AddTries
+    {
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, Queue<DateTime>> Recent = new();
+        internal const int PerWindow = 10;
+        internal static readonly TimeSpan Window = TimeSpan.FromHours(1);
+        internal const string Refusal = "You have tried to add 10 team members in the last hour. Please try again in an hour.";
+
+        internal static bool Allow(int agentId, DateTime utcNow)
+        {
+            if (Recent.Count > 10000) Recent.Clear();
+            var times = Recent.GetOrAdd(agentId, _ => new Queue<DateTime>());
+            lock (times)
+            {
+                while (times.Count > 0 && utcNow - times.Peek() > Window) times.Dequeue();
+                if (times.Count >= PerWindow) return false;
+                times.Enqueue(utcNow);
+                return true;
+            }
+        }
     }
 
     private async Task<int> ResolveSeatLimitAsync()

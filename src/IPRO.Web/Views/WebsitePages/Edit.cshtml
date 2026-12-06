@@ -67,9 +67,9 @@
   <div class="card-body p-4">
     <h5 class="fw-bold mb-3">Page Settings</h5>
     <div class="row g-3">
-      <div class="col-md-6"><label for="f-title" class="form-label fw-semibold">Page Title</label><input id="f-title" name="title" value="@sitePage.Title" class="form-control" required /></div>
-      <div class="col-md-6"><label for="f-slug" class="form-label fw-semibold">Page Address</label><div class="input-group"><span class="input-group-text">/</span><input id="f-slug" name="slug" value="@sitePage.Slug" class="form-control" placeholder="services" /></div></div>
-                <div class="col-md-6"><label for="f-navigationLabel" class="form-label fw-semibold">Navigation Label</label><input id="f-navigationLabel" name="navigationLabel" value="@sitePage.NavigationLabel" class="form-control" placeholder="Defaults to page title" /></div>
+      <div class="col-md-6"><label for="f-title" class="form-label fw-semibold">Page Title</label><input id="f-title" name="title" value="@sitePage.Title" maxlength="@IPRO.Web.Infrastructure.WebsiteTextLimits.PageTitle" class="form-control" required /></div>
+      <div class="col-md-6"><label for="f-slug" class="form-label fw-semibold">Page Address</label><div class="input-group"><span class="input-group-text">/</span><input id="f-slug" name="slug" value="@sitePage.Slug" maxlength="@IPRO.Web.Infrastructure.WebsiteTextLimits.PageAddress" class="form-control" placeholder="services" /></div></div>
+                <div class="col-md-6"><label for="f-navigationLabel" class="form-label fw-semibold">Navigation Label</label><input id="f-navigationLabel" name="navigationLabel" value="@sitePage.NavigationLabel" maxlength="@IPRO.Web.Infrastructure.WebsiteTextLimits.MenuLabel" class="form-control" placeholder="Defaults to page title" /></div>
                 <div class="col-md-6"><label for="f-parentPageId" class="form-label fw-semibold">Parent Menu</label><select id="f-parentPageId" name="parentPageId" class="form-select"><option value="">Top level</option>@foreach (var parent in Model.AvailableParents){<option value="@parent.Id" selected="@(sitePage.ParentPageId == parent.Id)">@parent.NavigationLabel</option>}</select></div>
                 @if (isNew)
                 {
@@ -84,8 +84,8 @@
                         <div class="form-text">This adds editable starter sections. You can change, reorder, or delete them afterwards.</div>
                     </div>
                 }
-      <div class="col-md-6"><label for="f-metaTitle" class="form-label fw-semibold">Browser/SEO Title</label><input id="f-metaTitle" name="metaTitle" value="@ownSearchTitle" placeholder="@Model.SearchTitle" class="form-control" /></div>
-      <div class="col-md-6"><label for="f-metaDescription" class="form-label fw-semibold">Search Description</label><input id="f-metaDescription" name="metaDescription" value="@ownSearchDescription" placeholder="@Model.SearchDescription" maxlength="320" class="form-control" /></div>
+      <div class="col-md-6"><label for="f-metaTitle" class="form-label fw-semibold">Browser/SEO Title</label><input id="f-metaTitle" name="metaTitle" value="@ownSearchTitle" placeholder="@Model.SearchTitle" maxlength="@IPRO.Web.Infrastructure.WebsiteTextLimits.SearchTitle" class="form-control" /></div>
+      <div class="col-md-6"><label for="f-metaDescription" class="form-label fw-semibold">Search Description</label><input id="f-metaDescription" name="metaDescription" value="@ownSearchDescription" placeholder="@Model.SearchDescription" maxlength="@IPRO.Web.Infrastructure.WebsiteTextLimits.SearchDescription" class="form-control" /></div>
       @if (!isNew)
       {
         <div class="col-12"><div class="form-text mt-0">Left empty, a search result shows the grey text: your business name and this page's own opening words. Type your own to change it.</div></div>
@@ -288,8 +288,8 @@
       <form method="post" action="/portal/WebsitePages/UpdateBlock" class="card-body p-4">
         @Html.AntiForgeryToken()<input type="hidden" name="id" value="@block.Id" />
         <div class="row g-3">
-          <div class="col-md-6"><label for="f-heading-@block.Id" class="form-label fw-semibold">Heading</label><input id="f-heading-@block.Id" name="heading" value="@block.Heading" class="form-control" /></div>
-          <div class="col-md-6"><label for="f-subheading-@block.Id" class="form-label fw-semibold">Supporting Line</label><input id="f-subheading-@block.Id" name="subheading" value="@block.Subheading" class="form-control" /></div>
+          <div class="col-md-6"><label for="f-heading-@block.Id" class="form-label fw-semibold">Heading</label><input id="f-heading-@block.Id" name="heading" value="@block.Heading" maxlength="@IPRO.Web.Infrastructure.WebsiteTextLimits.SectionHeading" class="form-control" /></div>
+          <div class="col-md-6"><label for="f-subheading-@block.Id" class="form-label fw-semibold">Supporting Line</label><input id="f-subheading-@block.Id" name="subheading" value="@block.Subheading" maxlength="@IPRO.Web.Infrastructure.WebsiteTextLimits.SectionSubheading" class="form-control" /></div>
           <div class="col-12"><label for="f-body-@block.Id" class="form-label fw-semibold">@(block.BlockType is IPRO.Entities.WebsiteBlockTypes.Services ? "Items (one per line)" : block.BlockType is IPRO.Entities.WebsiteBlockTypes.PriceList ? "Introduction (optional)" : "Body")</label><textarea id="f-body-@block.Id" name="body" class="form-control" rows="@(block.BlockType is IPRO.Entities.WebsiteBlockTypes.PriceList ? 2 : 4)">@block.Body</textarea></div>
           @if (block.BlockType is IPRO.Entities.WebsiteBlockTypes.Hero or IPRO.Entities.WebsiteBlockTypes.Text)
           {
@@ -338,8 +338,8 @@
           }
           @if (block.BlockType is IPRO.Entities.WebsiteBlockTypes.Hero or IPRO.Entities.WebsiteBlockTypes.CallToAction or IPRO.Entities.WebsiteBlockTypes.Reviews or IPRO.Entities.WebsiteBlockTypes.Text or IPRO.Entities.WebsiteBlockTypes.PriceList)
           {
-          <div class="col-md-3"><label for="f-buttonText-@block.Id" class="form-label fw-semibold">Button Text</label><input id="f-buttonText-@block.Id" name="buttonText" value="@block.ButtonText" class="form-control" placeholder="@(block.BlockType == IPRO.Entities.WebsiteBlockTypes.PriceList ? "Call to order" : null)" /></div>
-          <div class="col-md-3"><label for="f-buttonUrl-@block.Id" class="form-label fw-semibold">Button Link</label><input id="f-buttonUrl-@block.Id" name="buttonUrl" value="@block.ButtonUrl" class="form-control" placeholder="@(block.BlockType == IPRO.Entities.WebsiteBlockTypes.PriceList ? "tel:4165551234" : "/contact")" />@if (block.BlockType == IPRO.Entities.WebsiteBlockTypes.PriceList){<div class="form-text">A page (/contact), a web address, tel: and a number to call, or mailto: and an email address.</div>}</div>
+          <div class="col-md-3"><label for="f-buttonText-@block.Id" class="form-label fw-semibold">Button Text</label><input id="f-buttonText-@block.Id" name="buttonText" value="@block.ButtonText" maxlength="@IPRO.Web.Infrastructure.WebsiteTextLimits.ButtonText" class="form-control" placeholder="@(block.BlockType == IPRO.Entities.WebsiteBlockTypes.PriceList ? "Call to order" : null)" /></div>
+          <div class="col-md-3"><label for="f-buttonUrl-@block.Id" class="form-label fw-semibold">Button Link</label><input id="f-buttonUrl-@block.Id" name="buttonUrl" value="@block.ButtonUrl" maxlength="@IPRO.Web.Infrastructure.WebsiteTextLimits.Link" class="form-control" placeholder="@(block.BlockType == IPRO.Entities.WebsiteBlockTypes.PriceList ? "tel:4165551234" : "/contact")" />@if (block.BlockType == IPRO.Entities.WebsiteBlockTypes.PriceList){<div class="form-text">A page (/contact), a web address, tel: and a number to call, or mailto: and an email address.</div>}</div>
           }
           @if (block.BlockType is IPRO.Entities.WebsiteBlockTypes.Services or IPRO.Entities.WebsiteBlockTypes.CallToAction or IPRO.Entities.WebsiteBlockTypes.Text or IPRO.Entities.WebsiteBlockTypes.Reviews or IPRO.Entities.WebsiteBlockTypes.TestimonialForm or IPRO.Entities.WebsiteBlockTypes.Maps or IPRO.Entities.WebsiteBlockTypes.Gallery or IPRO.Entities.WebsiteBlockTypes.SocialLinks or IPRO.Entities.WebsiteBlockTypes.PriceList)
           {
@@ -915,7 +915,9 @@ async function submitBlockImage(targetPickerId, imageUrl, button) {
       }
     });
 
-    if (response.ok) {
+    // 683 (audit 2026-11-26, W08-22): fetch follows a sign-in or Billing redirect to a page that answers 200, so "ok" said
+    // "saved" when nothing was. The save answers 204 No Content, from this request itself.
+    if (response.status === 204 && !response.redirected) {
       setStatusLabelMessage(status, label, 'saved to this block.');
       if (button) {
         button.disabled = false;

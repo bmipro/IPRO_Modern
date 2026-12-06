@@ -13,6 +13,7 @@
     var newCount = (int)(ViewBag.NewCount ?? 0);
     var returnUrl = Context.Request.Path + Context.Request.QueryString;
     var agentTimeZone = ViewBag.AgentTimeZone as string ?? IPRO.Web.Infrastructure.AgentTimeZoneHelper.DefaultTimeZone;
+    var copyClients = ViewBag.CopyClients as IDictionary<int, IPRO.Entities.Client> ?? new Dictionary<int, IPRO.Entities.Client>();
     var exportUrl = $"/portal/WebsiteLeads/Export?status={Uri.EscapeDataString(status)}&search={Uri.EscapeDataString(search ?? "")}&fromDate={Uri.EscapeDataString(fromDate ?? "")}&toDate={Uri.EscapeDataString(toDate ?? "")}&sort={Uri.EscapeDataString(sort)}";
     string FilterClass(string value) => status == value ? "btn-primary" : "btn-outline-secondary";
     string StatusClass(string value) => value switch
@@ -129,6 +130,19 @@
                     else if (!lead.NotificationSent)
                     {
                         <div class="lead-processing-note mt-3" title="@lead.NotificationError"><i class="fas fa-envelope-circle-check me-1"></i>Email notification for this lead could not be delivered. The lead was still saved &mdash; check the email address on your profile.</div>
+                    }
+                    @* 683 (W07-29), decision 34: what the visitor typed, copied to the client only when the adviser presses this. *@
+                    @{ var copyTo = lead.Client ?? (copyClients.TryGetValue(lead.Id, out var sameEmail) ? sameEmail : null);
+                       var copyChanges = copyTo == null ? new List<IPRO.Web.Infrastructure.WebsiteLeadCopy.Change>() : IPRO.Web.Infrastructure.WebsiteLeadCopy.Changes(lead, copyTo); }
+                    @if (copyChanges.Count > 0)
+                    {
+                        <form asp-action="CopyToClient" method="post" class="mt-3 d-flex flex-wrap align-items-center gap-2">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="id" value="@lead.Id" />
+                            <input type="hidden" name="returnUrl" value="@returnUrl" />
+                            <span class="small text-muted">Differs from the client's record: @(IPRO.Web.Infrastructure.WebsiteLeadCopy.Describe(copyChanges)).</span>
+                            <button type="submit" class="btn btn-sm btn-outline-primary"><i class="fas fa-user-pen me-1"></i>@IPRO.Web.Infrastructure.WebsiteLeadCopy.ButtonText</button>
+                        </form>
                     }
                 </div>
                 </div>

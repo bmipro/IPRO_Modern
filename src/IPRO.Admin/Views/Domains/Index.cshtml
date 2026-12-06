@@ -1,6 +1,10 @@
 @model IReadOnlyList<IPRO.Admin.Models.AgentDomainViewModel>
+@inject Microsoft.Extensions.Configuration.IConfiguration AdminTimesConfiguration
 @{
     ViewData["Title"] = "Domain Automation";
+    // 683 (audit 2026-11-26, A02-26): times on the SuperAdmin clock (Eastern unless Admin:TimeZone says otherwise), labelled,
+    // as the header shows them. The server's own local time is UTC on the Linux host, so the times read four or five hours off.
+    var adminZone = IPRO.Admin.Infrastructure.AdminClock.Zone(AdminTimesConfiguration);
     var azureOptions = ViewBag.AzureDomainAutomation as IPRO.Utility.AzureDomainAutomationOptions ?? new IPRO.Utility.AzureDomainAutomationOptions();
     string Badge(string status) => status switch
     {
@@ -164,7 +168,7 @@
               }
               else
               {
-                <span class="badge bg-success">Proven @domain.OwnershipVerifiedAt!.Value.ToLocalTime().ToString("MMM d, yyyy")</span>
+                <span class="badge bg-success">Proven @IPRO.DataAccess.AgentLocalTime.FromUtc(domain.OwnershipVerifiedAt!.Value, adminZone).ToString("MMM d, yyyy")</span>
               }
             </div>
           </td>
@@ -178,7 +182,7 @@
           <td>
             @if (domain.LastCheckedAt.HasValue)
             {
-              <span>@domain.LastCheckedAt.Value.ToLocalTime().ToString("MMM d, h:mm tt")</span>
+              <span>@IPRO.Admin.Infrastructure.AdminClock.Format(domain.LastCheckedAt.Value, adminZone)</span>
             }
             else
             {

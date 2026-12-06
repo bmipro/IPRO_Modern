@@ -786,9 +786,14 @@ public class WebsiteController : Controller
         var website = await _websites.GetByAgentIdAsync(AgentId);
         if (website != null && wasPrimary)
         {
+            // 683 (audit 2026-11-26, W08-20): a domain that is working (proven, connected and secured) is preferred. The
+            // first by name was taken, so a domain still being set up could become the primary while a live one stood by,
+            // and the emails and links (which read only the primary) fell back to the free address.
             var next = await _db.AgentDomains
                 .Where(d => d.AgentUserId == AgentId)
-                .OrderBy(d => d.DomainName)
+                .OrderByDescending(d => d.OwnershipVerifiedAt != null && d.AzureBindingStatus == AgentDomainStatus.Bound &&
+                    (d.SslStatus == AgentDomainStatus.Bound || d.SslStatus == "SslBound"))
+                .ThenBy(d => d.DomainName)
                 .FirstOrDefaultAsync();
             if (next != null)
             {
@@ -1015,6 +1020,18 @@ public class WebsiteController : Controller
         }
 
         var domains = await _db.AgentDomains.Where(d => d.AgentUserId == AgentId).ToListAsync();
+        // 683 (audit 2026-11-26, W08-20): a domain still being set up does not take the place of one that works. The
+        // emails and links read only the primary domain, and use it only once it works, so the switch made them fall
+        // back to the free address with no notice. It can be made primary once its setup is finished.
+        // The one the emails use now: the working primary, else any other working domain.
+        var working = domains.FirstOrDefault(d => d.Id != selected.Id && d.IsPrimary && IsServing(d))
+            ?? domains.FirstOrDefault(d => d.Id != selected.Id && IsServing(d));
+        if (!IsServing(selected) && working != null)
+        {
+            TempData["Error"] = $"{selected.DomainName} is not set up yet, so it cannot be your primary domain: your emails and links would stop using {working.DomainName}, which works. Make it primary once its setup is finished.";
+            return RedirectToAction(nameof(Domains));
+        }
+
         foreach (var domain in domains)
         {
             domain.IsPrimary = domain.Id == selected.Id;
@@ -1032,6 +1049,12 @@ public class WebsiteController : Controller
         TempData["Success"] = $"{selected.DomainName} is now your primary custom domain.";
         return RedirectToAction(nameof(Domains));
     }
+
+    // 683 (W08-20): a domain that works: proven to be this adviser's, connected and secured (the rule AgentSiteAddress and
+    // ClientPortalUrls use before they print it; "SslBound" is the legacy value some rows carry).
+    private static bool IsServing(AgentDomain domain) =>
+        domain.OwnershipVerifiedAt != null && domain.AzureBindingStatus == AgentDomainStatus.Bound &&
+        (domain.SslStatus == AgentDomainStatus.Bound || domain.SslStatus == "SslBound");
 
     // 552: the address on the emails is the primary domain with the adviser's own capitals. When the primary domain
     // changes, one typed for another domain goes (595's third review, M-1): the emails use small letters until the

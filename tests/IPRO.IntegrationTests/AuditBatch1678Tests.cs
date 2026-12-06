@@ -760,7 +760,7 @@ public class AuditBatch1678Tests
             var source = Read($@"src\IPRO.Web\Controllers\{file}.cs");
             Assert.Contains("AiDraftAllowance.TopicProblem(topic)", source);
             Assert.Contains("AiDraftAllowance.TryTakeAsync(_db, AgentId, DateTime.UtcNow)", source);
-            Assert.Contains("AiDraftAllowance.FinishAsync(_db, AgentId, result.InputTokens, result.OutputTokens, DateTime.UtcNow)", source);
+            Assert.Contains("AiDraftAllowance.FinishAsync(_db, AgentId, result.InputTokens, result.OutputTokens, DateTime.UtcNow, allowance.Day)", source);
         }
     }
 

@@ -91,10 +91,7 @@ public class AzureBlobStorageService : IBlobStorageService, IBlobDeleteWithOutco
         }
 
         var container = _client.GetBlobContainerClient(containerName);
-        // 683 (audit 2026-11-26, W03-23): cut at '\' as well as '/'. On Linux Path.GetFileName keeps a backslash,
-        // and ParseBlobUrl refuses such a name, so the file could never be downloaded or deleted.
-        var cut = (fileName ?? string.Empty).LastIndexOfAny(new[] { '/', '\\' });
-        var safeName = $"{Guid.NewGuid():N}_{(cut >= 0 ? fileName![(cut + 1)..] : fileName)}";
+        var safeName = $"{Guid.NewGuid():N}_{StoredFileName(fileName)}";
         var blob = container.GetBlobClient(safeName);
 
         await blob.UploadAsync(fileStream, new BlobHttpHeaders { ContentType = contentType });
@@ -109,6 +106,31 @@ public class AzureBlobStorageService : IBlobStorageService, IBlobDeleteWithOutco
         await container.CreateIfNotExistsAsync(accessType);
         await container.SetAccessPolicyAsync(accessType);
         _ensured[containerName] = true;
+    }
+
+    // The longest file name kept after the "{guid}_" prefix; the extension is kept when a name is cut.
+    public const int MaxStoredFileNameLength = 150;
+
+    // 683 (audit 2026-11-26, W03-23): cut at '\' as well as '/'. On Linux Path.GetFileName keeps a backslash,
+    // and ParseBlobUrl refuses such a name, so the file could never be downloaded or deleted.
+    // 683 (audit 2026-11-26, U01-11): and the rest of what can strand a file: a control character becomes '_',
+    // trailing dots and spaces go (storage does not keep them, so the address handed back no longer finds the
+    // file), and a very long name is cut to MaxStoredFileNameLength, keeping its extension. Nothing left: "file".
+    public static string StoredFileName(string? fileName)
+    {
+        var name = fileName ?? string.Empty;
+        var cut = name.LastIndexOfAny(new[] { '/', '\\' });
+        if (cut >= 0) name = name[(cut + 1)..];
+        name = new string(name.Select(c => char.IsControl(c) ? '_' : c).ToArray()).TrimEnd('.', ' ');
+        if (name.Length > MaxStoredFileNameLength)
+        {
+            var extension = Path.GetExtension(name);
+            if (extension.Length > 20) extension = string.Empty;
+            var keep = MaxStoredFileNameLength - extension.Length;
+            if (char.IsHighSurrogate(name[keep - 1])) keep--;   // never half of a two-part character
+            name = name[..keep].TrimEnd('.', ' ') + extension;
+        }
+        return name.Length == 0 ? "file" : name;
     }
 
     // 573: a file is deleted only under the exact address this service gives it. An address is

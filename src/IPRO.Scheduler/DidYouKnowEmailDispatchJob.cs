@@ -38,6 +38,21 @@ public class DidYouKnowEmailDispatchJob
         // call can never be mistaken for a dead claim.
         var staleClaimCutoff = now.AddMinutes(-15);
 
+        // 683 (audit 2026-11-26, S01-20): items whose article was deleted are retired here, in one statement. Since 641
+        // the due list below only takes items with an existing article, so these were never picked up, and the retire
+        // branch further down could not reach them: they stayed unsent for ever (no foreign key removes them) and the
+        // activity screens showed mail that would never go.
+        var orphans = await _db.DidYouKnowEmailQueueItems
+            .Where(q => q.SentAtUtc == null && !_db.Articles.Any(a => a.Id == q.ArticleId))
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(q => q.SentAtUtc, now)
+                .SetProperty(q => q.Status, DidYouKnowQueueStatuses.Failed)
+                .SetProperty(q => q.FailureReason, ArticleDeletedReason));
+        if (orphans > 0)
+        {
+            _logger.LogInformation("Did You Know: {Count} queued emails retired because their article was deleted.", orphans);
+        }
+
         // 641: only advisers who may send (SendingAdvisers): a suspended or lapsed adviser's mail is held, not sent.
         var maySend = await SendingAdvisers.WhoMaySendAsync(_db, now);
         var due = await _db.DidYouKnowEmailQueueItems
@@ -273,6 +288,9 @@ public class DidYouKnowEmailDispatchJob
     // retires as Failed instead of re-entering via the stale-claim sweep. Matches the drip
     // campaign job's cap.
     private const int MaxSendAttempts = 5;
+
+    // 683 (audit 2026-11-26, S01-20): what a queued email whose article was deleted is retired with.
+    internal const string ArticleDeletedReason = "The article was deleted before this was sent.";
 
     /// Records one more failed attempt; at the cap, retires the item as Failed with the last
     /// error preserved. Returns true when the item was retired. ExecuteUpdate like every other

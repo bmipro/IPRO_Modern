@@ -727,7 +727,7 @@ public class AgentsController : Controller
     {
         var agent = await _agents.GetByIdAsync(id);
         if (agent == null) return NotFound();
-        await LoadActivePackagesAsync();
+        await LoadActivePackagesAsync(agent.PackageId);
         return View(ToEditModel(agent));
     }
 
@@ -796,15 +796,22 @@ public class AgentsController : Controller
         await ValidateUniqueAgentFieldsAsync(id, model);
         if (!ModelState.IsValid)
         {
-            await LoadActivePackagesAsync();
+            await LoadActivePackagesAsync(agent.PackageId);
             return View(model);
         }
+
+        // 683 (audit 2026-11-26, A01-11): every save was logged as "profile updated", so a sign-in email changed and put
+        // back (the way to take an account over) left two lines that said nothing. The fields that ARE the account are
+        // listed with their old and new values, read before ApplyEditModel writes them.
+        var accountChanges = AccountFieldChanges(agent, model);
 
         ApplyEditModel(agent, model);
 
         await _agents.UpdateAsync(agent);
         await LogAsync(id, "Edit", "Agent profile updated");
-        await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "AgentEdit", $"Agent '{agent.UserName}' profile updated");
+        await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "AgentEdit", accountChanges.Count == 0
+            ? $"Agent '{agent.UserName}' profile updated"
+            : Short($"Agent '{agent.UserName}' profile updated; {string.Join("; ", accountChanges)}"));
 
         // Say what was refused. Silently discarding an edit is its own bug: the admin believes the
         // change took, and finds out later from a confused agent.
@@ -999,6 +1006,14 @@ public class AgentsController : Controller
         // Lazily resolved for the same reason the blob service is (see the _services comment above).
         var _azureDomains = _services.GetService<IPRO.Utility.IAzureDomainAutomationService>();
 
+        // 683 (audit 2026-11-26, A01-20): PayPal was cancelled above, before the erasure. A failed or vetoed erasure said
+        // "deactivated only, Activate restores it", and the owner pressed Activate believing billing carried on. The audit
+        // line says it near its start, because the log keeps 500 characters and the error text can be long.
+        var cancelledNote = hasActiveSubscription
+            ? " Their PayPal subscription WAS cancelled before the erasure and stays cancelled: Activate does not start billing again (they subscribe again from Billing)."
+            : string.Empty;
+        var cancelledAudit = hasActiveSubscription ? " (their PayPal subscription WAS cancelled and stays cancelled after Activate)" : string.Empty;
+
         // M14 (erasure wave): an erase failure must never surface as a raw 500 with no audit
         // trail. The lockout inside EraseAsync precedes its transaction, so a failure here leaves
         // exactly the promised state -- locked out but intact, Activate restores -- and the admin
@@ -1012,12 +1027,12 @@ public class AgentsController : Controller
         {
             _logger.LogError(ex, "EraseAsync failed for agent {AgentId}; rows rolled back, nothing external touched", id);
             await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "AgentDeleteFailed",
-                $"Agent '{userName}' (id {id}) NOT deleted: the erasure failed ({ex.Message}). The transaction " +
+                $"Agent '{userName}' (id {id}) NOT deleted{cancelledAudit}: the erasure failed ({ex.Message}). The transaction " +
                 "rolled back — rows intact, no files deleted, domains still bound. The account is deactivated " +
                 "only; use Activate to restore it, and investigate before retrying.");
             TempData["Error"] = $"Deletion FAILED for {userName}: {ex.Message}. Nothing was deleted — the account " +
                                 "is deactivated only (Activate restores it). Their files and domains are untouched. " +
-                                "Investigate before retrying.";
+                                "Investigate before retrying." + cancelledNote;
             return RedirectToAction(nameof(Details), new { id });
         }
 
@@ -1030,13 +1045,13 @@ public class AgentsController : Controller
                 "RETENTION VIOLATION deleting agent {AgentId}: {Shortfall} retained financial rows would have been lost; erasure rolled back, no files deleted.",
                 id, report.RetentionShortfallRows);
             await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "AgentDeleteAborted",
-                $"Agent '{userName}' (id {id}) NOT deleted: {report.RetentionShortfallRows} retained financial row(s) " +
+                $"Agent '{userName}' (id {id}) NOT deleted{cancelledAudit}: {report.RetentionShortfallRows} retained financial row(s) " +
                 "would have been destroyed by the shred. Transaction rolled back; no files deleted. The account is " +
                 "deactivated -- use Activate to restore it. Investigate the FK cascade before retrying.");
             TempData["Error"] = $"Deletion ABORTED for {userName}: the shred would have destroyed " +
                                 $"{report.RetentionShortfallRows} retained financial row(s), so nothing was deleted. " +
                                 "The account has been deactivated only; use Activate to restore it. " +
-                                "This needs investigation before any further deletions.";
+                                "This needs investigation before any further deletions." + cancelledNote;
             return RedirectToAction(nameof(Details), new { id });
         }
 
@@ -1336,6 +1351,28 @@ public class AgentsController : Controller
         MustChangePassword = agent.MustChangePassword
     };
 
+    // 683 (audit 2026-11-26, A01-11): the account's own fields this save changes, "email a -> b", for the audit line.
+    // Active is not among them: this form no longer changes it (A01-02).
+    internal static List<string> AccountFieldChanges(AgentUser agent, AgentEditViewModel model)
+    {
+        var changes = new List<string>();
+        void Compare(string field, string? before, string? after)
+        {
+            before ??= string.Empty;
+            after ??= string.Empty;
+            if (!string.Equals(before, after, StringComparison.Ordinal))
+                changes.Add($"{field} '{before}' -> '{after}'");
+        }
+        Compare("email", agent.Email, model.Email);
+        Compare("username", agent.UserName, model.UserName);
+        Compare("setup domain", agent.DomainName, model.DomainName);
+        Compare("promotion code", agent.PromotionCode, model.PromotionCode);
+        if (agent.PackageId != model.PackageId) changes.Add($"package id {agent.PackageId} -> {model.PackageId}");
+        if (agent.MustChangePassword != model.MustChangePassword)
+            changes.Add(model.MustChangePassword ? "must change password: on" : "must change password: off");
+        return changes;
+    }
+
     private static void ApplyEditModel(AgentUser agent, AgentEditViewModel model)
     {
         agent.UserName = model.UserName;
@@ -1443,6 +1480,24 @@ public class AgentsController : Controller
         var existingEmail = await _uow.AgentUsers.FirstOrDefaultAsync(a => a.Email == agent.Email && a.Id != id);
         if (existingEmail != null) ModelState.AddModelError("", "Email is already used by another agent.");
 
+        var stored = await _uow.AgentUsers.FirstOrDefaultAsync(a => a.Id == id);
+
+        // 683 (audit 2026-11-26, A01-19): the portal's one sign-in form tries an adviser and a team member for the same
+        // name, so an adviser given a team member's email counted each of their own wrong passwords against that member
+        // and locked them out. TeamController keeps an email unique across both; so does this form when the email changes.
+        if (!string.IsNullOrWhiteSpace(agent.Email)
+            && !string.Equals(agent.Email, stored?.Email, StringComparison.OrdinalIgnoreCase)
+            && await _uow.TeamMembers.FirstOrDefaultAsync(t => t.Email == agent.Email) != null)
+            ModelState.AddModelError("", "Email is already used by a team member's sign-in. Each sign-in needs its own email address.");
+
+        // 683 (audit 2026-11-26, A01-16): a cleared Setup Domain took the site's free address away (and a second one failed
+        // with an error page, the column being unique). Refused when it clears a value; an older blank record still saves.
+        if (string.IsNullOrWhiteSpace(agent.DomainName) && !string.IsNullOrWhiteSpace(stored?.DomainName))
+        {
+            var freeZone = (_services.GetService<IConfiguration>()?["App:TemporarySiteRootDomain"] ?? "247advisers.com").Trim().ToLowerInvariant();
+            ModelState.AddModelError("", $"Setup domain is required: it is the website's free address (like agentname.{freeZone}).");
+        }
+
         if (!string.IsNullOrWhiteSpace(agent.DomainName))
         {
             var domain = agent.DomainName;
@@ -1460,11 +1515,19 @@ public class AgentsController : Controller
             // agent's own domain is added on their My Website page, where they prove it. Checked only when the
             // value changes, so an older record is not refused for an unrelated edit.
             var zone = (_services.GetService<IConfiguration>()?["App:TemporarySiteRootDomain"] ?? "247advisers.com").Trim().ToLowerInvariant();
-            var current = (await _uow.AgentUsers.FirstOrDefaultAsync(a => a.Id == id))?.DomainName ?? string.Empty;
+            var current = stored?.DomainName ?? string.Empty;
             if (!string.Equals(current, domain, StringComparison.OrdinalIgnoreCase) &&
                 !domain.EndsWith("." + zone, StringComparison.Ordinal))
             {
                 ModelState.AddModelError("", $"Setup domain must be under {zone} (like agentname.{zone}). An agent's own domain is added on their My Website page, where they prove it is theirs.");
+                return;
+            }
+            // 683 (audit 2026-11-26, A01-16): one name, then the zone. The free-address certificate covers *.{zone} only,
+            // so "a.b.{zone}" saved here had no certificate. Asked only when the value changes, like the rule above.
+            if (!string.Equals(current, domain, StringComparison.OrdinalIgnoreCase) &&
+                !IsFreeAddressLabel(domain[..^(zone.Length + 1)]))
+            {
+                ModelState.AddModelError("", $"Setup domain must be one name before .{zone}, of letters, digits and dashes (like agentname.{zone}).");
                 return;
             }
             // 683 (W07-08): nor a name the platform keeps under the free-site domain (www, app, support, mail...).
@@ -1514,9 +1577,18 @@ public class AgentsController : Controller
         }
     }
 
-    private async Task LoadActivePackagesAsync()
+    // 683 (audit 2026-11-26, A01-16): one DNS label: letters, digits and dashes, not starting or ending with a dash.
+    internal static bool IsFreeAddressLabel(string label) =>
+        label.Length is > 0 and <= 63
+        && label[0] != '-' && label[^1] != '-'
+        && label.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-');
+
+    // 683 (audit 2026-11-26, A01-17): the adviser's own package is offered too when it is no longer active. The list had
+    // only active packages, so for an adviser on a retired one nothing was chosen and the form could not be saved until
+    // another package was picked, which was then written to the adviser.
+    private async Task LoadActivePackagesAsync(int currentPackageId = 0)
     {
-        var packages = await _uow.BillingRules.FindAsync(p => p.IsActive);
+        var packages = await _uow.BillingRules.FindAsync(p => p.IsActive || (currentPackageId > 0 && p.Id == currentPackageId));
         ViewBag.Packages = packages
             .OrderBy(GetPackageRank)
             .ThenBy(p => p.MonthlyPrice <= 0 ? decimal.MaxValue : p.MonthlyPrice)

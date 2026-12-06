@@ -62,7 +62,9 @@ public class AgentOwnWebsite
     public static string[] FrameOrigins(string? url)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || string.IsNullOrWhiteSpace(uri.Host)) return Array.Empty<string>();
-        var host = uri.Host.ToLowerInvariant();
+        // 683 (audit 2026-11-26, D03-10): the host in its ASCII (punycode) spelling. These go into a response header,
+        // which takes ASCII only: an accented .ca domain's own letters made the lead form fail to show on that site.
+        var host = uri.IdnHost.ToLowerInvariant();
         var twin = host.StartsWith("www.", StringComparison.Ordinal) ? host[4..] : "www." + host;
         return new[] { $"https://{host}", $"https://{twin}", $"http://{host}", $"http://{twin}" };
     }

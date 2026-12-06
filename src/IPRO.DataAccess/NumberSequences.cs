@@ -67,20 +67,16 @@ public static class NumberSequences
     }
 
     // Two first-time callers can race to seed; the primary key lets exactly one win and the other
-    // simply retries and finds the row. Only the failed entry is detached -- never the caller's
-    // other tracked changes (the billing service mints numbers mid-flow).
+    // simply retries and finds the row.
+    // 683 (audit 2026-11-26, D01-14): one statement of its own, not Add plus SaveChanges. SaveChanges wrote everything
+    // the caller had pending (the billing service adds the invoice before asking for its number, so the first invoice
+    // of a year was saved with no number), and the catch hid any error of the caller's behind "Could not take the next
+    // number". INSERT IGNORE leaves the caller's changes alone and lets the loser of a race find the winner's row.
     private static async Task SeedAsync(IPRODbContext db, string key, long seed)
     {
-        var row = new NumberSequence { Key = key, LastValue = seed, UpdatedAt = DateTime.UtcNow };
-        db.NumberSequences.Add(row);
-        try
-        {
-            await db.SaveChangesAsync();
-        }
-        catch (DbUpdateException)
-        {
-            db.Entry(row).State = EntityState.Detached;
-        }
+        var now = DateTime.UtcNow;
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT IGNORE INTO `NumberSequences` (`Key`, `LastValue`, `UpdatedAt`) VALUES ({key}, {seed}, {now})");
     }
 }
 

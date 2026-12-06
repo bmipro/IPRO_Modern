@@ -77,16 +77,28 @@ public class WebsitePagesController : Controller
         if (website == null) return RedirectToAction("Index", "Website");
         await EnsureStarterPagesAsync(website);
         await EnsureResourcesAsync(website);
+        var header = WebsiteHeaderSettings.FromJson(website.HeaderSettingsJson);
+        var pictures = await _db.WebsiteMediaAssets.AsNoTracking().Where(a => a.AgentWebsiteId == website.Id)
+            .OrderByDescending(a => a.Id).Take(60).ToListAsync();
+        // 683 (audit 2026-11-26, W08-14): the pop-up's own picture is always among the choices. Only the newest 60 were,
+        // so an older chosen picture had no ticked choice, nothing was posted for it, and the next save of the pop-up
+        // removed it without a word.
+        var popupPictureId = header.Popup?.ImageAssetId;
+        if (popupPictureId is > 0 && pictures.All(a => a.Id != popupPictureId))
+        {
+            var chosen = await _db.WebsiteMediaAssets.AsNoTracking()
+                .FirstOrDefaultAsync(a => a.Id == popupPictureId && a.AgentWebsiteId == website.Id);
+            if (chosen != null) pictures.Insert(0, chosen);
+        }
         return View(new WebsiteNavigationViewModel
         {
             Website = website,
-            Header = WebsiteHeaderSettings.FromJson(website.HeaderSettingsJson),
+            Header = header,
             Pages = await _db.WebsitePages.AsNoTracking().Where(p => p.AgentWebsiteId == website.Id)
                 .OrderBy(p => p.SortOrder).ThenBy(p => p.Title).ToListAsync(),
             AnnouncementAccess = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.AnnouncementBar),
             PopupAccess = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.PromotionalPopup),
-            Pictures = await _db.WebsiteMediaAssets.AsNoTracking().Where(a => a.AgentWebsiteId == website.Id)
-                .OrderByDescending(a => a.Id).Take(60).ToListAsync()
+            Pictures = pictures
         });
     }
 
@@ -255,6 +267,9 @@ public class WebsitePagesController : Controller
         var page = await OwnedPages().FirstOrDefaultAsync(p => p.Id == id);
         if (page == null) return NotFound();
         page.NavigationLabel = string.IsNullOrWhiteSpace(navigationLabel) ? page.Title : navigationLabel.Trim();
+        // 683 (audit 2026-11-26, W08-11): the menu label holds 100 characters (WebsiteTextLimits); a longer one was an error page.
+        var labelShortened = page.NavigationLabel.Length > IPRO.Web.Infrastructure.WebsiteTextLimits.MenuLabel;
+        page.NavigationLabel = IPRO.Web.Infrastructure.WebsiteTextLimits.Fit(page.NavigationLabel, IPRO.Web.Infrastructure.WebsiteTextLimits.MenuLabel, "the menu label");
         page.ShowInNavigation = showInNavigation;
         page.ParentPageId = await ResolveParentAsync(page.AgentWebsiteId, page.Id, page.IsHomePage, parentPageId);
         page.UpdatedAt = DateTime.UtcNow;
@@ -264,6 +279,10 @@ public class WebsitePagesController : Controller
         if (parentPageId.HasValue && page.ParentPageId != parentPageId)
         {
             TempData["Warning"] = $"Navigation settings saved for {page.Title}, but the menu position you chose was not valid (it would create a loop or exceed the 3-level menu), so it was placed at the top level instead.";
+        }
+        else if (labelShortened)
+        {
+            TempData["Warning"] = $"Navigation settings saved for {page.Title}. The menu label was shortened to {IPRO.Web.Infrastructure.WebsiteTextLimits.MenuLabel} characters.";
         }
         else
         {
@@ -983,8 +1002,20 @@ public class WebsitePagesController : Controller
         starterPreset = WebsitePageStarterPresetCatalog.IsKnown(starterPreset) ? starterPreset : "blank";
 
         title = title?.Trim() ?? string.Empty;
+        // 683 (audit 2026-11-26, W08-11): a value longer than its column (a 120-character title copied into the menu
+        // label, which holds 100) ended in an error page and the edit was lost. It is shortened to fit and said.
+        var shortened = new List<string>();
+        title = IPRO.Web.Infrastructure.WebsiteTextLimits.Fit(title, IPRO.Web.Infrastructure.WebsiteTextLimits.PageTitle, "the page title", shortened);
         slug = NormalizeSlug(string.IsNullOrWhiteSpace(slug) ? title : slug);
+        if (slug.Length > IPRO.Web.Infrastructure.WebsiteTextLimits.PageAddress)
+        {
+            slug = slug[..IPRO.Web.Infrastructure.WebsiteTextLimits.PageAddress].Trim('-');
+            shortened.Add($"the page address ({IPRO.Web.Infrastructure.WebsiteTextLimits.PageAddress} characters)");
+        }
         navigationLabel = string.IsNullOrWhiteSpace(navigationLabel) ? title : navigationLabel.Trim();
+        navigationLabel = IPRO.Web.Infrastructure.WebsiteTextLimits.Fit(navigationLabel, IPRO.Web.Infrastructure.WebsiteTextLimits.MenuLabel, "the navigation label", shortened);
+        metaTitle = IPRO.Web.Infrastructure.WebsiteTextLimits.Fit(metaTitle?.Trim() ?? string.Empty, IPRO.Web.Infrastructure.WebsiteTextLimits.SearchTitle, "the browser/SEO title", shortened);
+        metaDescription = IPRO.Web.Infrastructure.WebsiteTextLimits.Fit(metaDescription?.Trim() ?? string.Empty, IPRO.Web.Infrastructure.WebsiteTextLimits.SearchDescription, "the search description", shortened);
         if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(slug))
         {
             TempData["Error"] = "Page title and URL slug are required.";
@@ -1102,6 +1133,12 @@ public class WebsitePagesController : Controller
             TempData["Warning"] = TempData["Warning"] is string earlier ? earlier + " " + left : left;
         }
 
+        if (shortened.Count > 0)
+        {
+            var fitted = IPRO.Web.Infrastructure.WebsiteTextLimits.Note(shortened);
+            TempData["Warning"] = TempData["Warning"] is string said ? said + " " + fitted : fitted;
+        }
+
         if (keepsReservedAddress)
         {
             var unreachable = IPRO.DataAccess.ReservedPageAddresses.StillThere(slug);
@@ -1151,8 +1188,8 @@ public class WebsitePagesController : Controller
         page.Title = title;
         page.Slug = slug;
         page.NavigationLabel = navigationLabel;
-        page.MetaTitle = metaTitle?.Trim() ?? string.Empty;
-        page.MetaDescription = metaDescription?.Trim() ?? string.Empty;
+        page.MetaTitle = metaTitle;
+        page.MetaDescription = metaDescription;
         page.OldAddresses = IPRO.Web.Infrastructure.OldAddresses.Store(keptOldAddresses);
         // 578: the page's own language ("" = the website's); a form that does not send it leaves it as it is.
         if (pageLanguage != null) page.Language = WebsiteLanguages.NormalizePage(pageLanguage);
@@ -1194,13 +1231,16 @@ public class WebsitePagesController : Controller
     {
         var source = await OwnedPages().Include(p => p.Blocks).FirstOrDefaultAsync(p => p.Id == id);
         if (source == null) return NotFound();
-        var slug = await UniqueSlugAsync(source.AgentWebsiteId, source.Slug + "-copy");
+        // 683 (audit 2026-11-26, W08-11): " Copy" and "-copy" (and "-2" after it) were added past the columns' sizes, so
+        // copying a page with a long title or address ended in an error page. The copy's own text is shortened to fit.
+        var copyBase = source.Slug.Length > 100 ? source.Slug[..100].Trim('-') : source.Slug;   // the address column holds 120
+        var slug = await UniqueSlugAsync(source.AgentWebsiteId, copyBase + "-copy");
         var copy = new WebsitePage
         {
             AgentWebsiteId = source.AgentWebsiteId,
-            Title = source.Title + " Copy",
+            Title = IPRO.Web.Infrastructure.WebsiteTextLimits.Fit(source.Title, IPRO.Web.Infrastructure.WebsiteTextLimits.PageTitle - 5, "the page title").TrimEnd() + " Copy",
             Slug = slug,
-            NavigationLabel = source.NavigationLabel + " Copy",
+            NavigationLabel = IPRO.Web.Infrastructure.WebsiteTextLimits.Fit(source.NavigationLabel, IPRO.Web.Infrastructure.WebsiteTextLimits.MenuLabel - 5, "the navigation label").TrimEnd() + " Copy",
             MetaTitle = source.MetaTitle,
             MetaDescription = source.MetaDescription,
             Language = source.Language,
@@ -1383,7 +1423,7 @@ public class WebsitePagesController : Controller
             .FirstOrDefaultAsync(b => b.Id == id && b.WebsitePage.AgentWebsite.AgentUserId == AgentId);
         if (block == null) return NotFound();
 
-        await ApplyBlockFieldsAsync(block, heading, subheading, body, imageUrl, buttonText, buttonUrl, isVisible,
+        var blockShortened = await ApplyBlockFieldsAsync(block, heading, subheading, body, imageUrl, buttonText, buttonUrl, isVisible,
             heroLayout, imagePosition, textAlignment, bannerHeight, overlayStrength, layoutVariant,
             pollSurveyId, agentDocumentId, reviewPlatform, reviewUrl, reviewRating, reviewCount,
             showAgentPhoto, showAgentDesignation, showAgentAddress, showAgentPhone, showAgentEmail, showContactPhoto,
@@ -1392,17 +1432,24 @@ public class WebsitePagesController : Controller
         block.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
         // 558: a typed link that is not one a button may carry used to vanish without a word.
-        if (!string.IsNullOrWhiteSpace(buttonUrl) && string.IsNullOrEmpty(block.ButtonUrl))
+        // A link dropped only for its length is said below with the other fitted texts, not as a wrong kind of link.
+        if (!string.IsNullOrWhiteSpace(buttonUrl) && string.IsNullOrEmpty(block.ButtonUrl)
+            && !blockShortened.Any(s => s.StartsWith(ButtonLinkTooLong, StringComparison.Ordinal)))
             TempData["Error"] = IPRO.Web.Infrastructure.ButtonLinks.NotKept(buttonUrl);
+        // 683 (audit 2026-11-26, W08-11): what was shortened to fit is said.
+        else if (blockShortened.Count > 0)
+            TempData["Warning"] = "Content block saved. " + IPRO.Web.Infrastructure.WebsiteTextLimits.Note(blockShortened);
         else
             TempData["Success"] = "Content block saved.";
         return RedirectToAction(nameof(Edit), new { id = block.WebsitePageId });
     }
 
+    private const string ButtonLinkTooLong = "the button link";
+
     // Applies submitted form values to a block in memory. Does not save -- callers decide whether/when to
     // call SaveChangesAsync, so this same logic can back both a real save (UpdateBlock) and a no-write
     // preview (PreviewUnsaved).
-    private async Task ApplyBlockFieldsAsync(WebsiteContentBlock block, string heading, string subheading, string body,
+    private async Task<List<string>> ApplyBlockFieldsAsync(WebsiteContentBlock block, string heading, string subheading, string body,
         string imageUrl, string buttonText, string buttonUrl, bool isVisible,
         string heroLayout, string imagePosition, string textAlignment, string bannerHeight, int overlayStrength, string layoutVariant,
         int pollSurveyId, int agentDocumentId,
@@ -1413,12 +1460,25 @@ public class WebsitePagesController : Controller
         string videoUrl = "", string calculatorKind = "",
         string priceListKind = "", string priceListJson = "")
     {
-        block.Heading = heading?.Trim() ?? string.Empty;
-        block.Subheading = subheading?.Trim() ?? string.Empty;
+        // 683 (audit 2026-11-26, W08-11): each text is shortened to its column's size (a Supporting Line over 500
+        // characters was an error page); a link that long cannot be cut, so it is not kept (the 558 message says so).
+        var shortened = new List<string>();
+        block.Heading = IPRO.Web.Infrastructure.WebsiteTextLimits.Fit(heading?.Trim() ?? string.Empty, IPRO.Web.Infrastructure.WebsiteTextLimits.SectionHeading, "the heading", shortened);
+        block.Subheading = IPRO.Web.Infrastructure.WebsiteTextLimits.Fit(subheading?.Trim() ?? string.Empty, IPRO.Web.Infrastructure.WebsiteTextLimits.SectionSubheading, "the supporting line", shortened);
         block.Body = body?.Trim() ?? string.Empty;
         block.ImageUrl = NormalizeUrl(imageUrl);
-        block.ButtonText = buttonText?.Trim() ?? string.Empty;
+        if (block.ImageUrl.Length > IPRO.Web.Infrastructure.WebsiteTextLimits.Link)
+        {
+            block.ImageUrl = string.Empty;
+            shortened.Add($"the picture link (not kept: over {IPRO.Web.Infrastructure.WebsiteTextLimits.Link} characters)");
+        }
+        block.ButtonText = IPRO.Web.Infrastructure.WebsiteTextLimits.Fit(buttonText?.Trim() ?? string.Empty, IPRO.Web.Infrastructure.WebsiteTextLimits.ButtonText, "the button text", shortened);
         block.ButtonUrl = NormalizeLink(buttonUrl);
+        if (block.ButtonUrl.Length > IPRO.Web.Infrastructure.WebsiteTextLimits.Link)
+        {
+            block.ButtonUrl = string.Empty;
+            shortened.Add($"{ButtonLinkTooLong} (not kept: over {IPRO.Web.Infrastructure.WebsiteTextLimits.Link} characters)");
+        }
         block.IsVisible = isVisible;
         block.LayoutVariant = WebsiteBlockLayoutVariants.Normalize(block.BlockType, layoutVariant);
         if (block.BlockType == WebsiteBlockTypes.Hero)
@@ -1574,6 +1634,7 @@ public class WebsitePagesController : Controller
         // Gallery's SettingsJson (the image list) is managed entirely by UploadGalleryImages, SaveGalleryCaptions,
         // MoveGalleryImage and DeleteGalleryImage (535) --
         // deliberately not touched here so that saving the block's Heading/Subheading/Body never clobbers it.
+        return shortened;
     }
 
     [HttpGet]

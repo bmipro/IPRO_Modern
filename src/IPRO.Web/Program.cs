@@ -191,6 +191,8 @@ builder.Services.Configure<AiSettings>(builder.Configuration.GetSection("Ai"));
 builder.Services.AddScoped<IAiSuggestionService, AnthropicAiSuggestionService>();
 builder.Services.AddHttpClient();
 builder.Services.AddSingleton<IBlobStorageService, AzureBlobStorageService>();
+// 683 (audit 2026-11-26, U01-15): newsletter pictures are served from iPro's address only when they are on iPro's own storage account.
+IPRO.Utility.NewsletterMediaProxy.UseStorageAccount(builder.Configuration["Azure:StorageAccountName"]);
 // 635: a second copy of the Data Protection key ring (two-step secrets, Google tokens) in iPro's storage,
 // beside the folder Azure has always kept it in, which stays the ring read first. On App Service only; see
 // KeyRingCopy for what it does and why.

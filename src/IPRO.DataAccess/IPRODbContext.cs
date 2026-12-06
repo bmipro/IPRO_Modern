@@ -301,6 +301,8 @@ public class IPRODbContext : DbContext
         modelBuilder.Entity<WebsiteLead>(e =>
         {
             e.HasIndex(l => new { l.AgentUserId, l.IsRead, l.Status });
+            // 683 (audit 2026-11-26, L01-23): the hourly lead-notification counts (StartupSchemaRepair.WebsiteLeadNotificationIndex).
+            e.HasIndex(l => new { l.NotificationSent, l.NotificationSentAt, l.CreatedAt });
             e.Property(l => l.SubmissionType).HasMaxLength(30).IsRequired();
             e.Property(l => l.FirstName).HasMaxLength(80).IsRequired();
             e.Property(l => l.LastName).HasMaxLength(80);

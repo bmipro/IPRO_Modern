@@ -78,6 +78,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
             !i.IsPaid &&
             i.Billing != null &&
             (i.Billing?.Status == BillingStatus.Failed || IsPayPalFailedInvoice(i)) &&
+            !NeverReachedPayPal(i.Billing!, i) &&
             IsActionableBillingIssue(i.Billing!, activeSubscription));
         if (failedInvoice != null)
         {
@@ -211,187 +212,212 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
                 }
             }
 
-            decimal? overrideAmount = null;
-            string? overridePlanId = null;
-            // 510: what the first invoice says the code did (PromotionInvoiceText).
-            string? promoRecurringLabel = null;
-            string? promoSetupLabel = null;
-
-            // The per-package setup-fee waiver (Super Admin -> Packages -> Edit) is applied first,
-            // so what PayPal charges is what the pricing page advertised. A promotion code then
-            // discounts whatever remains after the waiver -- it can never resurrect a waived fee.
-            var baseSetupFee = requestedPackage.EffectiveSetupFee(DateTime.UtcNow);
-            // 646 (the owner, 2026-11-17): a professional who keeps their own website pays the same monthly
-            // price and no setup fee -- there is no website for iPro to set up.
-            // 678 (audit C-2): what this checkout leaves out for them is recorded below, once the completion waiver is known.
-            var keepsOwnWebsite = await IPRO.DataAccess.OwnWebsitePreference.IsChosenAsync(_db, userId);
-            if (keepsOwnWebsite) baseSetupFee = 0m;
-            decimal? overrideSetupFee = baseSetupFee != requestedPackage.SetupFee ? baseSetupFee : null;
-
-            if (promo != null)
+            // 683 (audit 2026-11-26, B01-20): an error between the slot claim above and the checkout below (a database
+            // timeout, PayPal unreachable) left the slot claimed with no pending change to give it back, so a capped
+            // code lost a redemption each time. It is given back before the error goes on.
+            var slotHandedOver = false;
+            try
             {
-                if (promo.SetupFeeDiscountType != PromoDiscountType.None)
+                decimal? overrideAmount = null;
+                string? overridePlanId = null;
+                // 510: what the first invoice says the code did (PromotionInvoiceText).
+                string? promoRecurringLabel = null;
+                string? promoSetupLabel = null;
+
+                // The per-package setup-fee waiver (Super Admin -> Packages -> Edit) is applied first,
+                // so what PayPal charges is what the pricing page advertised. A promotion code then
+                // discounts whatever remains after the waiver -- it can never resurrect a waived fee.
+                var baseSetupFee = requestedPackage.EffectiveSetupFee(DateTime.UtcNow);
+                // 646 (the owner, 2026-11-17): a professional who keeps their own website pays the same monthly
+                // price and no setup fee -- there is no website for iPro to set up.
+                // 678 (audit C-2): what this checkout leaves out for them is recorded below, once the completion waiver is known.
+                var keepsOwnWebsite = await IPRO.DataAccess.OwnWebsitePreference.IsChosenAsync(_db, userId);
+                if (keepsOwnWebsite) baseSetupFee = 0m;
+                decimal? overrideSetupFee = baseSetupFee != requestedPackage.SetupFee ? baseSetupFee : null;
+
+                if (promo != null)
                 {
-                    overrideSetupFee = ComputeDiscountedAmount(baseSetupFee, promo.SetupFeeDiscountType, promo.SetupFeeDiscountValue);
-                    promoSetupLabel = PromotionInvoiceText.Setup(requestedPackage.PackageName, promo, baseSetupFee, overrideSetupFee.Value);
-                }
-
-                if (promo.RecurringDiscountType != PromoDiscountType.None)
-                {
-                    overrideAmount = ComputeDiscountedAmount(GetAmount(requestedPackage, period), promo.RecurringDiscountType, promo.RecurringDiscountValue);
-                    promoRecurringLabel = PromotionInvoiceText.Recurring(requestedPackage.PackageName, period, promo, overrideAmount.Value);
-
-                    var effectiveSetupFee = overrideSetupFee ?? baseSetupFee;
-                    var isFullyComped = promo.RecurringDurationCycles == null && overrideAmount <= 0 && effectiveSetupFee <= 0;
-
-                    if (isFullyComped)
+                    if (promo.SetupFeeDiscountType != PromoDiscountType.None)
                     {
-                        // No PayPal plan needed at all - BeginPaidChangeAsync will activate directly.
-                        overridePlanId = string.Empty;
+                        overrideSetupFee = ComputeDiscountedAmount(baseSetupFee, promo.SetupFeeDiscountType, promo.SetupFeeDiscountValue);
+                        promoSetupLabel = PromotionInvoiceText.Setup(requestedPackage.PackageName, promo, baseSetupFee, overrideSetupFee.Value);
                     }
-                    else
-                    {
-                        try
-                        {
-                            overridePlanId = await GetOrCreatePromoPlanIdAsync(promo, requestedPackage, period);
-                        }
-                        catch (InvalidOperationException)
-                        {
-                            // M-8: this exit sits between the slot claim and checkout creation --
-                            // it must give the slot back like every other failure after the claim.
-                            await ReleasePromoSlotAsync(promo);
-                            return BillingChangeResult.Failed("This promotion code's pricing can't be set up with PayPal right now (a permanent 100%-or-more discount isn't supported unless the setup fee is also fully discounted). Please contact support.");
-                        }
-                    }
-                }
-            }
 
-            // 532: Refer a Friend. One code per sign-up, so a friend's referral code sits where a promotion code
-            // would, and no promotion is found for it; the friend's gift is priced here instead. It comes off the
-            // setup fee as it stands after the waiver, then the first billing period, then the second (a PayPal
-            // plan with discounted TRIAL cycles, made once per shape). Only their first subscription carries it.
-            ReferralProgram.CheckoutGift? referralGift = null;
-            if (promo == null)
-            {
-                var cycleAmount = GetAmount(requestedPackage, period);
-                referralGift = await ReferralProgram.ForCheckoutAsync(_db, userId, baseSetupFee, cycleAmount);
-                if (referralGift != null)
-                {
-                    var split = referralGift.Split;
-                    if (split.SetupDiscount > 0)
+                    if (promo.RecurringDiscountType != PromoDiscountType.None)
                     {
-                        overrideSetupFee = baseSetupFee - split.SetupDiscount;
-                        promoSetupLabel = ReferralProgram.SetupLabel(requestedPackage.PackageName, split, baseSetupFee, referralGift.ReferrerName);
-                    }
-                    if (split.Cycle1Discount > 0)
-                    {
-                        overrideAmount = cycleAmount - split.Cycle1Discount;
-                        promoRecurringLabel = ReferralProgram.RecurringLabel(requestedPackage.PackageName, period, split, cycleAmount, referralGift.ReferrerName);
-                        try
+                        overrideAmount = ComputeDiscountedAmount(GetAmount(requestedPackage, period), promo.RecurringDiscountType, promo.RecurringDiscountValue);
+                        promoRecurringLabel = PromotionInvoiceText.Recurring(requestedPackage.PackageName, period, promo, overrideAmount.Value);
+
+                        var effectiveSetupFee = overrideSetupFee ?? baseSetupFee;
+                        var isFullyComped = promo.RecurringDurationCycles == null && overrideAmount <= 0 && effectiveSetupFee <= 0;
+
+                        if (isFullyComped)
                         {
-                            overridePlanId = await GetOrCreateReferralPlanIdAsync(requestedPackage, period, cycleAmount - split.Cycle1Discount,
-                                split.Cycle2Discount > 0 ? cycleAmount - split.Cycle2Discount : null, cycleAmount);
+                            // No PayPal plan needed at all - BeginPaidChangeAsync will activate directly.
+                            overridePlanId = string.Empty;
                         }
-                        catch (InvalidOperationException ex)
+                        else
                         {
-                            _logger.LogError(ex, "Refer a Friend: the gift plan for agent {AgentId} on package {PackageId} ({Period}) could not be made at PayPal.", userId, requestedPackage.Id, period);
-                            return BillingChangeResult.Failed("Your referral gift could not be set up with PayPal just now. Please try again in a few minutes, or contact support; no payment has been taken.");
+                            try
+                            {
+                                overridePlanId = await GetOrCreatePromoPlanIdAsync(promo, requestedPackage, period);
+                            }
+                            catch (InvalidOperationException)
+                            {
+                                // M-8: this exit sits between the slot claim and checkout creation --
+                                // it must give the slot back like every other failure after the claim.
+                                await ReleasePromoSlotAsync(promo);
+                                return BillingChangeResult.Failed("This promotion code's pricing can't be set up with PayPal right now (a permanent 100%-or-more discount isn't supported unless the setup fee is also fully discounted). Please contact support.");
+                            }
+                            catch (Exception ex)
+                            {
+                                // 683 (audit 2026-11-26, B01-20): PayPal unreachable, a timeout or an unreadable reply used to
+                                // escape here with the slot still claimed and no pending change to give it back: each try
+                                // spent one of a capped code's redemptions and ended in a server error.
+                                await ReleasePromoSlotAsync(promo);
+                                _logger.LogError(ex, "The PayPal plan for promotion code {PromotionCodeId} on package {PackageId} ({Period}) could not be made.", promo.Id, requestedPackage.Id, period);
+                                return BillingChangeResult.Failed("Your promotion code could not be set up with PayPal just now. Please try again in a few minutes; no payment has been taken.");
+                            }
                         }
                     }
                 }
-            }
 
-            // An agent finishing a scheduled downgrade/term switch arrives here with no active
-            // subscription -- that is the designed H-7 flow, not a new customer. They paid the
-            // setup fee at their original signup; charging it again for completing a plan change
-            // we ourselves scheduled is double-billing (2026-08-16 audit). Two bounds keep this a
-            // completion waiver, not a free re-entry door: a 90-day window, and CONSUMPTION -- once
-            // any later subscription has actually activated, the change was completed and a fresh
-            // signup after a voluntary cancel pays the fee like anyone else (review pass).
-            var completesScheduledChange = false;
-            // H6: only a SCHEDULED downgrade's Applied row opens this door. A convert-downgrade
-            // also lands as an Applied Downgrade, but it is ALREADY complete -- its own billing
-            // was the new subscription -- so a later voluntary re-signup after one must pay the
-            // fee like anyone else. The two are distinguishable by construction: a convert always
-            // carries the credit it converted (ProratedCredit > 0, ComputeConvertCredit refuses
-            // creditDays <= 0), while ScheduleDowngradeAsync writes ProratedCredit = 0.
-            var latestAppliedDowngrade = (await _uow.SubscriptionChanges.FindAsync(c =>
-                    c.AgentUserId == userId &&
-                    c.ChangeType == SubscriptionChangeType.Downgrade &&
-                    c.Status == SubscriptionChangeStatus.Applied &&
-                    c.ProratedCredit == 0m &&
-                    c.RequestedBillingRuleId == requestedPackage.Id))
-                .Where(c => c.AppliedAt.HasValue && c.AppliedAt.Value > DateTime.UtcNow.AddDays(-90))
-                .OrderByDescending(c => c.AppliedAt)
-                .FirstOrDefault();
-            if (latestAppliedDowngrade != null)
-            {
-                // Consumption: once any later subscription actually activated, OR the agent
-                // answered the downgrade by cancelling outright (H6 -- a Cancel row is an answer,
-                // and re-entry after it is voluntary), the waiver is spent. F3c (wave 4): a
-                // Cancel row referencing the SAME billing as the applied downgrade is the
-                // downgrade's OWN cancellation -- the old subscription's death recorded by a
-                // racing door -- not the agent answering; it must not spend the waiver.
-                var alreadyCompleted = (await _uow.SubscriptionChanges.FindAsync(c =>
+                // 532: Refer a Friend. One code per sign-up, so a friend's referral code sits where a promotion code
+                // would, and no promotion is found for it; the friend's gift is priced here instead. It comes off the
+                // setup fee as it stands after the waiver, then the first billing period, then the second (a PayPal
+                // plan with discounted TRIAL cycles, made once per shape). Only their first subscription carries it.
+                ReferralProgram.CheckoutGift? referralGift = null;
+                if (promo == null)
+                {
+                    var cycleAmount = GetAmount(requestedPackage, period);
+                    referralGift = await ReferralProgram.ForCheckoutAsync(_db, userId, baseSetupFee, cycleAmount);
+                    if (referralGift != null)
+                    {
+                        var split = referralGift.Split;
+                        if (split.SetupDiscount > 0)
+                        {
+                            overrideSetupFee = baseSetupFee - split.SetupDiscount;
+                            promoSetupLabel = ReferralProgram.SetupLabel(requestedPackage.PackageName, split, baseSetupFee, referralGift.ReferrerName);
+                        }
+                        if (split.Cycle1Discount > 0)
+                        {
+                            overrideAmount = cycleAmount - split.Cycle1Discount;
+                            promoRecurringLabel = ReferralProgram.RecurringLabel(requestedPackage.PackageName, period, split, cycleAmount, referralGift.ReferrerName);
+                            try
+                            {
+                                overridePlanId = await GetOrCreateReferralPlanIdAsync(requestedPackage, period, cycleAmount - split.Cycle1Discount,
+                                    split.Cycle2Discount > 0 ? cycleAmount - split.Cycle2Discount : null, cycleAmount);
+                            }
+                            catch (InvalidOperationException ex)
+                            {
+                                _logger.LogError(ex, "Refer a Friend: the gift plan for agent {AgentId} on package {PackageId} ({Period}) could not be made at PayPal.", userId, requestedPackage.Id, period);
+                                return BillingChangeResult.Failed("Your referral gift could not be set up with PayPal just now. Please try again in a few minutes, or contact support; no payment has been taken.");
+                            }
+                        }
+                    }
+                }
+
+                // An agent finishing a scheduled downgrade/term switch arrives here with no active
+                // subscription -- that is the designed H-7 flow, not a new customer. They paid the
+                // setup fee at their original signup; charging it again for completing a plan change
+                // we ourselves scheduled is double-billing (2026-08-16 audit). Two bounds keep this a
+                // completion waiver, not a free re-entry door: a 90-day window, and CONSUMPTION -- once
+                // any later subscription has actually activated, the change was completed and a fresh
+                // signup after a voluntary cancel pays the fee like anyone else (review pass).
+                var completesScheduledChange = false;
+                // H6: only a SCHEDULED downgrade's Applied row opens this door. A convert-downgrade
+                // also lands as an Applied Downgrade, but it is ALREADY complete -- its own billing
+                // was the new subscription -- so a later voluntary re-signup after one must pay the
+                // fee like anyone else. The two are distinguishable by construction: a convert always
+                // carries the credit it converted (ProratedCredit > 0, ComputeConvertCredit refuses
+                // creditDays <= 0), while ScheduleDowngradeAsync writes ProratedCredit = 0.
+                var latestAppliedDowngrade = (await _uow.SubscriptionChanges.FindAsync(c =>
                         c.AgentUserId == userId &&
-                        (c.ChangeType == SubscriptionChangeType.Subscribe || c.ChangeType == SubscriptionChangeType.Cancel) &&
-                        c.Status == SubscriptionChangeStatus.Applied))
-                    .Any(c => c.AppliedAt.HasValue && c.AppliedAt.Value > latestAppliedDowngrade.AppliedAt!.Value &&
-                              (c.ChangeType == SubscriptionChangeType.Subscribe ||
-                               !(c.BillingId.HasValue && latestAppliedDowngrade.BillingId.HasValue && c.BillingId == latestAppliedDowngrade.BillingId)));
-                completesScheduledChange = !alreadyCompleted;
-            }
-
-            // 678 (audit C-2): what keeping their own website left out of this checkout, charged if they switch to an iPro
-            // website while this subscription runs (WebsiteSetupFee).
-            // 683 (PAY-3): recorded for every such checkout, "nothing" included (a package whose fee is waived or zero
-            // must not leave an older checkout's amount standing). A checkout that completes a plan change we scheduled
-            // charges nobody a setup fee and is not a new sign-up: it leaves what the first checkout recorded as it is
-            // (it used to write "nothing" over it, which made the later switch free).
-            if (keepsOwnWebsite && !completesScheduledChange) await RecordWaivedSetupFeeAsync(userId, requestedPackage, promo);
-
-            var effectiveAmount = overrideAmount ?? GetAmount(requestedPackage, period);
-            var checkoutResult = await BeginPaidChangeAsync(
-                userId,
-                null,
-                requestedPackage,
-                period,
-                SubscriptionChangeType.Subscribe,
-                DateTime.UtcNow,
-                0,
-                effectiveAmount,
-                effectiveAmount,
-                returnUrl,
-                cancelUrl,
-                nextBillingDate: resubscribeStart,
-                deferredStart: resubscribeStart,
-                includeSetupFee: !completesScheduledChange,
-                overrideAmount: overrideAmount,
-                overridePlanId: overridePlanId,
-                overrideSetupFee: overrideSetupFee,
-                promotionCodeId: promo?.Id,
-                promoRecurringLabel: promoRecurringLabel,
-                // A completed scheduled change pays no setup fee at all, so a code has nothing to take off it.
-                promoSetupLabel: completesScheduledChange ? null : promoSetupLabel);
-
-            // M-8: a checkout that failed to start never created the pending change whose later
-            // cancellation would release the claimed slot -- give it back here or capped codes
-            // leak capacity on every PayPal hiccup.
-            if (!checkoutResult.Success)
-            {
-                await ReleasePromoSlotAsync(promo);
-            }
-            else if (referralGift != null && checkoutResult.InvoiceId.HasValue)
-            {
-                // 532: which checkout carries the gift (the latest attempt), for the referral's record.
-                var giftInvoice = await _uow.Invoices.GetByIdAsync(checkoutResult.InvoiceId.Value);
-                if (giftInvoice != null)
+                        c.ChangeType == SubscriptionChangeType.Downgrade &&
+                        c.Status == SubscriptionChangeStatus.Applied &&
+                        c.ProratedCredit == 0m &&
+                        c.RequestedBillingRuleId == requestedPackage.Id))
+                    .Where(c => c.AppliedAt.HasValue && c.AppliedAt.Value > DateTime.UtcNow.AddDays(-90))
+                    .OrderByDescending(c => c.AppliedAt)
+                    .FirstOrDefault();
+                if (latestAppliedDowngrade != null)
                 {
-                    await ReferralProgram.RecordCheckoutAsync(_db, referralGift.Referral.Id, giftInvoice.BillingId, referralGift.Split, DateTime.UtcNow);
+                    // Consumption: once any later subscription actually activated, OR the agent
+                    // answered the downgrade by cancelling outright (H6 -- a Cancel row is an answer,
+                    // and re-entry after it is voluntary), the waiver is spent. F3c (wave 4): a
+                    // Cancel row referencing the SAME billing as the applied downgrade is the
+                    // downgrade's OWN cancellation -- the old subscription's death recorded by a
+                    // racing door -- not the agent answering; it must not spend the waiver.
+                    var alreadyCompleted = (await _uow.SubscriptionChanges.FindAsync(c =>
+                            c.AgentUserId == userId &&
+                            (c.ChangeType == SubscriptionChangeType.Subscribe || c.ChangeType == SubscriptionChangeType.Cancel) &&
+                            c.Status == SubscriptionChangeStatus.Applied))
+                        .Any(c => c.AppliedAt.HasValue && c.AppliedAt.Value > latestAppliedDowngrade.AppliedAt!.Value &&
+                                  (c.ChangeType == SubscriptionChangeType.Subscribe ||
+                                   !(c.BillingId.HasValue && latestAppliedDowngrade.BillingId.HasValue && c.BillingId == latestAppliedDowngrade.BillingId)));
+                    completesScheduledChange = !alreadyCompleted;
                 }
-            }
 
-            return checkoutResult;
+                // 678 (audit C-2): what keeping their own website left out of this checkout, charged if they switch to an iPro
+                // website while this subscription runs (WebsiteSetupFee).
+                // 683 (PAY-3): recorded for every such checkout, "nothing" included (a package whose fee is waived or zero
+                // must not leave an older checkout's amount standing). A checkout that completes a plan change we scheduled
+                // charges nobody a setup fee and is not a new sign-up: it leaves what the first checkout recorded as it is
+                // (it used to write "nothing" over it, which made the later switch free).
+                if (keepsOwnWebsite && !completesScheduledChange) await RecordWaivedSetupFeeAsync(userId, requestedPackage, promo);
+
+                var effectiveAmount = overrideAmount ?? GetAmount(requestedPackage, period);
+                // 683 (B01-20): from here a failed start gives the slot back itself (below), and a started one owns it.
+                slotHandedOver = true;
+                var checkoutResult = await BeginPaidChangeAsync(
+                    userId,
+                    null,
+                    requestedPackage,
+                    period,
+                    SubscriptionChangeType.Subscribe,
+                    DateTime.UtcNow,
+                    0,
+                    effectiveAmount,
+                    effectiveAmount,
+                    returnUrl,
+                    cancelUrl,
+                    nextBillingDate: resubscribeStart,
+                    deferredStart: resubscribeStart,
+                    includeSetupFee: !completesScheduledChange,
+                    overrideAmount: overrideAmount,
+                    overridePlanId: overridePlanId,
+                    overrideSetupFee: overrideSetupFee,
+                    promotionCodeId: promo?.Id,
+                    promoRecurringLabel: promoRecurringLabel,
+                    // A completed scheduled change pays no setup fee at all, so a code has nothing to take off it.
+                    promoSetupLabel: completesScheduledChange ? null : promoSetupLabel);
+
+                // M-8: a checkout that failed to start never created the pending change whose later
+                // cancellation would release the claimed slot -- give it back here or capped codes
+                // leak capacity on every PayPal hiccup.
+                if (!checkoutResult.Success)
+                {
+                    await ReleasePromoSlotAsync(promo);
+                }
+                else if (referralGift != null && checkoutResult.InvoiceId.HasValue)
+                {
+                    // 532: which checkout carries the gift (the latest attempt), for the referral's record.
+                    var giftInvoice = await _uow.Invoices.GetByIdAsync(checkoutResult.InvoiceId.Value);
+                    if (giftInvoice != null)
+                    {
+                        await ReferralProgram.RecordCheckoutAsync(_db, referralGift.Referral.Id, giftInvoice.BillingId, referralGift.Split, DateTime.UtcNow);
+                    }
+                }
+
+                return checkoutResult;
+            }
+            catch (Exception)
+            {
+                // The checkout owns the slot only once its Pending change carrying the code is saved; an error before
+                // that save (the billing row, the invoice, the change itself) leaves no change to give it back later.
+                if (!slotHandedOver || !await PendingChangeHoldsPromoAsync(userId, promo)) await ReleasePromoSlotAsync(promo);
+                throw;
+            }
         }
 
         if (activeSubscription.BillingRuleId == requestedPackage.Id)
@@ -1429,6 +1455,13 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
                 continue;
             }
 
+            // 683 (audit 2026-11-26, B01-18): a checkout PayPal never started asked for no money; rows marked Failed for
+            // it before this change are not announced as a failed payment.
+            if (billing.Status == BillingStatus.Failed && NeverReachedPayPal(billing, invoice))
+            {
+                continue;
+            }
+
             if (await BillingIssueEmailAlreadySentAsync(billing, invoice))
             {
                 continue;
@@ -1614,8 +1647,9 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
             : "Reminder: IPRO payment pending";
         // 598 (2026-10-24): "suspended" only once PayPal has suspended the subscription. A single failed
         // payment while the subscription is still active is retried by PayPal, and the email says so.
+        // 683 (audit 2026-11-26, B01-18): only a subscription that exists at PayPal can be suspended there.
         var html = BuildBillingIssueEmailHtml(fullName, packageName, amount, isFailedPayment ? BillingStatus.Failed : billing.Status,
-            suspended: billing.Status == BillingStatus.Failed);
+            suspended: billing.Status == BillingStatus.Failed && !string.IsNullOrWhiteSpace(billing.PayPalSubscriptionId));
         var text = $"Hello {fullName},\n\nWe need your attention on the payment for {packageName}. Amount: {amount}. Please sign in to your IPRO Agent Portal and go to Billing to correct the issue.\n\nIPRO Management";
 
         if (!await _email.SendAsync(agent.Email, fullName, subject, html, text))
@@ -2703,7 +2737,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
             }
             catch (Exception ex)
             {
-                await MarkPendingBillingFailedAsync(billing);
+                await MarkCheckoutNotStartedAsync(billing);
                 // 683 (audit 2026-11-26, B01-30): the message used to carry PayPal's raw reply (debug id, plan ids) to
                 // the adviser's screen and nothing was logged. The detail goes to the log; the adviser gets a plain sentence.
                 _logger.LogError(ex, "The PayPal subscription for agent {AgentId} on package {PackageId} ({Period}) could not be created.", userId, requestedPackage.Id, period);
@@ -2712,7 +2746,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
 
             if (string.IsNullOrWhiteSpace(subscription.ApprovalUrl))
             {
-                await MarkPendingBillingFailedAsync(billing);
+                await MarkCheckoutNotStartedAsync(billing);
                 return BillingChangeResult.Failed("PayPal did not return a subscription approval link.");
             }
 
@@ -2743,7 +2777,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         // package held indefinitely for one payment.
         if (startsSubscription)
         {
-            await MarkPendingBillingFailedAsync(billing);
+            await MarkCheckoutNotStartedAsync(billing);
             _logger.LogError(
                 "Refusing subscription for agent {AgentId} on package {PackageId} ({Period}): no PayPal plan id. " +
                 "Sync the package's PayPal plans in Super Admin -> Packages before anyone can subscribe.",
@@ -2760,19 +2794,8 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         }
         catch (Exception ex)
         {
-            billing.Status = BillingStatus.Failed;
-            _uow.Billings.Update(billing);
-
-            var pendingChange = await _uow.SubscriptionChanges.FirstOrDefaultAsync(c =>
-                c.BillingId == billing.Id && c.Status == SubscriptionChangeStatus.Pending);
-            if (pendingChange != null)
-            {
-                pendingChange.Status = SubscriptionChangeStatus.Cancelled;
-                pendingChange.CancelledAt = DateTime.UtcNow;
-                _uow.SubscriptionChanges.Update(pendingChange);
-            }
-
-            await _uow.SaveChangesAsync();
+            // 683 (B01-18): no order exists at PayPal, so nothing was asked for: closed, not failed.
+            await MarkCheckoutNotStartedAsync(billing);
             // 683 (audit 2026-11-26, B01-30): as above, PayPal's raw reply goes to the log, not to the adviser.
             _logger.LogError(ex, "The PayPal order for agent {AgentId} on package {PackageId} could not be created.", userId, requestedPackage.Id);
             return BillingChangeResult.Failed("PayPal could not start the payment just now. Nothing was charged; please try again in a few minutes.");
@@ -2780,9 +2803,8 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
 
         if (string.IsNullOrWhiteSpace(order.ApprovalUrl))
         {
-            billing.Status = BillingStatus.Failed;
-            _uow.Billings.Update(billing);
-            await _uow.SaveChangesAsync();
+            // 683 (B01-18): the buyer was never sent to PayPal, so nothing was asked for: closed, not failed.
+            await MarkCheckoutNotStartedAsync(billing);
             return BillingChangeResult.Failed("PayPal did not return an approval link.");
         }
 
@@ -3209,9 +3231,13 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         await _uow.SaveChangesAsync();
     }
 
-    private async Task MarkPendingBillingFailedAsync(IPRO.Entities.Billing billing)
+    // 683 (audit 2026-11-26, B01-18): a checkout PayPal never started (no subscription or order came back) asked nobody
+    // for money. It was marked Failed, and Failed with an unpaid invoice is what the "Payment failed" banner and the
+    // "payment failed ... suspended at PayPal" email look for, so a new customer who simply chose another package was
+    // told a payment had failed. It is closed as Cancelled, as an abandoned checkout is (CancelPendingPaymentAsync).
+    private async Task MarkCheckoutNotStartedAsync(IPRO.Entities.Billing billing)
     {
-        billing.Status = BillingStatus.Failed;
+        billing.Status = BillingStatus.Cancelled;
         billing.CancelledAt = DateTime.UtcNow;
         _uow.Billings.Update(billing);
 
@@ -3511,6 +3537,12 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
             Message = message
         };
     }
+
+    // 683 (audit 2026-11-26, B01-18): PayPal never answered this checkout with a subscription or an order, so no money
+    // was asked for. A real failed payment always carries one of them (the subscription id, the order id on the
+    // invoice, or PAYPAL_FAILED: on the invoice).
+    internal static bool NeverReachedPayPal(IPRO.Entities.Billing billing, IPRO.Entities.Invoice invoice) =>
+        string.IsNullOrWhiteSpace(billing.PayPalSubscriptionId) && string.IsNullOrWhiteSpace(invoice.PayPalTransactionId);
 
     private static bool IsActionableBillingIssue(IPRO.Entities.Billing issueBilling, IPRO.Entities.Billing? activeSubscription)
     {
@@ -4201,6 +4233,11 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
 
     // M-8: gives a claimed cap slot back after any post-claim failure. No-op for uncapped codes
     // (they are never claimed early) and floored at zero -- a release can never invent capacity.
+    // 683 (B01-20, review): does a Pending change of this adviser carry the code (and so own its slot)?
+    private async Task<bool> PendingChangeHoldsPromoAsync(int userId, PromotionCode? promo) =>
+        promo != null && await _db.SubscriptionChanges.AsNoTracking()
+            .AnyAsync(c => c.AgentUserId == userId && c.Status == SubscriptionChangeStatus.Pending && c.PromotionCodeId == promo.Id);
+
     private async Task ReleasePromoSlotAsync(PromotionCode? promo)
     {
         if (promo == null || !promo.MaxRedemptions.HasValue) return;
@@ -4984,7 +5021,8 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
     // internal (not private): the proration/classification/date helpers are the exact functions the
     // 418b regression matrix pins down -- the annual->monthly unit-mismatch shipped precisely
     // because no test could reach this math (2026-08-16 audit).
-    internal static bool IsUpgrade(BillingRule currentPackage, BillingRule requestedPackage)
+    // 683 (audit 2026-11-26, W04-16): public, so the Billing page labels Upgrade and Downgrade by this same rule.
+    public static bool IsUpgrade(BillingRule currentPackage, BillingRule requestedPackage)
     {
         return GetComparableMonthlyPrice(requestedPackage) > GetComparableMonthlyPrice(currentPackage);
     }

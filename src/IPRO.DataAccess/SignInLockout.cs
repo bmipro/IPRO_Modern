@@ -70,7 +70,8 @@ public static class SignInLockout
             await db.Database.ExecuteSqlRawAsync(
                 "INSERT INTO `SignInNameLocks` (`NameKey`, `FailedSignInCount`, `SignInLockedUntil`, `LastFailedAt`) " +
                 "VALUES ({0}, 0, NULL, {1}) ON DUPLICATE KEY UPDATE `NameKey` = `NameKey`", key, now);
-            if (!await BeginAsync(db, Target.Name(key), now)) return SignInAttempt.Refused(Array.Empty<SignInAccount>(), unknownLockedNow: false);
+            if (!await BeginAsync(db, Target.Name(key), now))
+                return SignInAttempt.Refused(Array.Empty<SignInAccount>(), unknownLockedNow: await LockAtLimitAsync(db, Target.Name(key), now));
             var lockedNow = await FailedAsync(db, Target.Name(key), now);
             return SignInAttempt.Refused(Array.Empty<SignInAccount>(), unknownLockedNow: lockedNow, locked: lockedNow);
         }
@@ -79,11 +80,17 @@ public static class SignInLockout
         // 683 (D02-04): locked accounts whose password is checked all the same, on a known browser's own count.
         var throughLock = new List<(SignInCandidate Candidate, string MarkKey)>();
         var anyLocked = false;
+        var newlyLocked = new List<SignInAccount>();
         foreach (var candidate in candidates)
         {
             if (await BeginAsync(db, Target.Of(candidate.Account), now)) open.Add(candidate);
-            else if (KnownKey(knownBrowser, candidate.Account) is { } markKey && await BeginKnownAsync(db, markKey, now)) throughLock.Add((candidate, markKey));
-            else anyLocked = true;
+            else
+            {
+                // 683 (D02-08): a count left at the limit with no lock gets its ordinary 15 minutes now (one email).
+                if (await LockAtLimitAsync(db, Target.Of(candidate.Account), now)) newlyLocked.Add(candidate.Account);
+                if (KnownKey(knownBrowser, candidate.Account) is { } markKey && await BeginKnownAsync(db, markKey, now)) throughLock.Add((candidate, markKey));
+                else anyLocked = true;
+            }
         }
 
         var matched = open.Where(c => c.PasswordMatches()).ToList();
@@ -95,7 +102,6 @@ public static class SignInLockout
         // account of the same name. (The 583 review: an adviser can give their own client the email of
         // another adviser's client and a password of their choosing; were a miss not counted when their
         // own row matched, every guess at the other client's password would be free.)
-        var newlyLocked = new List<SignInAccount>();
         foreach (var c in open.Except(matched))
             if (await FailedAsync(db, Target.Of(c.Account), now)) newlyLocked.Add(c.Account);
 
@@ -143,7 +149,9 @@ public static class SignInLockout
         await db.Database.ExecuteSqlRawAsync(
             "INSERT INTO `SignInNameLocks` (`NameKey`, `FailedSignInCount`, `SignInLockedUntil`, `LastFailedAt`) " +
             "VALUES ({0}, 0, NULL, {1}) ON DUPLICATE KEY UPDATE `NameKey` = `NameKey`", markKey, now);
-        return await BeginAsync(db, Target.Name(markKey), now);
+        if (await BeginAsync(db, Target.Name(markKey), now)) return true;
+        await LockAtLimitAsync(db, Target.Name(markKey), now);   // 683 (D02-08)
+        return false;
     }
 
     // The name as an account is found by it: trimmed, and the same letters whatever their case -- compared
@@ -265,6 +273,14 @@ public static class SignInLockout
             $"UPDATE `{t.Table}` SET `FailedSignInCount` = `FailedSignInCount` + 1{lastFailed} WHERE `{t.KeyColumn}` = {{0}} AND `SignInLockedUntil` IS NULL AND `FailedSignInCount` < {WrongPasswordsBeforeLock}",
             t.Key, now) > 0;
     }
+
+    // 683 (audit 2026-11-26, D02-08): only FailedAsync set a lock, and only a set lock is ever reset. A request that
+    // died between BeginAsync's count and FailedAsync (a restart, a database error) left the count at 5 with no lock,
+    // and every later attempt was refused for good: no lock to run out, none for SuperAdmin to see. A refused
+    // BeginAsync now runs the same lock statement, so such a count becomes an ordinary 15-minute lock. True when
+    // it set one. (During a burst it can set the lock a moment before the fifth wrong password would have; the
+    // email still goes once, from whichever call set it, and a right password checked beside them still ends it.)
+    private static Task<bool> LockAtLimitAsync(IPRODbContext db, Target t, DateTime now) => FailedAsync(db, t, now);
 
     private static async Task<bool> FailedAsync(IPRODbContext db, Target t, DateTime now) =>
         await db.Database.ExecuteSqlRawAsync(

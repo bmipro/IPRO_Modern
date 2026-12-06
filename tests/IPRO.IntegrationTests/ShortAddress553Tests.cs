@@ -223,10 +223,11 @@ public class ShortAddress553Tests : IDisposable
         var view = Assert.IsType<ViewResult>(await live.Page("gallery"));
         Assert.Equal("gallery", Assert.IsType<IPRO.Web.Models.PublicWebsiteViewModel>(view.Model).CurrentPage?.Slug);
 
-        // A longer path whose first part matches a page keeps rendering that page, as it always did.
+        // 683 (W07-16): a longer path whose first part matches a page is "not found"; it used to render that page again.
         var deeper = NewPublicController(db, host);
         var deeperView = Assert.IsType<ViewResult>(await deeper.Page("gallery/photo-1"));
-        Assert.Equal("gallery", Assert.IsType<IPRO.Web.Models.PublicWebsiteViewModel>(deeperView.Model).CurrentPage?.Slug);
+        Assert.True(Assert.IsType<IPRO.Web.Models.PublicWebsiteViewModel>(deeperView.Model).PageNotFound);
+        Assert.Equal(StatusCodes.Status404NotFound, deeper.Response.StatusCode);
 
         var missing = NewPublicController(db, host);
         var notFound = Assert.IsType<ViewResult>(await missing.Page("no-such-page"));

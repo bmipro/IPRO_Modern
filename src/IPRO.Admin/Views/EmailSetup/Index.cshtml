@@ -1,6 +1,10 @@
 @model IPRO.Admin.Models.EmailSetupViewModel
+@inject Microsoft.Extensions.Configuration.IConfiguration AdminTimesConfiguration
 @{
     ViewData["Title"] = "Email Setup";
+    // 683 (audit 2026-11-26, A02-26): times on the SuperAdmin clock (Eastern unless Admin:TimeZone says otherwise), labelled,
+    // as the header shows them. The server's own local time is UTC on the Linux host, so the times read four or five hours off.
+    var adminZone = IPRO.Admin.Infrastructure.AdminClock.Zone(AdminTimesConfiguration);
 }
 
 <div class="d-flex justify-content-between align-items-start mb-4">
@@ -195,7 +199,7 @@
                     @foreach (var log in Model.RecentLogs)
                     {
                         <tr>
-                            <td class="small text-muted">@log.CreatedAt.ToLocalTime().ToString("MMM d, yyyy h:mm tt")</td>
+                            <td class="small text-muted">@IPRO.Admin.Infrastructure.AdminClock.Format(log.CreatedAt, adminZone)</td>
                             <td class="small">@(log.AgentUserId?.ToString() ?? "-")</td>
                             <td>
                                 <span class="badge @(log.Action.Contains("Failed", StringComparison.OrdinalIgnoreCase) ? "bg-danger" : "bg-success")">

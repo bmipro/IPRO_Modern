@@ -23,6 +23,7 @@
     var selectedTemplateId = Model?.TemplateId ?? templates.FirstOrDefault()?.Id ?? 0;
     var selectedTemplate = templates.FirstOrDefault(t => t.Id == selectedTemplateId);
     var fontFamilyOverride = Model?.FontFamilyOverride ?? "";
+    var chosenFont = IPRO.Web.Infrastructure.WebsiteFontChoices.Selected(fontFamilyOverride);
     var headingFontSizeOverride = Model?.HeadingFontSizeOverride ?? 0;
     var bodyFontSizeOverride = Model?.BodyFontSizeOverride ?? 0;
     var backgroundColorOverride = Model?.BackgroundColorOverride ?? "";
@@ -217,11 +218,12 @@
             <div class="col-md-4">
               <label for="f-FontFamilyOverride" class="form-label fw-semibold">Font Family</label>
               <select id="f-FontFamilyOverride" name="FontFamilyOverride" class="form-select">
-                <option value="" selected="@(string.IsNullOrWhiteSpace(fontFamilyOverride) ? "selected" : null)">Match template default</option>
-                <option value="Arial, Helvetica, sans-serif" selected="@(fontFamilyOverride.Contains("Arial") ? "selected" : null)">Clean Sans</option>
-                <option value="Georgia, 'Times New Roman', serif" selected="@(fontFamilyOverride.Contains("Georgia") ? "selected" : null)">Editorial Serif</option>
-                <option value="'Segoe UI', Arial, Helvetica, sans-serif" selected="@(fontFamilyOverride.Contains("Segoe") ? "selected" : null)">Modern UI</option>
-                <option value="'Times New Roman', Times, serif" selected="@(fontFamilyOverride.Contains("Times New Roman") ? "selected" : null)">Times New Roman</option>
+                @* 683 (audit 2026-11-26, W08-10): one option is marked chosen, by the whole saved value (WebsiteFontChoices). *@
+                <option value="" selected="@(chosenFont.Length == 0 ? "selected" : null)">Match template default</option>
+                <option value="Arial, Helvetica, sans-serif" selected="@(chosenFont == IPRO.Web.Infrastructure.WebsiteFontChoices.CleanSans ? "selected" : null)">Clean Sans</option>
+                <option value="Georgia, 'Times New Roman', serif" selected="@(chosenFont == IPRO.Web.Infrastructure.WebsiteFontChoices.EditorialSerif ? "selected" : null)">Editorial Serif</option>
+                <option value="'Segoe UI', Arial, Helvetica, sans-serif" selected="@(chosenFont == IPRO.Web.Infrastructure.WebsiteFontChoices.ModernUi ? "selected" : null)">Modern UI</option>
+                <option value="'Times New Roman', Times, serif" selected="@(chosenFont == IPRO.Web.Infrastructure.WebsiteFontChoices.TimesNewRoman ? "selected" : null)">Times New Roman</option>
               </select>
               <div class="form-text">Applies to section headings and body text, not the hero banner title.</div>
             </div>
@@ -595,7 +597,8 @@ function updateTemplatePreviewLink() {
   const select = document.getElementById('TemplateId');
   const link = document.getElementById('previewSelectedTemplate');
   if (!select || !link) return;
-  link.href = `/Website/PreviewTemplate?templateId=${encodeURIComponent(select.value)}&useDefaults=true`;
+  // 683 (audit 2026-11-26, W08-15): the portal's own address (/portal) and the adviser's saved colours, as the link has on load.
+  link.href = `/portal/Website/PreviewTemplate?templateId=${encodeURIComponent(select.value)}`;
 }
 document.getElementById('ThemeColor')?.addEventListener('input', function () {
   document.getElementById('themeHex').value = this.value;

@@ -285,21 +285,41 @@ public class CertificateExpiryJob
         return null;
     }
 
-    private static async Task<CertificateProbe?> GetCertificateAsync(string host)
+    // 683 (audit 2026-11-26, S01-17): how long the connection and, separately, the handshake may take.
+    internal static readonly TimeSpan StepTimeout = TimeSpan.FromSeconds(15);
+
+    private static Task<CertificateProbe?> GetCertificateAsync(string host) => GetCertificateAsync(host, 443, StepTimeout);
+
+    internal static async Task<CertificateProbe?> GetCertificateAsync(string host, int port, TimeSpan stepTimeout)
     {
         // Raw handshake rather than an HTTP call: this has to report the certificate even when the
         // site is down, mid-deploy, or returning 5xx. The validation callback accepts everything
         // because the certificate is being inspected, not trusted -- an already-expired one still
         // has to be readable here.
         using var client = new TcpClient();
-        var connect = client.ConnectAsync(host, 443);
-        if (await Task.WhenAny(connect, Task.Delay(TimeSpan.FromSeconds(15))) != connect) return null;
+        var connect = client.ConnectAsync(host, port);
+        if (await Task.WhenAny(connect, Task.Delay(stepTimeout)) != connect) return null;
         await connect;
 
         // 683 (S01-16): what the TLS layer found is kept (the certificate is still accepted, so it can be read).
         var errors = SslPolicyErrors.None;
-        using var ssl = new SslStream(client.GetStream(), false, (_, _, _, found) => { errors = found; return true; });
-        await ssl.AuthenticateAsClientAsync(host);
+        using var ssl = new SslStream(client.GetStream(), false);
+        // 683 (audit 2026-11-26, S01-17): the handshake has a time limit too. A host that took the connection and then
+        // said nothing held the job (and one of Hangfire's workers) until a restart, and the hosts after it went
+        // unchecked. A handshake that runs out of time is a certificate that could not be read.
+        using var handshakeTimeout = new CancellationTokenSource(stepTimeout);
+        try
+        {
+            await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+            {
+                TargetHost = host,
+                RemoteCertificateValidationCallback = (_, _, _, found) => { errors = found; return true; }
+            }, handshakeTimeout.Token);
+        }
+        catch (OperationCanceledException) when (handshakeTimeout.IsCancellationRequested)
+        {
+            return null;
+        }
 
         if (ssl.RemoteCertificate == null) return null;
         using var cert = new X509Certificate2(ssl.RemoteCertificate);

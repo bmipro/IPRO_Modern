@@ -438,7 +438,9 @@ public static class ReferralProgram
                 Close(r, ReferralStages.NotEarned, "The friend's account was closed before the reward was earned.", string.Empty, now);
                 notEarned++;
             }
-            else if (!subscribed && billings.OrderByDescending(b => b.CreatedAt).FirstOrDefault()?.Status is BillingStatus.Cancelled or BillingStatus.Expired)
+            // 683 (audit 2026-11-26, B01-18): a checkout PayPal never started is now closed as Cancelled; it never was a
+            // subscription, so it cannot end one: only rows PayPal gave a subscription id count here.
+            else if (!subscribed && billings.Where(b => !string.IsNullOrEmpty(b.PayPalSubscriptionId)).OrderByDescending(b => b.CreatedAt).FirstOrDefault()?.Status is BillingStatus.Cancelled or BillingStatus.Expired)
             {
                 // 683 (audit 2026-11-26, PAY-6): a scheduled downgrade or switch of term ends the old subscription and
                 // waits for the friend's approval at PayPal; this run closed the referral for good within the hour,

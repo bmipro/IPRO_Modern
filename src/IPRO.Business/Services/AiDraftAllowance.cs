@@ -34,7 +34,10 @@ public static class AiDraftAllowance
     public const string AiOffMessage = "AI features are switched off for this account. Contact iPro to turn them back on.";
 
     // AiOff: refused because SuperAdmin switched AI off for the account; Limit is then 0, which no real limit is.
-    public sealed record Allowance(bool Allowed, int Limit, bool AiOff = false);
+    // 683 (audit 2026-11-26, DAT-7): Day is the account's day the draft was taken in. FinishAsync and FailedAsync are
+    // given it, so a draft that starts before the account's midnight and ends after it is finished on the day it was
+    // counted in (they worked the day out again, found the next day's row or none, and the draft was not given back).
+    public sealed record Allowance(bool Allowed, int Limit, bool AiOff = false, DateTime? Day = null);
 
     public static string? TopicProblem(string? topic) =>
         string.IsNullOrWhiteSpace(topic) ? "Enter a topic first, then draft with AI."
@@ -93,16 +96,17 @@ public static class AiDraftAllowance
             .Where(u => u.AgentUserId == agentUserId && u.Date == day)
             .Select(u => u.CallCount)
             .FirstOrDefaultAsync();
-        if (count <= limit) return new Allowance(true, limit);
+        if (count <= limit) return new Allowance(true, limit, Day: day);
         await GiveBackAsync(db, agentUserId, day, nowUtc);   // a refused try is not a draft
-        return new Allowance(false, limit);
+        return new Allowance(false, limit, Day: day);
     }
 
     // After the call: what it used, for the account's row and the platform's day; a call the AI service did not
     // answer (nothing used) gives its draft back.
-    public static async Task FinishAsync(IPRODbContext db, int agentUserId, long inputTokens, long outputTokens, DateTime nowUtc)
+    // takenOn (683, DAT-7): the Allowance's Day; without it the day is worked out from nowUtc, as before.
+    public static async Task FinishAsync(IPRODbContext db, int agentUserId, long inputTokens, long outputTokens, DateTime nowUtc, DateTime? takenOn = null)
     {
-        var day = await DayAsync(db, agentUserId, nowUtc);
+        var day = takenOn ?? await DayAsync(db, agentUserId, nowUtc);
         if (inputTokens <= 0 && outputTokens <= 0)
         {
             await GiveBackAsync(db, agentUserId, day, nowUtc);
@@ -125,9 +129,9 @@ public static class AiDraftAllowance
     // (CountedFailureMessage). What the answer is known to have used is recorded either way: it was spent.
     // Two failed drafts of one account finishing in the same moment can both read the higher count, so the later of
     // the free ones may be counted: the error is on the side of the limit, and needs two at once.
-    public static async Task<bool> FailedAsync(IPRODbContext db, int agentUserId, IPRO.Business.Interfaces.AiFailure failure, long inputTokens, long outputTokens, DateTime nowUtc)
+    public static async Task<bool> FailedAsync(IPRODbContext db, int agentUserId, IPRO.Business.Interfaces.AiFailure failure, long inputTokens, long outputTokens, DateTime nowUtc, DateTime? takenOn = null)
     {
-        var day = await DayAsync(db, agentUserId, nowUtc);
+        var day = takenOn ?? await DayAsync(db, agentUserId, nowUtc);   // 683 (DAT-7): the day the draft was taken in
         await db.AiAdviserDailyUsages
             .Where(u => u.AgentUserId == agentUserId && u.Date == day)
             .ExecuteUpdateAsync(u => u.SetProperty(x => x.FailedCount, x => x.FailedCount + 1).SetProperty(x => x.UpdatedAt, nowUtc));

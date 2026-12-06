@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Net;
 using System.Threading.Tasks;
 using IPRO.DataAccess;
@@ -58,11 +59,17 @@ public static class WebsiteLeadNotifications
     // Held or being sent: Website Leads says the email is on its way rather than that it failed.
     public static bool IsWaiting(string? notificationError) => IsHeld(notificationError) || notificationError == SendingNow;
 
+    // 683 (audit 2026-11-26, L01-23): the notifications sent since a moment, by when they were sent (a row from before
+    // 632, with no NotificationSentAt, by when it was made). It was "(NotificationSentAt ?? CreatedAt) >= since", which
+    // no index can serve, so every public lead form read the whole table for the platform's count. Written as two
+    // ranges, the same rows are counted and the index on (NotificationSent, NotificationSentAt, CreatedAt) serves both.
+    public static Expression<Func<WebsiteLead, bool>> SentSince(DateTime since) =>
+        l => l.NotificationSent && (l.NotificationSentAt >= since || (l.NotificationSentAt == null && l.CreatedAt >= since));
+
     public static async Task<bool> IsHeldAsync(IPRODbContext db, int websiteId, DateTime now)
     {
         var since = now.AddHours(-1);
-        var sent = await db.WebsiteLeads.CountAsync(l => l.AgentWebsiteId == websiteId && l.NotificationSent
-                                                         && (l.NotificationSentAt ?? l.CreatedAt) >= since);
+        var sent = await db.WebsiteLeads.Where(l => l.AgentWebsiteId == websiteId).CountAsync(SentSince(since));
         return sent >= PerWebsitePerHour;
     }
 
@@ -70,7 +77,7 @@ public static class WebsiteLeadNotifications
     public static async Task<bool> PlatformFullAsync(IPRODbContext db, DateTime now)
     {
         var since = now.AddHours(-1);
-        var sent = await db.WebsiteLeads.CountAsync(l => l.NotificationSent && (l.NotificationSentAt ?? l.CreatedAt) >= since);
+        var sent = await db.WebsiteLeads.CountAsync(SentSince(since));
         return sent >= PlatformPerHour;
     }
 
@@ -80,8 +87,7 @@ public static class WebsiteLeadNotifications
     public static async Task<bool> WithinSharedLimitAsync(IPRODbContext db, int websiteId, DateTime now)
     {
         var since = now.AddHours(-1);
-        var sent = await db.WebsiteLeads.CountAsync(l => l.AgentWebsiteId == websiteId && l.NotificationSent
-                                                         && (l.NotificationSentAt ?? l.CreatedAt) >= since);
+        var sent = await db.WebsiteLeads.Where(l => l.AgentWebsiteId == websiteId).CountAsync(SentSince(since));
         return sent < AlwaysPerWebsitePerHour || !await PlatformFullAsync(db, now);
     }
 

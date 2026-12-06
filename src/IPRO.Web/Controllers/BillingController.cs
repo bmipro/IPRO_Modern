@@ -179,9 +179,14 @@ public class BillingController : Controller
 
     // 683 (audit 2026-11-26, W04-20): the unused Success action is gone; it told anyone who opened /Billing/Success that a
     // subscription was activated, checking nothing. PayPal comes back to PayPalReturn.
-    public async Task<IActionResult> Cancel(string? token)
+    public async Task<IActionResult> Cancel(string? token, string? subscription_id = null)
     {
-        var cancelled = await _billing.CancelPendingPaymentByOrderAsync(AgentId, token ?? string.Empty);
+        // 683 (audit 2026-11-26, B01-26): a subscription checkout's invoice holds the I- id, which PayPal sends as
+        // subscription_id; token alone never matched it, so the checkout stayed Pending (its promotion slot held and a
+        // "payment pending" email to come). The subscription id first, as PayPalReturn does, then the token.
+        var cancelled = !string.IsNullOrWhiteSpace(subscription_id)
+                        && await _billing.CancelPendingPaymentByOrderAsync(AgentId, subscription_id);
+        cancelled = cancelled || await _billing.CancelPendingPaymentByOrderAsync(AgentId, token ?? string.Empty);
         TempData[cancelled ? "Warning" : "Error"] = cancelled
             ? "PayPal checkout was cancelled. You can choose a package again when you are ready."
             : "PayPal checkout was cancelled, but we could not find the pending checkout to close.";

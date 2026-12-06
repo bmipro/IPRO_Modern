@@ -69,6 +69,9 @@ public static class PublicHostGuard
             10 => true,                                           // 10/8
             100 when v4[1] >= 64 && v4[1] <= 127 => true,         // 100.64/10 CGNAT
             127 => true,                                          // loopback (also caught above)
+            // 683 (audit 2026-11-26, U01-10): Azure's own platform address (the host's DNS, health and agent
+            // endpoint) is reachable from the App Service and from nowhere else, so no adviser's site lives there.
+            168 when v4[1] == 63 && v4[2] == 129 && v4[3] == 16 => true,
             169 when v4[1] == 254 => true,                        // link-local incl. 169.254.169.254
             172 when v4[1] >= 16 && v4[1] <= 31 => true,          // 172.16/12
             192 when v4[1] == 168 => true,                        // 192.168/16

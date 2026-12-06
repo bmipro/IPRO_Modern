@@ -550,7 +550,9 @@ else
             return "Current Plan";
         }
 
-        if (package.MonthlyPrice > currentPackage.MonthlyPrice)
+        // 683 (audit 2026-11-26, W04-16): the service's own rule, which counts a "Contact Us" package (no monthly price) as
+        // the highest. Comparing raw prices offered "Upgrade" from it, and the click scheduled a downgrade.
+        if (IPRO.Billing.PayPalBillingService.IsUpgrade(currentPackage, package))
         {
             return "Upgrade";
         }

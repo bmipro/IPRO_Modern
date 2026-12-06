@@ -160,7 +160,11 @@ public class EmailActivityController : Controller
                 c.TotalSent,
                 Delivered = _db.ECardRecipients.Count(r => r.ECardId == c.Id && r.DeliveredAt != null),
                 Opened = _db.ECardRecipients.Count(r => r.ECardId == c.Id && r.OpenedAt != null),
-                Failed = _db.ECardRecipients.Count(r => r.ECardId == c.Id && r.Status == ECardRecipientStatuses.Failed)
+                // 683 (audit 2026-11-26, W06-16): a spam complaint marks the row Failed (EmailDeliveryTracker) with a
+                // "complaint" reason, but the email arrived: the detail page counts it as "Reported spam", not as
+                // failed, and the list now does the same (it said Failed 1 and Needs attention for a delivered card).
+                Failed = _db.ECardRecipients.Count(r => r.ECardId == c.Id && r.Status == ECardRecipientStatuses.Failed
+                    && !r.FailureReason.StartsWith(EmailIssue.ComplaintPrefix))
             })
             .ToListAsync();
 
@@ -186,7 +190,8 @@ public class EmailActivityController : Controller
                 l.TotalSent,
                 Delivered = _db.ELetterRecipients.Count(r => r.ELetterId == l.Id && r.DeliveredAt != null),
                 Opened = _db.ELetterRecipients.Count(r => r.ELetterId == l.Id && r.OpenedAt != null),
-                Failed = _db.ELetterRecipients.Count(r => r.ELetterId == l.Id && r.Status == ELetterRecipientStatuses.Failed)
+                Failed = _db.ELetterRecipients.Count(r => r.ELetterId == l.Id && r.Status == ELetterRecipientStatuses.Failed
+                    && !r.FailureReason.StartsWith(EmailIssue.ComplaintPrefix))   // 683 (W06-16)
             })
             .ToListAsync();
 
@@ -245,7 +250,7 @@ public class EmailActivityController : Controller
                     Sent = g.Count(q => q.Status == DidYouKnowQueueStatuses.Sent),
                     Delivered = g.Count(q => q.DeliveredAt != null),
                     Opened = g.Count(q => q.OpenedAt != null),
-                    Failed = g.Count(q => q.Status == DidYouKnowQueueStatuses.Failed)
+                    Failed = g.Count(q => q.Status == DidYouKnowQueueStatuses.Failed && !q.FailureReason.StartsWith(EmailIssue.ComplaintPrefix))   // 683 (W06-16)
                 })
                 .Where(x => since == null || x.Last == null || x.Last >= since)
                 .ToListAsync();

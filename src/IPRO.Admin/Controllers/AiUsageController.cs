@@ -47,13 +47,15 @@ public class AiUsageController : Controller
         var since = DateTime.UtcNow.Date.AddDays(-30);
         var rows = await _db.AiAdviserDailyUsages.AsNoTracking().Where(u => u.Date >= since).ToListAsync();
         var ids = rows.Select(r => r.AgentUserId).Distinct().ToList();
-        var names = await _db.AgentUsers.AsNoTracking().Where(a => ids.Contains(a.Id))
-            .Select(a => new { a.Id, a.FirstName, a.LastName, a.CompanyName, a.UserName })
-            .ToDictionaryAsync(a => a.Id, a => string.IsNullOrWhiteSpace(a.CompanyName) ? $"{a.FirstName} {a.LastName}".Trim() + $" ({a.UserName})" : $"{a.CompanyName} ({a.UserName})");
-        var yesterday = DateTime.UtcNow.Date.AddDays(-1);
+        var accounts = await _db.AgentUsers.AsNoTracking().Where(a => ids.Contains(a.Id))
+            .Select(a => new { a.Id, a.FirstName, a.LastName, a.CompanyName, a.UserName, a.TimeZone })
+            .ToListAsync();
+        var names = accounts.ToDictionary(a => a.Id, a => string.IsNullOrWhiteSpace(a.CompanyName) ? $"{a.FirstName} {a.LastName}".Trim() + $" ({a.UserName})" : $"{a.CompanyName} ({a.UserName})");
+        var zones = accounts.ToDictionary(a => a.Id, a => a.TimeZone);
+        var now = DateTime.UtcNow;
         ViewBag.AccountUse = rows.GroupBy(r => r.AgentUserId)
             .Select(g => new AccountUse(g.Key, names.GetValueOrDefault(g.Key, $"Account {g.Key}"),
-                g.Where(r => r.Date >= yesterday).OrderByDescending(r => r.Date).Select(r => r.CallCount).FirstOrDefault(),
+                TodayCount(g, zones.GetValueOrDefault(g.Key), now),
                 g.Sum(r => r.CallCount), g.Sum(r => r.InputTokens), g.Sum(r => r.OutputTokens)))
             .OrderByDescending(u => u.Last30Days)
             .Take(50)
@@ -65,6 +67,15 @@ public class AiUsageController : Controller
             .ToListAsync();
 
         return View(recentLogs);
+    }
+
+    // 683 (audit 2026-11-26, DAT-8): "Today" is the account's own date today (its time zone), the day its drafts are
+    // counted in (AiDraftAllowance.DayAsync). It was the latest row of the last two UTC dates, so an account that used
+    // 40 yesterday and none today read "40 of 40".
+    public static int TodayCount(IEnumerable<AiAdviserDailyUsage> rows, string? timeZone, DateTime nowUtc)
+    {
+        var today = AgentLocalTime.FromUtc(nowUtc, timeZone).Date;
+        return rows.Where(r => r.Date == today).Select(r => r.CallCount).FirstOrDefault();
     }
 
     [HttpPost, ValidateAntiForgeryToken]

@@ -96,23 +96,61 @@ public class ClientInvoicesController : Controller
             return Back();
         }
 
-        // 523 (slice 3): the adviser's own overdue wording, the same the daily job sends.
-        var reminderSettings = await ClientInvoiceReminderSchedule.LoadAsync(_db, AgentId);
-        var (subject, html) = IPRO.Scheduler.ClientInvoiceReminderEmail.Build(invoice, BuildPublicDocumentUrl(invoice.ViewToken), reminderSettings, today);
-        var result = await _email.SendDetailedAsync(invoice.Client.Email, $"{invoice.Client.FirstName} {invoice.Client.LastName}".Trim(), subject, html, customArgs: AdviserSender.Tags(invoice.AgentUser, EmailStreams.Notify), replyToEmail: AdviserSender.ReplyToEmail(invoice.AgentUser), replyToName: AdviserSender.ReplyToName(invoice.AgentUser));
+        // 683 (audit 2026-11-26, W04-21): the day is claimed BEFORE the email goes, by one statement that only succeeds
+        // while no reminder has been recorded in the last 24 hours. The check above read the time saved after the
+        // send, so a double click (or two team members at once) mailed the client twice. Of two presses, the database
+        // lets one through; a send that fails hands the claim back.
+        var heldReminderAt = invoice.LastReminderSentAt;
+        var claimedAt = DateTime.UtcNow;
+        claimedAt = claimedAt.AddTicks(-(claimedAt.Ticks % 10));   // whole microseconds, as the column keeps it, so the hand-back matches
+        var dayAgo = claimedAt.AddHours(-24);
+        var claimed = await _db.ClientInvoices
+            .Where(i => i.Id == invoice.Id && i.AgentUserId == AgentId && (i.LastReminderSentAt == null || i.LastReminderSentAt <= dayAgo))
+            .ExecuteUpdateAsync(u => u.SetProperty(i => i.LastReminderSentAt, (DateTime?)claimedAt).SetProperty(i => i.UpdatedAt, claimedAt));
+        if (claimed == 0)
+        {
+            TempData["Error"] = $"A reminder for {invoice.DocumentNumber} has just been sent to {invoice.Client.Email}. Nothing more was sent.";
+            return Back();
+        }
+        // The row was written around the change tracker: the tracked copy is brought in line, so a later save does not
+        // write the old value back.
+        _db.Entry(invoice).Property(i => i.LastReminderSentAt).OriginalValue = claimedAt;
+        _db.Entry(invoice).Property(i => i.LastReminderSentAt).CurrentValue = claimedAt;
+        _db.Entry(invoice).Property(i => i.UpdatedAt).OriginalValue = claimedAt;
+        _db.Entry(invoice).Property(i => i.UpdatedAt).CurrentValue = claimedAt;
+
+        EmailSendResult result;
+        string subject;
+        try
+        {
+            // 523 (slice 3): the adviser's own overdue wording, the same the daily job sends.
+            var reminderSettings = await ClientInvoiceReminderSchedule.LoadAsync(_db, AgentId);
+            (subject, var html) = IPRO.Scheduler.ClientInvoiceReminderEmail.Build(invoice, BuildPublicDocumentUrl(invoice.ViewToken), reminderSettings, today);
+            result = await _email.SendDetailedAsync(invoice.Client.Email, $"{invoice.Client.FirstName} {invoice.Client.LastName}".Trim(), subject, html, customArgs: AdviserSender.Tags(invoice.AgentUser, EmailStreams.Notify), replyToEmail: AdviserSender.ReplyToEmail(invoice.AgentUser), replyToName: AdviserSender.ReplyToName(invoice.AgentUser));
+        }
+        catch
+        {
+            await ReleaseReminderClaimAsync(invoice.Id, claimedAt, heldReminderAt);
+            throw;
+        }
         await ClientInvoiceEmailLog.RecordAsync(_db, invoice, ClientInvoiceEmailKind.Reminder, invoice.Client.Email, subject, result.Success, result.ProviderMessageId, result.Message);
         if (!result.Success)
         {
+            await ReleaseReminderClaimAsync(invoice.Id, claimedAt, heldReminderAt);
             TempData["Error"] = $"The reminder for {invoice.DocumentNumber} could not be sent to {invoice.Client.Email}: {result.Message}";
             return Back();
         }
 
-        invoice.LastReminderSentAt = DateTime.UtcNow;
-        invoice.UpdatedAt = DateTime.UtcNow;
-        await _db.SaveChangesAsync();
         TempData["Success"] = $"Reminder for {invoice.DocumentNumber} sent to {invoice.Client.Email}.";
         return Back();
     }
+
+    // 683 (audit 2026-11-26, W04-21): a reminder that did not go gives its day back, only while the claim is still the
+    // one this press made.
+    private Task<int> ReleaseReminderClaimAsync(int invoiceId, DateTime claimedAt, DateTime? heldReminderAt) =>
+        _db.ClientInvoices
+            .Where(i => i.Id == invoiceId && i.AgentUserId == AgentId && i.LastReminderSentAt == claimedAt)
+            .ExecuteUpdateAsync(u => u.SetProperty(i => i.LastReminderSentAt, heldReminderAt));
 
     // 523 (slice 3): the reminder schedule the adviser controls -- which stages are on and what each
     // says -- with a preview of every wording as a sample invoice would read it.
