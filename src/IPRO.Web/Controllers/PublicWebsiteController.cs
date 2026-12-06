@@ -596,7 +596,8 @@ public class PublicWebsiteController : Controller
             {
                 ArticleId = article.Id,
                 ClientId = client.Id,
-                ScheduledForUtc = scheduledFor,
+                // 683 (audit 2026-11-26, EML-7): a held article is due in 2100 until the click gives it a real time.
+                ScheduledForUtc = confirmed ? scheduledFor : IPRO.Business.Services.SignupConfirmations.HeldUntil,
                 // 678 (audit D-4): held until their click (SignupConfirmations.ReleaseHeldArticlesAsync reschedules).
                 Status = confirmed ? DidYouKnowQueueStatuses.Queued : DidYouKnowQueueStatuses.AwaitingConfirmation,
                 CreatedAt = now
@@ -619,9 +620,11 @@ public class PublicWebsiteController : Controller
     // 678 (audit D-1): an opt-out outlives the contact (624). A website form used to start a deleted person over with
     // a clean contact; the kept opt-out now goes on the new one too. Their way back is the button in a confirmation
     // email, their preferences page or the portal: their own later word.
+    // 683 (audit 2026-11-26, EML-9): the kept opt-out of this one address. Every new contact made by an anonymous post
+    // read all of the adviser's kept opt-outs and searched the text of all their recycle-bin snapshots.
     private async Task KeepEarlierOptOutAsync(Client client)
     {
-        if (IPRO.Business.Services.ContactOptOuts.Apply(client, await IPRO.Business.Services.ContactOptOuts.ForAgentAsync(_db, client.AgentUserId)))
+        if (await IPRO.Business.Services.ContactOptOuts.ApplyKeptAsync(_db, client))
         {
             client.Notes = $"{client.Notes}\nThis address opted out of email earlier, so it stays off the lists until the person chooses to hear from you again.".TrimStart();
         }
@@ -680,6 +683,8 @@ public class PublicWebsiteController : Controller
 
     private async Task SendSignupConfirmationAsync(int agentUserId, Client client, string kind, string sourceDomain)
     {
+        string? token = null;
+        var sent = false;
         try
         {
             // 683 (EML-4): one address, typed into many advisers' forms, got two confirmations a day from each.
@@ -709,7 +714,7 @@ public class PublicWebsiteController : Controller
                 _logger.LogWarning("Sign-up confirmation ({Kind}) for client {ClientId} not sent: visitor address {Visitor} has caused {Count} today.", kind, client.Id, RateLimitVisitor.Key(HttpContext), ConfirmationsPerVisitorAddressADay);
                 return;
             }
-            var token = await IPRO.Business.Services.SignupConfirmations.RequestAsync(_db, client, kind, sourceDomain, DateTime.UtcNow);
+            token = await IPRO.Business.Services.SignupConfirmations.RequestAsync(_db, client, kind, sourceDomain, DateTime.UtcNow);
             if (token == null)
             {
                 _logger.LogInformation("Sign-up confirmation ({Kind}) for client {ClientId} not sent: one is already waiting, the hourly allowance is used, or this contact gets none (a complaint, a bounce, or opted out).", kind, client.Id);
@@ -732,6 +737,7 @@ public class PublicWebsiteController : Controller
                 }),
                 replyToEmail: AdviserSender.ReplyToEmail(agent),
                 replyToName: AdviserSender.ReplyToName(agent));
+            sent = result.Success;
             if (!result.Success)
             {
                 _logger.LogWarning("Sign-up confirmation ({Kind}) for client {ClientId} was not sent: {Message}", kind, client.Id, result.Message);
@@ -740,6 +746,22 @@ public class PublicWebsiteController : Controller
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Sign-up confirmation ({Kind}) for client {ClientId} failed.", kind, client.Id);
+        }
+        finally
+        {
+            // 683 (audit 2026-11-26, EML-5): a confirmation whose email did not go is withdrawn. Its row used to stay,
+            // and for a day every new sign-up of this person was taken for "one is already waiting": nothing was sent.
+            if (token != null && !sent)
+            {
+                try
+                {
+                    await IPRO.Business.Services.SignupConfirmations.WithdrawAsync(_db, token);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Sign-up confirmation ({Kind}) for client {ClientId}: the unsent request could not be withdrawn.", kind, client.Id);
+                }
+            }
         }
     }
 
@@ -1422,6 +1444,9 @@ public class PublicWebsiteController : Controller
         if (string.IsNullOrWhiteSpace(host)) return null;
 
         var hostMatches = BuildHostMatches(host);
+        // 683 (audit 2026-11-26, W07-09): the columns are compared as they are stored. LOWER() around each column kept
+        // MySQL from using an index, so every request read the whole AgentDomains table and every adviser's row; the
+        // columns' collation already compares without regard to case.
         // 592: a proven row first (DomainOwnershipProof); a host only unproven rows name is served by nobody, not
         // even through the website's own CustomDomain below. A domain row alone used to be enough: with an
         // earlier adviser's binding still in Azure and the domain's DNS still on us, adding the name put this
@@ -1432,9 +1457,9 @@ public class PublicWebsiteController : Controller
             .OrderByDescending(d => d.OwnershipVerifiedAt != null)
             .ThenBy(d => d.Id)
             .FirstOrDefaultAsync(d =>
-                hostMatches.Contains(d.DomainName.ToLower()) ||
-                hostMatches.Contains(d.RootDomain.ToLower()) ||
-                hostMatches.Contains(d.WwwDomain.ToLower()));
+                hostMatches.Contains(d.DomainName) ||
+                hostMatches.Contains(d.RootDomain) ||
+                hostMatches.Contains(d.WwwDomain));
         if (domainMatch != null && domainMatch.OwnershipVerifiedAt == null) return null;
 
         if (domainMatch?.AgentWebsite != null && (domainMatch.AgentWebsite.IsPublished || !requirePublished))
@@ -1470,7 +1495,7 @@ public class PublicWebsiteController : Controller
             .Include(w => w.AgentUser)
             .Include(w => w.Template)
             .FirstOrDefaultAsync(w => (w.IsPublished || !requirePublished) &&
-                hostMatches.Contains(w.AgentUser.DomainName.ToLower()));
+                hostMatches.Contains(w.AgentUser.DomainName));
     }
 
     private async Task<IActionResult> BuildWebsiteViewAsync(IPRO.Entities.AgentWebsite website, string? slug)

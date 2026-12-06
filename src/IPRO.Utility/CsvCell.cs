@@ -50,4 +50,16 @@ public static class CsvCell
             ? "\"" + text.Replace("\"", "\"\"") + "\""
             : text;
     }
+
+    // Decision 38 (2026-12-06): one CSV field kept exactly as typed, only quoted when it holds a comma, a quote or a
+    // line break. For the adviser's own invoice line descriptions in the Xero and QuickBooks exports only: "- Tax
+    // return 2025" reached the accounting system as "'- Tax return 2025". Anything a client or a visitor can type
+    // (names, emails, addresses) and every other export still goes through Escape.
+    public static string QuoteOnly(string? value)
+    {
+        var text = value ?? string.Empty;
+        return text.Contains(',') || text.Contains('"') || text.Contains('\n') || text.Contains('\r')
+            ? "\"" + text.Replace("\"", "\"\"") + "\""
+            : text;
+    }
 }

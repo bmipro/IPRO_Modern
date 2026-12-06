@@ -157,7 +157,7 @@ Every time these details change, you get an email showing what they were and wha
 4. Use **Pause**/**Resume** to temporarily stop or restart a schedule, or **Delete** to remove it. Nothing is billed for the time a schedule was paused: when you resume it, the next invoice is made on the schedule's next date from today, and the page tells you that date.
 5. While your account is switched off, or your plan does not include Client Invoicing (for example after a subscription has ended), schedules make no invoices. When the account is back, each schedule starts again from its next date; periods missed in between are not made, so make any you need by hand. A card payment that failed while your subscription is still active does not stop them.
 
-The next run date can be up to a year in the past (the schedule catches up) and up to five years ahead, and an invoice can give between 0 and 365 days to pay. A schedule found outside these limits is paused, not run.
+The next run date can be up to a year in the past (the schedule catches up) and up to five years ahead, and an invoice can give between 0 and 365 days to pay. A schedule found outside these limits is paused, not run. To restart it, edit it to bring it within the limits, then press **Resume**; until then **Resume** says what to change.
 
 ## For Your Accountant
 
@@ -179,5 +179,6 @@ Click **Export for QuickBooks** on the Client Invoices list to download a CSV fo
 
 - Only **invoices** are included — estimates aren't a QuickBooks concept, so they're left out.
 - The file has one row per line item, with the invoice number, customer, dates, and terms repeated on each row — this is the exact shape QuickBooks' import wizard expects.
+- Your line descriptions go into the file exactly as you typed them (a description starting with - or = is not changed), in both this file and the Xero file. Client names and email addresses that start with one of = + - @ get an apostrophe in front, so a spreadsheet does not run them as a formula.
 - Paid/unpaid status is included in the file for your own reference, but importing it does **not** mark anything as paid inside QuickBooks. After importing, reconcile payments there the same way you normally would.
 - Tax is in two columns, **ItemTaxCode** and **ItemTaxAmount**, on every row: the tax on that row, or `Exempt` and 0.00 for an item that carries none. The rows of an invoice add up to its subtotal and its tax. In the import wizard, map these two columns to QuickBooks' item tax code and item tax amount, and match the code shown (for example `ON 13%`) to your own tax code there. A discount on the whole invoice is one row for the taxed items' share and one for the rest.

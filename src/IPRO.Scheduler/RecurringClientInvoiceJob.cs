@@ -23,6 +23,10 @@ public class RecurringClientInvoiceJob
         _logger = logger;
     }
 
+    // 683 (audit 2026-11-26, PAY-7): one run at a time, as the other hourly jobs (GoogleCalendarSyncJob). The claim below
+    // already stops a period being invoiced twice; two runs side by side still did all the work twice, and both could
+    // take an invoice number for one period (number taken before the claim; the loser's number is then never used).
+    [Hangfire.DisableConcurrentExecution(timeoutInSeconds: 10 * 60)]
     public async Task RunAsync()
     {
         // 641 (the fresh sweep, 2026-11-20): NextRunDate is the adviser's own calendar date (a date box), but it was
@@ -38,10 +42,13 @@ public class RecurringClientInvoiceJob
         var lastId = 0;
         while (true)
         {
+        // 683 (audit 2026-11-26, PAY-7): an adviser who has had PerAdviserPerRun schedules made in this run is left out of
+        // the later pages; their schedules, line items and client were read in full only to be skipped.
+        var capped = perAdviser.Where(p => p.Value >= RecurringScheduleRules.PerAdviserPerRun).Select(p => p.Key).ToList();
         var candidates = await _db.RecurringInvoiceSchedules
             .Include(s => s.Client)
             .Include(s => s.LineItems)
-            .Where(s => s.IsActive && s.NextRunDate <= now.AddDays(1) && s.Id > lastId)
+            .Where(s => s.IsActive && s.NextRunDate <= now.AddDays(1) && s.Id > lastId && !capped.Contains(s.AgentUserId))
             .OrderBy(s => s.Id)
             .Take(RecurringScheduleRules.PageSize)
             .ToListAsync();

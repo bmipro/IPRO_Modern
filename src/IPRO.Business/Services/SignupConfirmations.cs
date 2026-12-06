@@ -70,6 +70,28 @@ public static class SignupConfirmations
     public static async Task<string?> RequestAsync(IPRODbContext db, Client client, string kind, string sourceDomain, DateTime now)
     {
         if (MustGetNothing(client, kind)) return null;
+
+        // 683 (audit 2026-11-26, EML-8): two posts at the same moment each found no waiting confirmation and each sent
+        // one. The adviser's row is locked first, so the checks below and the new row are made one request at a time
+        // per adviser (the hourly allowance is the adviser's too), and a second request sees the first one's row.
+        var ownTransaction = db.Database.CurrentTransaction == null
+            ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted)
+            : null;
+        try
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT `Id` FROM `AgentUsers` WHERE `Id` = {client.AgentUserId} FOR UPDATE");
+            var token = await IssueAsync(db, client, kind, sourceDomain, now);
+            if (ownTransaction != null) await ownTransaction.CommitAsync();
+            return token;
+        }
+        finally
+        {
+            if (ownTransaction != null) await ownTransaction.DisposeAsync();
+        }
+    }
+
+    private static async Task<string?> IssueAsync(IPRODbContext db, Client client, string kind, string sourceDomain, DateTime now)
+    {
         var dayAgo = now.AddDays(-1);
         // 683 (EML-3): "one is already waiting" means one sent to the address the contact has now. An unpressed
         // email in the inbox of an address they no longer have must not keep the new address from being asked.
@@ -94,6 +116,17 @@ public static class SignupConfirmations
         });
         await db.SaveChangesAsync();
         return token;
+    }
+
+    // 683 (audit 2026-11-26, EML-5): the email of a confirmation that could not be sent. Its row stayed, so for a day
+    // every new sign-up of that person was taken for "one is already waiting" and nothing was sent at all. The unused
+    // row is removed, and the next sign-up sends a new email.
+    public static Task<int> WithdrawAsync(IPRODbContext db, string token)
+    {
+        var hash = HashToken(token);
+        return db.EmailSignupConfirmations
+            .Where(c => c.TokenHash == hash && c.ConfirmedAt == null)
+            .ExecuteDeleteAsync();
     }
 
     public static async Task<EmailSignupConfirmation?> FindAsync(IPRODbContext db, string? token, DateTime now)
@@ -149,6 +182,11 @@ public static class SignupConfirmations
 
         if (row.Kind == EmailSignupKinds.Newsletter)
         {
+            // 683 (audit 2026-11-26, EML-7): a click of either kind proves the address (AlreadyConfirmedAsync), but
+            // only the Did You Know click let the held articles go: someone who asked for articles and then pressed
+            // the newsletter's button never got them. They go now too, unless the contact was opted out before
+            // this click (the Did You Know click sends nothing to them either).
+            var releaseArticles = !client.EmailOptOutAt.HasValue;
             if (client.EmailOptOutAt.HasValue)
             {
                 await consent.ResubscribeAsync(client);
@@ -165,6 +203,7 @@ public static class SignupConfirmations
                 CreatedAt = now
             });
             await db.SaveChangesAsync();
+            if (releaseArticles) await ReleaseHeldArticlesAsync(db, client.Id, now);
             return Outcome.Subscribed;
         }
 
@@ -199,6 +238,51 @@ public static class SignupConfirmations
         return db.DidYouKnowEmailQueueItems
             .Where(q => q.ClientId == clientId && q.Status == DidYouKnowQueueStatuses.AwaitingConfirmation && q.CreatedAt < cutoff)
             .ExecuteDeleteAsync();
+    }
+
+    // 683 (audit 2026-11-26, EML-7): when a held article is due. A held row was given a time a minute ahead, and only
+    // its status kept the dispatch job off it; a build from before 678 (a rollback) reads no status and would have
+    // sent every held article at once, unconfirmed. Held rows are now due in 2100; the click gives them a real time
+    // (ReleaseHeldArticlesAsync).
+    public static readonly DateTime HeldUntil = new(2100, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    public const int SweepBatchRows = 1000;
+    public const int SweepMostBatches = 50;
+
+    // 683 (audit 2026-11-26, EML-7, EML-8): the nightly clean-up. Held articles were dropped only when the same person
+    // asked again, and an unpressed confirmation was never removed, so both tables grew for ever. Removed here:
+    //   - held articles older than the link's life (as DropExpiredHeldArticlesAsync does for one contact), unless the
+    //     contact still has an unpressed link that has not expired;
+    //   - confirmations never pressed whose link has expired. A PRESSED confirmation is kept: it is the record of the
+    //     person's consent (AlreadyConfirmedAsync reads it).
+    // A little at a time (SweepBatchRows a statement, at most SweepMostBatches statements a table a run).
+    public static async Task<(int HeldArticles, int Confirmations)> SweepAsync(IPRODbContext db, DateTime now)
+    {
+        var heldCutoff = now.AddDays(-LinkDays);
+        var articles = 0;
+        for (var batch = 0; batch < SweepMostBatches; batch++)
+        {
+            // Never while the contact still has a link that works: a later request sends a new link for the articles
+            // already held, and its click must find them (a click of either kind releases them).
+            var removed = await db.Database.ExecuteSqlRawAsync(
+                $"DELETE FROM `DidYouKnowEmailQueueItems` WHERE `Status` = {{0}} AND `SentAtUtc` IS NULL AND `CreatedAt` < {{1}} " +
+                "AND NOT EXISTS (SELECT 1 FROM `EmailSignupConfirmations` AS `c` WHERE `c`.`ClientId` = `DidYouKnowEmailQueueItems`.`ClientId` " +
+                $"AND `c`.`ConfirmedAt` IS NULL AND `c`.`ExpiresAt` >= {{2}}) LIMIT {SweepBatchRows}",
+                DidYouKnowQueueStatuses.AwaitingConfirmation, heldCutoff, now);
+            articles += removed;
+            if (removed < SweepBatchRows) break;
+        }
+
+        var confirmations = 0;
+        for (var batch = 0; batch < SweepMostBatches; batch++)
+        {
+            var removed = await db.Database.ExecuteSqlRawAsync(
+                $"DELETE FROM `EmailSignupConfirmations` WHERE `ConfirmedAt` IS NULL AND `ExpiresAt` < {{0}} LIMIT {SweepBatchRows}",
+                now);
+            confirmations += removed;
+            if (removed < SweepBatchRows) break;
+        }
+        return (articles, confirmations);
     }
 
     public static string ConfirmUrl(string platformBaseUrl, string token) =>

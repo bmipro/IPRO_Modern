@@ -82,6 +82,51 @@ public static class ContactOptOuts
         return kept;
     }
 
+    // 683 (audit 2026-11-26, L01-22, EML-9): the kept opt-out of ONE address, or null. ForAgentAsync reads every kept
+    // opt-out of the adviser and searches the text of every recycle-bin snapshot, and each new contact (a website
+    // form post from anyone included) needed only one. This reads the one row by its key, and only the snapshots of
+    // this address (for a Gmail address, the adviser's Gmail snapshots, compared by mailbox as Hash does).
+    // ForAgentAsync stays for imports, which need every address at once.
+    public static async Task<Kept?> ForAddressAsync(IPRODbContext db, int agentUserId, string? email)
+    {
+        if (string.IsNullOrWhiteSpace(email)) return null;
+        var hash = Hash(agentUserId, email);
+        var row = await db.ContactEmailSuppressions.AsNoTracking()
+            .Where(s => s.AgentUserId == agentUserId && s.EmailHash == hash)
+            .Select(s => new { s.OptedOutAt, s.Source })
+            .FirstOrDefaultAsync();
+        if (row != null) return new Kept(row.OptedOutAt, row.Source);
+
+        // A contact deleted before 624 has no row, but its 30-day snapshot still says.
+        var typed = email.Trim();
+        var gmail = CanonicalEmail.Canonical(email).EndsWith("@gmail.com", StringComparison.Ordinal);
+        var binned = await db.ClientRecycleBinItems.AsNoTracking()
+            .Where(i => i.AgentUserId == agentUserId
+                && (i.Email == typed || i.Email.Trim() == typed || (gmail && (i.Email.EndsWith("@gmail.com") || i.Email.EndsWith("@googlemail.com")))))
+            .Select(i => new { i.Id, i.Email })
+            .ToListAsync();
+        var sameAddress = binned.Where(i => !string.IsNullOrWhiteSpace(i.Email) && Hash(agentUserId, i.Email) == hash).Select(i => i.Id).ToList();
+        if (sameAddress.Count == 0) return null;
+        var snapshots = await db.ClientRecycleBinItems.AsNoTracking()
+            .Where(i => sameAddress.Contains(i.Id) && EF.Functions.Like(i.PayloadJson, "%\"EmailOptOutAt\":\"%"))
+            .OrderBy(i => i.Id)
+            .Select(i => i.PayloadJson)
+            .ToListAsync();
+        foreach (var snapshot in snapshots)
+        {
+            if (FromSnapshot(snapshot) is { } optOut) return optOut;
+        }
+        return null;
+    }
+
+    // As Apply below, for one new contact: true when it was opted out by this. Its AgentUserId and Email must be set.
+    public static async Task<bool> ApplyKeptAsync(IPRODbContext db, Client client)
+    {
+        if (string.IsNullOrWhiteSpace(client.Email) || await ForAddressAsync(db, client.AgentUserId, client.Email) is not { } optOut) return false;
+        EmailConsentService.CarryOptOut(client, optOut.OptedOutAt, optOut.Source);
+        return true;
+    }
+
     // True when the new contact was opted out by this. Their AgentUserId and Email must be set.
     public static bool Apply(Client client, IReadOnlyDictionary<string, Kept> kept)
     {

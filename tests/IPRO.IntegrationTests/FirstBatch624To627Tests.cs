@@ -97,7 +97,7 @@ public class FirstBatch624To627Tests
     public void Adding_by_hand_importing_and_deleting_all_go_through_the_kept_opt_outs()
     {
         var source = Read("src/IPRO.Web/Controllers/ClientsController.cs");
-        Assert.Contains("ContactOptOuts.Apply(client, await IPRO.Business.Services.ContactOptOuts.ForAgentAsync(_db, AgentId))", source);
+        Assert.Contains("await IPRO.Business.Services.ContactOptOuts.ApplyKeptAsync(_db, client)", source);
         Assert.Contains("ContactOptOuts.Apply(c, keptOptOuts)", source);
         Assert.Contains("ContactOptOuts.RememberAsync(_db, id)", source);
 

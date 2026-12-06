@@ -180,11 +180,15 @@ public class PollDispatcher
                 // in an earlier run and the person may have unsubscribed since; without this, the
                 // resume gate above would quietly reopen the consent hole it was added to close.
                 var client = await _db.Clients.FirstOrDefaultAsync(c => c.Id == recipient.ClientId);
-                if (client == null || _consent.IsSuppressed(client, IPRO.Business.Services.EmailChannel.Poll))
+                // 683 (audit 2026-11-26, W06-10): on a first pass the audience query already tracks every client, so the
+                // read above hands back that copy, as it was before this pass began: an unsubscribe made during the pass
+                // went unseen. The consent fields are read from the database itself, as DripCampaignJob reads them.
+                var clientNow = client == null ? null : await _db.Clients.AsNoTracking().FirstOrDefaultAsync(c => c.Id == recipient.ClientId);
+                if (client == null || clientNow == null || _consent.IsSuppressed(clientNow, IPRO.Business.Services.EmailChannel.Poll))
                 {
                     recipient.Status = PollRecipientStatus.Failed;
                     recipient.FailedAt = DateTime.UtcNow;
-                    recipient.FailureReason = client == null
+                    recipient.FailureReason = clientNow == null
                         ? "Client no longer exists."
                         : "Recipient has unsubscribed from these emails.";
                     recipient.UpdatedAt = DateTime.UtcNow;

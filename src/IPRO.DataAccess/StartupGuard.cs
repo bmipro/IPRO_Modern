@@ -160,12 +160,18 @@ public static class StartupGuard
     {
         await using var command = connection.CreateCommand();
         command.CommandText = "SELECT GET_LOCK(@name, @timeoutSeconds)";
+        // 683 (audit 2026-11-26, W10-14): the command kept MySqlConnector's 30-second default, so a wait meant to
+        // last 90 seconds threw at 30 and startup went on without the lock; the command now outlives the wait.
+        command.CommandTimeout = LockCommandTimeoutSeconds(timeoutSeconds);
         AddParameter(command, "@name", name);
         AddParameter(command, "@timeoutSeconds", timeoutSeconds);
         var result = await command.ExecuteScalarAsync();
         // 1 = acquired, 0 = timed out, NULL = error.
         return result is not null and not DBNull && Convert.ToInt64(result) == 1L;
     }
+
+    // A GET_LOCK that waits N seconds needs a command allowed to run longer than N.
+    public static int LockCommandTimeoutSeconds(int lockWaitSeconds) => lockWaitSeconds + 10;
 
     private static async Task ReleaseAsync(DbConnection connection, string name)
     {

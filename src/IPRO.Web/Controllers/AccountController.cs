@@ -127,6 +127,7 @@ public class AccountController : Controller
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> ForgotPassword(string email)
     {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         email = email?.Trim() ?? string.Empty;
         if (!string.IsNullOrWhiteSpace(email))
         {
@@ -157,9 +158,9 @@ public class AccountController : Controller
 
         // InitiatePasswordResetAsync does an extra DB write (token + expiry) only when the account
         // exists, a residual timing gap smaller than the email-send one above but still measurable.
-        // A flat delay on every request (found or not) swamps it, same approach as the login timing
-        // fix (M-NEW-4).
-        await Task.Delay(300);
+        // 683 (audit 2026-11-26, W01-17): a flat delay added the same 300 ms to both, so the gap still showed. Every answer
+        // now comes a fixed time after the request began (SignInLockout.PadAsync, as the sign-in's refusals), found or not.
+        await SignInLockout.PadAsync(started);
         return RedirectToAction(nameof(ForgotPasswordConfirmation));
     }
 
@@ -1158,7 +1159,9 @@ public class AccountController : Controller
 
     // 678 (audit 2026-11-24 A-4): signing out is the menu's button (a POST with the antiforgery token). A plain GET
     // here signed out anyone any website or email sent to this address, losing the form they had open.
-    [HttpPost, ValidateAntiForgeryToken]
+    // 683 (audit 2026-11-26, ACC-5): pressed after the session had ended, the token no longer matched and the answer was 400;
+    // an already signed-out request goes to the sign-in page (AlreadySignedOut runs before the token check).
+    [HttpPost, ValidateAntiForgeryToken, AlreadySignedOut(nameof(Login))]
     public async Task<IActionResult> Logout()
     {
         // iPro TODO 680 (audit 2026-11-24 G-1): the builder sessions this person opened end with their iPro session.
@@ -1229,6 +1232,8 @@ public class AccountController : Controller
         var member = await TeamSignInLinks.FindAsync(_db, t, DateTime.UtcNow);
         ViewBag.TokenValid = member != null;
         ViewBag.MemberName = member?.FullName ?? string.Empty;
+        // Decision 36 (2026-12-06): a member above the seats after the 14 days is told now, not after choosing a password.
+        if (member != null) ViewBag.SeatRefusal = await TeamSeats.SignInRefusalAsync(_db, member, DateTime.UtcNow);
         return View(new ResetPasswordViewModel { Token = t ?? string.Empty });
     }
 
@@ -1240,6 +1245,15 @@ public class AccountController : Controller
         if (member == null)
         {
             ViewBag.TokenValid = false;
+            return View(new ResetPasswordViewModel { Token = t ?? string.Empty });
+        }
+        // Decision 36 (2026-12-06): refused BEFORE the link is used up and the password set, so the owner's link still works
+        // once a seat is free.
+        if (await TeamSeats.SignInRefusalAsync(_db, member, DateTime.UtcNow) is { } seatRefusal)
+        {
+            ViewBag.TokenValid = true;
+            ViewBag.MemberName = member.FullName;
+            ViewBag.SeatRefusal = seatRefusal;
             return View(new ResetPasswordViewModel { Token = t ?? string.Empty });
         }
         if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < 8)
@@ -1319,6 +1333,16 @@ public class AccountController : Controller
     private async Task<IActionResult> SignInTeamMemberAndRedirectAsync(TeamMember member, bool rememberMe, string? returnUrl)
     {
         var owner = member.AgentUser;
+
+        // Decision 36 (2026-12-06): 14 days after the account has more active team members than its package's seats, only
+        // the members added first, up to the seats, sign in; the others are refused here (after their right password, so
+        // the sentence tells nobody else anything), not deleted. Checked before two-step sign-in, which would only lead here.
+        if (await TeamSeats.SignInRefusalAsync(_db, member, DateTime.UtcNow) is { } seatRefusal)
+        {
+            _logger.LogWarning("Team member {MemberId} was refused at sign-in: above the seats of adviser {AgentId}'s package", member.Id, member.AgentUserId);
+            ModelState.AddModelError("", seatRefusal);
+            return View(nameof(Login));
+        }
 
         // 593: a team member's own two-step sign-in, exactly as the adviser's (TwoStepController finishes it).
         var twoStep = await _twoStep.AfterPasswordAsync(HttpContext, TwoStepAccount.Member(member.AgentUserId, member.Id), member.PasswordHash, rememberMe, returnUrl);

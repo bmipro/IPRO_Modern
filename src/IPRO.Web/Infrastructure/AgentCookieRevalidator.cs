@@ -73,7 +73,7 @@ public class AgentCookieRevalidator : CookieAuthenticationEvents
 
         var agent = await db.AgentUsers.AsNoTracking()
             .Where(a => a.Id == agentId)
-            .Select(a => new { a.Id, a.IsActive })
+            .Select(a => new { a.Id, a.IsActive, a.TeamOverLimitSince })
             .FirstOrDefaultAsync();
         if (agent is null || !agent.IsActive) return Verdict.Reject;
 
@@ -86,6 +86,14 @@ public class AgentCookieRevalidator : CookieAuthenticationEvents
             .Select(m => new { m.Id, m.IsActive, m.AgentUserId })
             .FirstOrDefaultAsync();
         if (member is null || !member.IsActive || member.AgentUserId != agentId) return Verdict.Reject;
+
+        // Decision 36 (2026-12-06): once the account's 14 days above its package's seats are over, a member above the seats
+        // is refused at sign-in, and a session they opened before (a "Remember me" week) ends here too. The seats are
+        // counted only when the date read above is set and past, so every other request costs nothing more.
+        var now = DateTime.UtcNow;
+        if (TeamSeats.GraceOver(agent.TeamOverLimitSince, now)
+            && await TeamSeats.SignInRefusalAsync(db, agentId, teamMemberId, now) != null)
+            return Verdict.Reject;
 
         return Verdict.Ok;
     }

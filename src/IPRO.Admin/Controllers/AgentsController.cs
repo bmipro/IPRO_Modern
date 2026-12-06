@@ -363,6 +363,10 @@ public class AgentsController : Controller
             {
                 member.PasswordHash = new PasswordHasher<TeamMember>().HashPassword(member, temporaryPassword);
                 member.MustChangePassword = true;
+                // 683 (audit 2026-11-26, ACC-3): a sign-in link the owner emailed earlier would set a password over this one
+                // within its hour (My Team's own reset already ends it, TeamSignInLinks.Revoke).
+                member.SignInLinkHash = null;
+                member.SignInLinkExpiresAt = null;
                 await _db.SaveChangesAsync();   // tracked: these columns only
             }
             else
@@ -723,6 +727,32 @@ public class AgentsController : Controller
     // The audit row's length, as BuilderImportsController keeps it.
     private static string Short(string details) => details.Length <= 480 ? details : details[..480] + "...";
 
+    // Decision 35 (2026-12-06): the security notice to the PREVIOUS sign-in address when iPro support changes it here, the
+    // letter the portal's Profile sends when the adviser changes it (TwoStepLetters.EmailChanged): when, the new address
+    // masked, and to call support if they did not ask for it. Sent while the page waits, as ResetTwoStep's email is (this
+    // app runs no background jobs); a failure is logged and never undoes the save. True when it went.
+    private async Task<bool> SendEmailChangedNoticeAsync(AgentUser agent, string previousEmail)
+    {
+        try
+        {
+            if (_services.GetService<IPRO.Email.IEmailService>() is not { } email)
+            {
+                _logger.LogWarning("The login email change notice for agent {AgentId} was not sent: no email service", agent.Id);
+                return false;
+            }
+            var letter = TwoStepLetters.EmailChanged(TwoStepLetters.ForAdviser(agent), previousEmail, DateTime.UtcNow, bySupport: true);
+            var result = await email.SendDetailedAsync(letter.To, letter.ToName, letter.Subject, letter.Html);
+            if (!result.Success)
+                _logger.LogWarning("The login email change notice for agent {AgentId} was not sent: {Message}", agent.Id, result.Message);
+            return result.Success;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "The login email change notice for agent {AgentId} failed", agent.Id);
+            return false;
+        }
+    }
+
     public async Task<IActionResult> Edit(int id)
     {
         var agent = await _agents.GetByIdAsync(id);
@@ -804,8 +834,19 @@ public class AgentsController : Controller
         // back (the way to take an account over) left two lines that said nothing. The fields that ARE the account are
         // listed with their old and new values, read before ApplyEditModel writes them.
         var accountChanges = AccountFieldChanges(agent, model);
+        // Decision 35 (2026-12-06): the address the adviser signed in with until this save, for the notice below.
+        var previousEmail = (agent.Email ?? string.Empty).Trim();
 
         ApplyEditModel(agent, model);
+        var emailChanged = previousEmail.Length > 0
+            && !string.Equals(previousEmail, (agent.Email ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase);
+        if (emailChanged)
+        {
+            // Decision 35 (2026-12-06), as the portal's Profile does since W01-08: a reset link already sent to the previous
+            // address (perhaps a mailbox someone else now reads, the reason to move) must not still set a new password.
+            agent.PasswordResetToken = null;
+            agent.PasswordResetTokenExpiresAt = null;
+        }
 
         await _agents.UpdateAsync(agent);
         await LogAsync(id, "Edit", "Agent profile updated");
@@ -816,6 +857,14 @@ public class AgentsController : Controller
         // Say what was refused. Silently discarding an edit is its own bug: the admin believes the
         // change took, and finds out later from a confused agent.
         TempData["Success"] = $"Agent {agent.UserName} updated.";
+        // Decision 35 (2026-12-06): a new sign-in email is told to the previous address, which cannot be turned off. After
+        // the save, and a notice that could not go changes nothing that was saved: the page says so instead.
+        if (emailChanged)
+        {
+            TempData["Success"] = await SendEmailChangedNoticeAsync(agent, previousEmail)
+                ? $"Agent {agent.UserName} updated. A security notice went to their previous email address."
+                : $"Agent {agent.UserName} updated. The security notice to their previous email address could not be sent: tell them yourself.";
+        }
         if (blockedFields.Count > 0)
         {
             TempData["Warning"] = $"Your other changes were saved, but the {string.Join(", ", blockedFields)} " +

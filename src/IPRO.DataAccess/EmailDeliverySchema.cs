@@ -80,11 +80,11 @@ public static class EmailDeliverySchema
     // Sending, and both mail the whole list. ClaimedAt is the timestamp the winner stamps in the same
     // conditional UPDATE that flips the status, so a second runner's UPDATE matches nothing.
     //
-    // ClaimAttempts does double duty. It bounds retries (a send that crashes the process three times
-    // is retired rather than looping forever), and it guarantees the claim UPDATE always changes at
-    // least one column -- Pomelo pins MySqlConnector with UseAffectedRows defaulting to true, so an
-    // UPDATE whose SET is a no-op reports 0 rows and the claim would silently fail. That matters
-    // exactly in the stale-reclaim case, where Status is already Sending.
+    // ClaimAttempts bounds retries: a send that crashes the process three times is retired rather than
+    // looping forever. 683 (audit 2026-11-26, D01-19): this note used to say UseAffectedRows is on, so a
+    // no-op UPDATE reports 0 rows; it is off (SendClaims explains): an UPDATE reports the rows its WHERE
+    // MATCHED, changed or not. So a claim must put the state it expects in its WHERE; the row count
+    // alone never tells two racers apart.
     //
     // Same reasoning as DidYouKnowEmailQueueItems.ClaimedAtUtc, which has worked this way since the
     // Did You Know queue shipped; this generalises it to the other four senders.

@@ -481,27 +481,7 @@ public class WebsitePagesController : Controller
         var page = await OwnedPages().Include(p => p.Blocks).FirstOrDefaultAsync(p => p.Id == id);
         if (page == null) return NotFound();
         page.Blocks = page.Blocks.OrderBy(b => b.SortOrder).ToList();
-        var sentPolls = await _db.PollSurveys
-            .Where(s => s.AgentUserId == AgentId && s.Status != PollSurveyStatus.Draft)
-            .OrderByDescending(s => s.CreatedAt)
-            .ToListAsync();
-        // 450: a visitor poll needs no email send at all, only a question -- drafts qualify.
-        var votePolls = await _db.PollSurveys
-            .Where(s => s.AgentUserId == AgentId && _db.PollQuestions.Any(q => q.PollSurveyId == s.Id))
-            .OrderByDescending(s => s.CreatedAt)
-            .ToListAsync();
-        var agentDocuments = await _db.AgentDocuments
-            .Where(d => d.AgentUserId == AgentId)
-            .OrderByDescending(d => d.UploadedAt)
-            .ToListAsync();
-        var availableForms = await _db.WebsiteForms
-            .Where(f => f.AgentUserId == AgentId && f.IsActive)
-            .OrderByDescending(f => f.UpdatedAt)
-            .ToListAsync();
-        var articles = await _db.Articles
-            .Where(a => a.AgentUserId == AgentId)
-            .OrderByDescending(a => a.UpdatedAt)
-            .ToListAsync();
+        var choices = await BlockChoicesAsync(_db, AgentId, page.Blocks);
         if (page.Blocks.Any(b => b.BlockType == WebsiteBlockTypes.Gallery))
         {
             var storageAccess = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.FileUploadCapacity);
@@ -524,12 +504,74 @@ public class WebsitePagesController : Controller
             SearchDescription = site == null ? string.Empty : IPRO.Web.Infrastructure.PublicSeoText.Description(page, site),
             AvailableParents = await GetParentChoicesAsync(page.AgentWebsiteId, page.Id),
             MediaAssets = await GetMediaAssetsAsync(page.AgentWebsiteId),
-            AvailableSentPolls = sentPolls,
-            AvailableVotePolls = votePolls,
-            AvailableAgentDocuments = agentDocuments,
-            AvailableForms = availableForms,
-            AvailableArticles = articles
+            AvailableSentPolls = choices.SentPolls,
+            AvailableVotePolls = choices.VotePolls,
+            AvailableAgentDocuments = choices.Documents,
+            AvailableForms = choices.Forms,
+            AvailableArticles = choices.Articles
         });
+    }
+
+    // 683 (audit 2026-11-26, W08-21): every open of the editor loaded all the adviser's articles (with their full
+    // text), documents, forms and polls as whole rows, whatever blocks the page had. Each list is now read only when
+    // the page has a block that offers it, and only with the columns the block's picker shows.
+    internal sealed record BlockChoices(
+        List<PollSurvey> SentPolls,
+        List<PollSurvey> VotePolls,
+        List<AgentDocument> Documents,
+        List<WebsiteForm> Forms,
+        List<Article> Articles);
+
+    internal static async Task<BlockChoices> BlockChoicesAsync(IPRODbContext db, int agentId, IEnumerable<WebsiteContentBlock> blocks)
+    {
+        var types = blocks.Select(b => b.BlockType).ToHashSet(StringComparer.Ordinal);
+        var sentPolls = new List<PollSurvey>();
+        var votePolls = new List<PollSurvey>();
+        var documents = new List<AgentDocument>();
+        var forms = new List<WebsiteForm>();
+        var articles = new List<Article>();
+        if (types.Contains(WebsiteBlockTypes.PollResults))
+        {
+            sentPolls = await db.PollSurveys.AsNoTracking()
+                .Where(s => s.AgentUserId == agentId && s.Status != PollSurveyStatus.Draft)
+                .OrderByDescending(s => s.CreatedAt)
+                .Select(s => new PollSurvey { Id = s.Id, AgentUserId = s.AgentUserId, Title = s.Title, Status = s.Status, TotalResponded = s.TotalResponded, CreatedAt = s.CreatedAt })
+                .ToListAsync();
+        }
+        if (types.Contains(WebsiteBlockTypes.PollVote))
+        {
+            // 450: a visitor poll needs no email send at all, only a question -- drafts qualify.
+            votePolls = await db.PollSurveys.AsNoTracking()
+                .Where(s => s.AgentUserId == agentId && db.PollQuestions.Any(q => q.PollSurveyId == s.Id))
+                .OrderByDescending(s => s.CreatedAt)
+                .Select(s => new PollSurvey { Id = s.Id, AgentUserId = s.AgentUserId, Title = s.Title, Status = s.Status, TotalResponded = s.TotalResponded, CreatedAt = s.CreatedAt })
+                .ToListAsync();
+        }
+        if (types.Contains(WebsiteBlockTypes.LeadMagnet))
+        {
+            documents = await db.AgentDocuments.AsNoTracking()
+                .Where(d => d.AgentUserId == agentId)
+                .OrderByDescending(d => d.UploadedAt)
+                .Select(d => new AgentDocument { Id = d.Id, AgentUserId = d.AgentUserId, FileName = d.FileName, UploadedAt = d.UploadedAt })
+                .ToListAsync();
+        }
+        if (types.Contains(WebsiteBlockTypes.Form))
+        {
+            forms = await db.WebsiteForms.AsNoTracking()
+                .Where(f => f.AgentUserId == agentId && f.IsActive)
+                .OrderByDescending(f => f.UpdatedAt)
+                .Select(f => new WebsiteForm { Id = f.Id, AgentUserId = f.AgentUserId, Title = f.Title, IsActive = f.IsActive, UpdatedAt = f.UpdatedAt })
+                .ToListAsync();
+        }
+        if (types.Contains(WebsiteBlockTypes.DidYouKnow) || types.Contains(WebsiteBlockTypes.ArticleContent))
+        {
+            articles = await db.Articles.AsNoTracking()
+                .Where(a => a.AgentUserId == agentId)
+                .OrderByDescending(a => a.UpdatedAt)
+                .Select(a => new Article { Id = a.Id, AgentUserId = a.AgentUserId, Title = a.Title, IsPublished = a.IsPublished, UpdatedAt = a.UpdatedAt })
+                .ToListAsync();
+        }
+        return new BlockChoices(sentPolls, votePolls, documents, forms, articles);
     }
 
     // Shows this page exactly as it will render publicly, using whatever is currently saved -- regardless of

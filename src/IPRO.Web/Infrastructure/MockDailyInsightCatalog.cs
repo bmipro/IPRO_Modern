@@ -32,30 +32,8 @@ public static class MockDailyInsightCatalog
                 "Check in with the Hendersons — no follow-up has been scheduled since their last meeting.",
                 "It's been over 90 days since your last contact.")
         },
-        ["Mortgage"] = new()
-        {
-            ["OverdueFollowUp"] = new Entry(4, 6, 3,
-                "Call David Park first — his pre-approval follow-up is 3 days overdue.",
-                "His rate hold expires in two weeks."),
-            ["StaleLead"] = new Entry(4, 6, 3,
-                "Follow up with Priya Sharma — she inquired about refinancing yesterday.",
-                "Rate-sensitive leads go cold fast — a same-day call makes the difference."),
-            ["NoFollowUp"] = new Entry(4, 6, 3,
-                "Check in with the Alvarez family — no follow-up scheduled since closing.",
-                "A post-closing check-in is a natural opening for a referral ask.")
-        },
-        ["Accountants"] = new()
-        {
-            ["OverdueFollowUp"] = new Entry(3, 4, 5,
-                "Call Robert Kim first — his outstanding tax documents follow-up is 5 days overdue.",
-                "The filing deadline is approaching and his return is still incomplete."),
-            ["StaleLead"] = new Entry(3, 4, 5,
-                "Follow up with Green Valley Bakery — they requested a bookkeeping quote 3 days ago.",
-                "Small business leads often compare a few firms quickly."),
-            ["NoFollowUp"] = new Entry(3, 4, 5,
-                "Check in with Diane Foster — no follow-up scheduled since her annual review.",
-                "A mid-year check-in is a good moment to flag planning opportunities.")
-        },
+        // 683 (audit 2026-11-26, W11-16): a first Mortgage block and a first Accountants block stood here; the two
+        // below assigned the same keys again and silently won, so those lines were never shown. Removed; nothing changes.
         // 494 (2026-09-18): this catalog held ONE vertical, so the preview told an accountant, a
         // mortgage broker and anyone else that "her life insurance policy review is 4 days overdue".
         // Each type now has its own three lines, and Generic is the neutral set any other type gets.

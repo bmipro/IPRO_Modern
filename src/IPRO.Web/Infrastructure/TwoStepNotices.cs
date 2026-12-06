@@ -1,6 +1,7 @@
 using IPRO.DataAccess;
 using IPRO.Email;
 using IPRO.Entities;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 
 namespace IPRO.Web.Infrastructure;
@@ -47,8 +48,15 @@ public sealed class TwoStepNotices : ITwoStepNotices
         }
     }
 
+    // 683 (audit 2026-11-26, W12-15): the notice was sent from a task nobody waited for, so a deploy, a recycle or a crash
+    // before it finished dropped it with no retry: the email people rely on to notice a takeover was best effort. It is now
+    // a Hangfire job (TwoStepNoticeJob), stored before the answer and run by the job server, which survives a restart; the
+    // answer still does not wait for the send. Where no job can be stored (no job client, or the store failed) it is sent in
+    // the background as before rather than not at all. `queuedAtUtc` is when it happened, for the letter that says when.
     public void Queue(TwoStepAccount account, TwoStepNotice notice, string? detail = null)
     {
+        var queuedAtUtc = DateTime.UtcNow;
+        if (TryEnqueue(account, notice, detail, queuedAtUtc)) return;
         _ = Task.Run(async () =>
         {
             try
@@ -58,33 +66,8 @@ public sealed class TwoStepNotices : ITwoStepNotices
                 var logger = services.GetRequiredService<ILogger<TwoStepNotices>>();
                 try
                 {
-                    var person = await PersonAsync(services.GetRequiredService<IPRODbContext>(), account);
-                    if (person == null || string.IsNullOrWhiteSpace(person.Email)) return;
-                    if (notice == TwoStepNotice.TurnedOn && account.IsTeamMember)
-                    {
-                        // 593: the adviser hears too -- a team member's set-up needs their session and inbox only.
-                        var adviser = await PersonAsync(services.GetRequiredService<IPRODbContext>(), TwoStepAccount.Adviser(account.AgentUserId));
-                        if (adviser != null && !string.IsNullOrWhiteSpace(adviser.Email))
-                        {
-                            var told = TwoStepLetters.MemberTurnedOn(adviser, person.FullName, person.Email);
-                            var toldResult = await services.GetRequiredService<IEmailService>().SendDetailedAsync(told.To, told.ToName, told.Subject, told.Html);
-                            if (!toldResult.Success)
-                                logger.LogWarning("Two-step sign-in notice to the adviser of {Account} was not sent: {Message}", Describe(account), toldResult.Message);
-                        }
-                    }
-                    var letter = notice switch
-                    {
-                        TwoStepNotice.TurnedOn => TwoStepLetters.TurnedOn(person, detail ?? TwoStepMethods.App),
-                        TwoStepNotice.TurnedOff => TwoStepLetters.TurnedOff(person),
-                        TwoStepNotice.ResetByOwner => TwoStepLetters.Reset(person, byOwner: true),
-                        TwoStepNotice.RecoveryCodeUsed => TwoStepLetters.RecoveryCodeUsed(person, int.TryParse(detail, out var left) ? left : 0),
-                        TwoStepNotice.EmailChanged when !string.IsNullOrWhiteSpace(detail) => TwoStepLetters.EmailChanged(person, detail),
-                        _ => null
-                    };
-                    if (letter == null) return;
-                    var result = await services.GetRequiredService<IEmailService>().SendDetailedAsync(letter.To, letter.ToName, letter.Subject, letter.Html);
-                    if (!result.Success)
-                        logger.LogWarning("Two-step sign-in notice {Notice} to {Account} was not sent: {Message}", notice, Describe(account), result.Message);
+                    await SendNoticeAsync(services.GetRequiredService<IPRODbContext>(), services.GetRequiredService<IEmailService>(), logger,
+                        account, notice, detail, queuedAtUtc);
                 }
                 catch (Exception ex)
                 {
@@ -96,6 +79,97 @@ public sealed class TwoStepNotices : ITwoStepNotices
                 // As SignInLockNotices.Queue: the scope or the logger itself could not be had.
             }
         });
+    }
+
+    // 683 (audit 2026-11-26, W12-15): sealed with Data Protection, so the job's stored arguments (kept in the job
+    // tables and shown on the Hangfire dashboard) do not hold the previous email address as plain text.
+    public const string DetailPurpose = "IPRO.Web.TwoStepNotice.Detail.v1";
+
+    // True when the notice is stored as a job.
+    private bool TryEnqueue(TwoStepAccount account, TwoStepNotice notice, string? detail, DateTime queuedAtUtc)
+    {
+        try
+        {
+            using var scope = _scopes.CreateScope();
+            var services = scope.ServiceProvider;
+            // 683 (audit 2026-11-26, W12-15): an instance with Jobs:RecurringDisabled runs no job server, so a job stored
+            // there may wait for another instance or for nobody; it sends in the background as before.
+            if (services.GetService<IConfiguration>()?.GetValue<bool>("Jobs:RecurringDisabled") == true) return false;
+            var jobs = services.GetService<Hangfire.IBackgroundJobClient>();
+            if (jobs == null) return false;
+            var sealedDetail = detail;
+            if (notice == TwoStepNotice.EmailChanged && detail != null)
+            {
+                var protection = services.GetService<IDataProtectionProvider>();
+                if (protection == null) return false;
+                sealedDetail = protection.CreateProtector(DetailPurpose).Protect(detail);
+            }
+            var agentUserId = account.AgentUserId;
+            var teamMemberId = account.TeamMemberId;
+            Hangfire.BackgroundJobClientExtensions.Enqueue<TwoStepNoticeJob>(jobs,
+                job => job.RunAsync(agentUserId, teamMemberId, notice, sealedDetail, queuedAtUtc));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                using var scope = _scopes.CreateScope();
+                scope.ServiceProvider.GetService<ILogger<TwoStepNotices>>()?
+                    .LogWarning(ex, "Two-step sign-in notice {Notice} to {Account} could not be stored as a job; it is sent in the background", notice, Describe(account));
+            }
+            catch
+            {
+                // Nothing to log with; the background send below still goes.
+            }
+            return false;
+        }
+    }
+
+    // The notice itself, from the job (TwoStepNoticeJob) or the background send above.
+    public static async Task SendNoticeAsync(IPRODbContext db, IEmailService email, ILogger logger,
+        TwoStepAccount account, TwoStepNotice notice, string? detail, DateTime queuedAtUtc)
+    {
+        var person = await PersonAsync(db, account);
+        if (person == null || string.IsNullOrWhiteSpace(person.Email)) return;
+        if (notice == TwoStepNotice.TurnedOn && account.IsTeamMember)
+        {
+            // 593: the adviser hears too -- a team member's set-up needs their session and inbox only.
+            var adviser = await PersonAsync(db, TwoStepAccount.Adviser(account.AgentUserId));
+            if (adviser != null && !string.IsNullOrWhiteSpace(adviser.Email))
+            {
+                var told = TwoStepLetters.MemberTurnedOn(adviser, person.FullName, person.Email);
+                await SendOneAsync(email, logger, told, "the adviser of " + Describe(account));
+            }
+        }
+        var letter = notice switch
+        {
+            TwoStepNotice.TurnedOn => TwoStepLetters.TurnedOn(person, detail ?? TwoStepMethods.App),
+            TwoStepNotice.TurnedOff => TwoStepLetters.TurnedOff(person),
+            TwoStepNotice.ResetByOwner => TwoStepLetters.Reset(person, byOwner: true),
+            TwoStepNotice.RecoveryCodeUsed => TwoStepLetters.RecoveryCodeUsed(person, int.TryParse(detail, out var left) ? left : 0),
+            // Decision 35 (2026-12-06): the notice to the previous address says when the change was made.
+            TwoStepNotice.EmailChanged when !string.IsNullOrWhiteSpace(detail) => TwoStepLetters.EmailChanged(person, detail, queuedAtUtc),
+            _ => null
+        };
+        if (letter == null) return;
+        await SendOneAsync(email, logger, letter, notice + " to " + Describe(account));
+    }
+
+    // 683 (audit 2026-11-26, W12-15): one letter's send. A send that throws is logged here and not thrown, so a
+    // job retried for it does not send the other letter again; only a database failure above makes the job retry.
+    private static async Task SendOneAsync(IEmailService email, ILogger logger, TwoStepLetters.Letter letter, string what)
+    {
+        try
+        {
+            var result = await email.SendDetailedAsync(letter.To, letter.ToName, letter.Subject, letter.Html);
+            if (!result.Success)
+                logger.LogWarning("Two-step sign-in notice {What} was not sent: {Message}", what, result.Message);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Two-step sign-in notice {What} failed", what);
+        }
     }
 
     public static async Task<TwoStepLetters.Person?> PersonAsync(IPRODbContext db, TwoStepAccount account)

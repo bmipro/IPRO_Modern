@@ -41,8 +41,12 @@ public static class SeedGuard
                 // Another process holds the lock for this seeder right now, or held it recently
                 // and we timed out waiting. Either way it has already seeded (or is about to),
                 // so there is nothing safe for us to do here except leave it alone.
-                logger?.LogInformation(
+                // 683 (audit 2026-11-26, D02-16): this was an Information line, or nothing when no logger was given,
+                // and production keeps Warning and above, so a skipped seeder left no trace. A warning, and one line
+                // on stderr as StartupGuard.RunStepAsync writes, which the container log keeps.
+                logger?.LogWarning(
                     "Seed lock '{Lock}' held by another process; skipping this run.", lockName);
+                Console.Error.WriteLine(SkipLine(lockName));
                 return;
             }
 
@@ -67,6 +71,9 @@ public static class SeedGuard
         command.CommandText = "SELECT GET_LOCK(@name, @timeoutSeconds)";
         AddParameter(command, "@name", $"ipro_seed:{lockName}");
         AddParameter(command, "@timeoutSeconds", (int)LockTimeout.TotalSeconds);
+        // 683 (audit 2026-11-26, W10-14): the same 30-second command default as the wait itself; the command now
+        // outlives the wait, so a busy lock ends in a clean skip rather than a timeout error.
+        command.CommandTimeout = StartupGuard.LockCommandTimeoutSeconds((int)LockTimeout.TotalSeconds);
         var result = await command.ExecuteScalarAsync();
         // MySQL's GET_LOCK returns 1 (acquired), 0 (timed out), or NULL (error). Converting rather
         // than pattern-matching a specific CLR type: whether the driver boxes this as int or long
@@ -75,6 +82,9 @@ public static class SeedGuard
         // at all, since seeding would then just quietly stop happening on every future deploy.
         return result is not null and not DBNull && Convert.ToInt64(result) == 1L;
     }
+
+    public static string SkipLine(string lockName) =>
+        $"[Seed:{lockName}] SKIPPED: another process held the seed lock for {(int)LockTimeout.TotalSeconds}s.";
 
     private static async Task ReleaseAsync(DbConnection connection, string lockName)
     {

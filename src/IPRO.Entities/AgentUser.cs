@@ -55,6 +55,10 @@ public class AgentUser
     // service: no drafts (AiDraftAllowance.TryTakeAsync) and no nightly "why" sentence (AiDailyDigestJob).
     // Written only by SuperAdmin's own statement (AgentsController.SetAiOff); a save of this row never writes it.
     public bool AiDisabled { get; set; }
+    // Decision 36 (2026-12-06, W01-09): when the account was first seen with more active team members than its package's
+    // seats; 14 days on, only the oldest members up to the seats sign in (TeamSeats). Cleared when it is within them again.
+    // Written only by TeamSeats' own statements; a save of this row never writes it (IPRODbContext).
+    public DateTime? TeamOverLimitSince { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? LastLoginAt { get; set; }
     // Null = not on a trial. Set at registration when the picked package is a trial package.

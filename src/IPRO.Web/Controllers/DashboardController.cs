@@ -32,7 +32,7 @@ public class DashboardController : Controller
         var agentTimeZone = await AgentTimeZoneHelper.ResolveForAgentAsync(_db, agentId);
         var today = AgentTimeZoneHelper.FromUtc(DateTime.UtcNow, agentTimeZone).Date;
         ViewBag.ClientCount     = await _clients.GetCountAsync(agentId);
-        ViewBag.NewsletterCount = (await _newsletters.GetByAgentAsync(agentId)).Count();
+        ViewBag.NewsletterCount = await NewsletterCountAsync(_db, agentId);
         ViewBag.Website         = await _websites.GetByAgentIdAsync(agentId);
         ViewBag.OwnWebsite      = await OwnWebsitePreference.GetAsync(_db, agentId);   // 646
         ViewBag.Subscription    = await _billing.GetActiveSubscriptionAsync(agentId);
@@ -46,9 +46,7 @@ public class DashboardController : Controller
         var featureAccess = (Dictionary<string, PackageFeatureAccess>)ViewBag.FeatureAccess;
         if (featureAccess.TryGetValue(PackageFeatureCodes.ClientInvoicing, out var invoicing) && invoicing.IsIncluded)
         {
-            var glanceInvoices = await _db.ClientInvoices.AsNoTracking()
-                .Where(i => i.AgentUserId == agentId && i.DocumentType == ClientInvoiceDocumentType.Invoice)
-                .ToListAsync();
+            var glanceInvoices = await GlanceInvoicesAsync(_db, agentId);
             ViewBag.Glance = ClientInvoiceGlance.From(glanceInvoices, today, agentTimeZone);
         }
         var dailyInsight = await _db.AgentDailyInsights.AsNoTracking().FirstOrDefaultAsync(i => i.AgentUserId == agentId);
@@ -124,6 +122,31 @@ public class DashboardController : Controller
         ViewBag.ReferralSummary = await ReferralProgram.SummaryAsync(_db, agentId);
         return View();
     }
+
+    // 683 (audit 2026-11-26, W02-15): the card's number loaded every newsletter the adviser ever wrote, each with
+    // its whole HTML body, only to count them; the database counts them now.
+    internal static Task<int> NewsletterCountAsync(IPRODbContext db, int agentId) =>
+        db.NewsLetters.CountAsync(n => n.AgentUserId == agentId);
+
+    // 683 (audit 2026-11-26, W02-15): the money glance loaded every invoice whole (notes, tokens, discounts) on each
+    // visit; it reads only the columns ClientInvoiceGlance.From uses, so the numbers stay the same.
+    internal static Task<List<ClientInvoice>> GlanceInvoicesAsync(IPRODbContext db, int agentId) =>
+        db.ClientInvoices.AsNoTracking()
+            .Where(i => i.AgentUserId == agentId && i.DocumentType == ClientInvoiceDocumentType.Invoice)
+            .Select(i => new ClientInvoice
+            {
+                Id = i.Id,
+                AgentUserId = i.AgentUserId,
+                ClientId = i.ClientId,
+                DocumentType = i.DocumentType,
+                Status = i.Status,
+                IssueDate = i.IssueDate,
+                DueDate = i.DueDate,
+                Currency = i.Currency,
+                Total = i.Total,
+                PaidAt = i.PaidAt
+            })
+            .ToListAsync();
 
     // 683 (audit 2026-11-26, W02-10): the card counted every later follow-up while its View Upcoming link opens
     // the next 7 days (ClientsController.FollowUpQueue, "upcoming"); the number now counts what the link lists.

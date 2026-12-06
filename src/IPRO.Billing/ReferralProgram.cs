@@ -361,8 +361,11 @@ public static class ReferralProgram
             // billing, a cycle after the first payment, the friend still subscribed. Any two paid invoices counted, so an
             // upgrade's prorated charge late in the first month earned the reward for one month paid. The website setup
             // fee paid at a switch (WebsiteSetupFee) is not a renewal either.
+            // 683 (audit 2026-11-26, PAY-8): only the friend's own paid invoices are looked at; every setup-fee line on the
+            // platform was read for each referral, every hour.
+            var paidIds = paid.Select(i => i.Id).ToList();
             var setupFeeInvoices = await db.InvoiceLineItems.AsNoTracking()
-                .Where(l => l.Description == PayPalBillingService.WebsiteSetupFeeLine)
+                .Where(l => l.Description == PayPalBillingService.WebsiteSetupFeeLine && paidIds.Contains(l.InvoiceId))
                 .Select(l => l.InvoiceId)
                 .ToListAsync();
             // 683 (audit 2026-11-26, PAY-6): only the gift subscription's own invoices counted, so a friend who upgraded,
@@ -513,9 +516,14 @@ public static class ReferralProgram
         var friendSubscription = await db.Billings.AsNoTracking()
             .Where(b => b.AgentUserId == r.FriendAgentUserId && b.Status == BillingStatus.Active && b.PayPalSubscriptionId != "")
             .OrderByDescending(b => b.StartDate).Select(b => b.PayPalSubscriptionId).FirstOrDefaultAsync();
+        // 683 (audit 2026-11-26, B01-15): the referrer's subscription they pay on: the Active one, else the newest that
+        // was ever paid. The newest row with any PayPal id could be a checkout the referrer abandoned, which PayPal gives
+        // no payer for (the block was skipped) or does not know at all (the reward waited for ever).
         var referrerSubscription = await db.Billings.AsNoTracking()
-            .Where(b => b.AgentUserId == r.AgentUserId && b.PayPalSubscriptionId != "")
-            .OrderByDescending(b => b.CreatedAt).Select(b => b.PayPalSubscriptionId).FirstOrDefaultAsync();
+            .Where(b => b.AgentUserId == r.AgentUserId && b.PayPalSubscriptionId != ""
+                        && (b.Status == BillingStatus.Active || db.Invoices.Any(i => i.BillingId == b.Id && i.IsPaid)))
+            .OrderByDescending(b => b.Status == BillingStatus.Active).ThenByDescending(b => b.CreatedAt)
+            .Select(b => b.PayPalSubscriptionId).FirstOrDefaultAsync();
         if (string.IsNullOrWhiteSpace(friendSubscription) || string.IsNullOrWhiteSpace(referrerSubscription)) return false;
 
         var friendPayer = await payers.PayerAsync(friendSubscription);
@@ -661,17 +669,41 @@ public static class ReferralProgram
 
     // Refunded at PayPal (the owner's step): the reward is paid, a credit note number is issued. The "paid" email is
     // the caller's to send (ReferralEmails.Paid), then it records PaidEmailSentAt.
+    // 683 (audit 2026-11-26, A02-11, B01-16): the reward is claimed (Earned -> Paid) by one conditional UPDATE and its
+    // credit note numbered in the same transaction, as CreditNotes.MarkRefundedAsync does. It read the Earned row, took
+    // a number in a transaction of its own, then saved: two presses (or two admins) each took a number, the sequence
+    // had a gap, and the email could name a number no row kept. The refund id is clipped to its column's 200.
     public static async Task<Referral?> MarkPaidAsync(IPRODbContext db, int referralId, string refundTransactionId, DateTime now)
     {
-        var r = await db.Referrals.FirstOrDefaultAsync(x => x.Id == referralId && x.Stage == ReferralStages.Earned && x.RefundPlan != "");
-        if (r == null || string.IsNullOrWhiteSpace(refundTransactionId)) return null;
-        r.CreditNoteNumber = await NextCreditNoteNumberAsync(db, now);
-        r.Stage = ReferralStages.Paid;
-        r.PaidAt = now;
-        r.RefundTransactionId = refundTransactionId.Trim();
-        r.UpdatedAt = now;
-        await db.SaveChangesAsync();
-        return r;
+        var refundId = (refundTransactionId ?? string.Empty).Trim();
+        if (refundId.Length == 0) return null;
+        if (refundId.Length > 200) refundId = refundId[..200];
+        if (!await db.Referrals.AsNoTracking().AnyAsync(x => x.Id == referralId && x.Stage == ReferralStages.Earned && x.RefundPlan != "")) return null;
+
+        // The year's counter row exists before the transaction opens (NumberSequences.EnsureSeededAsync says why).
+        await EnsureCreditNoteSequenceAsync(db, now);
+
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var claimed = await db.Referrals
+            .Where(x => x.Id == referralId && x.Stage == ReferralStages.Earned && x.RefundPlan != "" && x.CreditNoteNumber == "")
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.Stage, ReferralStages.Paid)
+                .SetProperty(x => x.PaidAt, (DateTime?)now)
+                .SetProperty(x => x.RefundTransactionId, refundId)
+                .SetProperty(x => x.UpdatedAt, now));
+        if (claimed == 0)
+        {
+            await transaction.RollbackAsync();
+            return null;
+        }
+        var number = await NextCreditNoteNumberAsync(db, now);
+        var numbered = await db.Referrals
+            .Where(x => x.Id == referralId && x.Stage == ReferralStages.Paid && x.CreditNoteNumber == "")
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.CreditNoteNumber, number));
+        if (numbered != 1)
+            throw new InvalidOperationException($"Referral {referralId} lost its claim before credit note {number} was written; nothing was marked.");
+        await transaction.CommitAsync();
+        return await db.Referrals.AsNoTracking().FirstAsync(x => x.Id == referralId);
     }
 
     public static async Task<Referral?> VoidAsync(IPRODbContext db, int referralId, string reason, string by, DateTime now)

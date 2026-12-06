@@ -38,6 +38,8 @@ public class TeamController : Controller
             .ToList();
         ViewBag.SeatLimit = await ResolveSeatLimitAsync();
         ViewBag.ActiveCount = members.Count(m => m.IsActive);
+        // Decision 36 (2026-12-06): members above the package's seats are shown in red, with the day sign-in stops for them.
+        ViewBag.Seats = await IPRO.Web.Infrastructure.TeamSeats.CheckAsync(_uow.Context, AgentId, DateTime.UtcNow);
         ViewBag.AgentTimeZone = (await _uow.AgentUsers.GetByIdAsync(AgentId))?.TimeZone;
         // 593: whose two-step sign-in is on (the Reset button is offered for those), and whose is held.
         var twoStep = await _uow.Context.TwoStepSignIns.AsNoTracking()
@@ -329,18 +331,8 @@ public class TeamController : Controller
         }
     }
 
-    private async Task<int> ResolveSeatLimitAsync()
-    {
-        // Same resolution the Profile page uses: the ACTIVE billing row is the authority on the
-        // agent's current package, with the signup-time PackageId as the fallback.
-        var activeBilling = await _uow.Billings.FirstOrDefaultAsync(b =>
-            b.AgentUserId == AgentId && b.Status == BillingStatus.Active);
-        var agent = await _uow.AgentUsers.GetByIdAsync(AgentId);
-        var billingRuleId = activeBilling?.BillingRuleId ?? agent?.PackageId ?? 0;
-        if (billingRuleId == 0) return 0;
-
-        var feature = await _uow.PackageFeatures.FirstOrDefaultAsync(f =>
-            f.BillingRuleId == billingRuleId && f.FeatureCode == PackageFeatureCodes.TeamMembers);
-        return feature is { IsIncluded: true } ? feature.LimitValue ?? 0 : 0;
-    }
+    // Same resolution the Profile page uses: the ACTIVE billing row is the authority on the agent's current package, with
+    // the signup-time PackageId as the fallback. Decision 36 (2026-12-06): one place (TeamSeats), so the seats Add counts
+    // against are the seats the sign-in counts against.
+    private Task<int> ResolveSeatLimitAsync() => IPRO.Web.Infrastructure.TeamSeats.LimitAsync(_uow.Context, AgentId);
 }

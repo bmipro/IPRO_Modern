@@ -14,6 +14,9 @@ public class TestimonialRequestController : Controller
 
     public TestimonialRequestController(IPRODbContext db) => _db = db;
 
+    internal const int BodyMaxLength = 4000;
+    internal const string TooLongMessage = "Please keep your testimonial to 4,000 characters or fewer.";
+
     [HttpGet("{token}")]
     public async Task<IActionResult> Show(string token)
     {
@@ -39,6 +42,16 @@ public class TestimonialRequestController : Controller
         if (submission == null) return NotFound();
 
         body = body?.Trim() ?? string.Empty;
+        // 683 (audit 2026-11-26, W03-29): the 4,000-character limit was the box's alone (maxlength in Show.cshtml), so a
+        // post made without the page could store any length on this public address. A line break counts once here,
+        // as the browser counts it. The page comes back with the text and a message; nothing is saved.
+        if (string.IsNullOrWhiteSpace(submission.Body) && body.Replace("\r\n", "\n").Length > BodyMaxLength)
+        {
+            ViewBag.Agent = await _db.AgentUsers.AsNoTracking().FirstOrDefaultAsync(a => a.Id == submission.AgentUserId);
+            ViewBag.Error = TooLongMessage;
+            ViewBag.Body = body.Length > BodyMaxLength * 2 ? body[..(BodyMaxLength * 2)] : body;   // review: a hand-made post of megabytes is not sent back whole
+            return View(nameof(Show), submission);
+        }
         if (string.IsNullOrWhiteSpace(submission.Body) && !string.IsNullOrWhiteSpace(body) && consentGiven)
         {
             submission.Body = body;

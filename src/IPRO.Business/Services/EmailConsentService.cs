@@ -404,6 +404,25 @@ public class EmailConsentService : IEmailConsentService
         var token = Convert.ToBase64String(bytes)
             .Replace("+", "-").Replace("/", "_").TrimEnd('=');
 
+        // 683 (audit 2026-11-26, L01-11): the token is written only where the row has none yet, and the stored one is
+        // what this email uses. Two senders mailing one client for the first time at once each made a token and each
+        // saved it; the later save won, and the email carrying the other had an unsubscribe link and a one-click
+        // header that opened nothing.
+        if (client.Id > 0)
+        {
+            var written = await _db.Clients
+                .Where(c => c.Id == client.Id && c.EmailPreferencesToken == string.Empty)
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.EmailPreferencesToken, token));
+            if (written == 0)
+            {
+                var stored = await _db.Clients.AsNoTracking()
+                    .Where(c => c.Id == client.Id)
+                    .Select(c => c.EmailPreferencesToken)
+                    .FirstOrDefaultAsync();
+                if (!string.IsNullOrWhiteSpace(stored)) token = stored;
+            }
+        }
+
         client.EmailPreferencesToken = token;
         client.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();

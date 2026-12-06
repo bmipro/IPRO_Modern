@@ -218,6 +218,15 @@ public class RecurringInvoicesController : Controller
         var schedule = await _db.RecurringInvoiceSchedules.FirstOrDefaultAsync(s => s.Id == id && s.AgentUserId == AgentId);
         if (schedule == null) return NotFound();
 
+        // 683 (audit 2026-11-26, PAY-9): a schedule the job paused for its days to pay (RecurringScheduleRules.ParkReason)
+        // was switched back on, the adviser told "resumed", and the job paused it again within the hour without a word.
+        // The same rule is checked here; the adviser is told what to change, and the schedule stays paused.
+        if (IPRO.Business.Services.RecurringScheduleRules.DueProblem(schedule.DueInDays) is { } dueProblem)
+        {
+            TempData["Error"] = $"This schedule cannot restart yet. {dueProblem} Edit the schedule to change it, then resume it.";
+            return RedirectToAction(nameof(Index));
+        }
+
         // 683 (W04-03): the periods missed while it was paused are not billed. The next invoice is the schedule's
         // next date from the adviser's own today (RecurringClientInvoiceJob.NextRunOnOrAfter says what went wrong).
         var zone = await _db.AgentUsers.AsNoTracking().Where(a => a.Id == AgentId).Select(a => a.TimeZone).FirstOrDefaultAsync();

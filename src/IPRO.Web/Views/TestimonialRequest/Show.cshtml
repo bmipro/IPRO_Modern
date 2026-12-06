@@ -6,6 +6,9 @@
     var alreadySubmitted = !string.IsNullOrWhiteSpace(Model.Body);
     // 661: the professional's Google review link, offered after the testimonial when they turned it on.
     var googleReviewUrl = ViewBag.GoogleReviewUrl as string;
+    // 683 (audit 2026-11-26, W03-29): a text over the limit comes back with its words and a message.
+    var formError = ViewBag.Error as string;
+    var typedBody = ViewBag.Body as string;
 }
 <!doctype html>
 <html lang="en">
@@ -66,6 +69,7 @@
       resize: vertical;
     }
     .body-label { display: block; margin: 0 0 6px; font-weight: 700; }
+    .form-error { margin: 0 0 12px; padding: 10px 12px; border: 1px solid #b42318; border-radius: 6px; color: #b42318; background: #fef3f2; }
     label.consent {
       display: flex;
       align-items: flex-start;
@@ -130,7 +134,11 @@
           @Html.AntiForgeryToken()
           @* 578: a label, not only a placeholder that disappears as the visitor types (WCAG 3.3.2). *@
           <label for="testimonial-body" class="body-label">Your testimonial</label>
-          <textarea id="testimonial-body" name="body" placeholder="Share a few words about your experience..." required maxlength="4000"></textarea>
+          @if (!string.IsNullOrWhiteSpace(formError))
+          {
+            <p class="form-error" role="alert">@formError</p>
+          }
+          <textarea id="testimonial-body" name="body" placeholder="Share a few words about your experience..." required maxlength="4000">@typedBody</textarea>
           <label class="consent">
             <input type="checkbox" name="consentGiven" value="true" required />
             <span>I agree that @companyName may review, edit for length, and publish this testimonial on their website.</span>

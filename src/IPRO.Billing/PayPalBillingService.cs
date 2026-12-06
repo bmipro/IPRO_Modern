@@ -1173,6 +1173,20 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
             ? PrepaidValue.AnnualCancel(subscription.Amount, monthlyNetAtPurchase, taxRate, cycleStart, now)
             : PrepaidValue.MonthlyCancel(paidThroughEnd, now);
 
+        // 683 (audit 2026-11-26, B01-12): a re-subscription that starts when time already paid for runs out
+        // (CreateSubscriptionAsync: its start is an earlier cancelled row's PaidThroughAt, grace days included) and is
+        // cancelled before it ever billed got the grace days again on top: each new approval and cancel added two free
+        // days. When an earlier row already covers the time up to this one's start (a day's leeway for the start PayPal
+        // reports), the start is where access ends.
+        if (neverBilledThisCycle && paidThroughEnd > now && outcome.PaidThroughAt > paidThroughEnd
+            && await _db.Billings.AsNoTracking().AnyAsync(b =>
+                b.AgentUserId == subscription.AgentUserId && b.Id != subscription.Id
+                && (b.Status == BillingStatus.Cancelled || b.Status == BillingStatus.Expired)
+                && b.PaidThroughAt != null && b.PaidThroughAt >= paidThroughEnd.AddDays(-1)))
+        {
+            outcome = outcome with { PaidThroughAt = paidThroughEnd };
+        }
+
         var crossRowNote = string.Empty;
         if (subscription.Period == BillingPeriod.Annually && !neverBilledThisCycle && outcome.RefundNet > 0m)
         {

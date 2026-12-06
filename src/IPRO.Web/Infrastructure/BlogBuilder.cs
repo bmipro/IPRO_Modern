@@ -34,6 +34,20 @@ public static class BlogBuilder
             .Where(a => a.AgentUserId == agentUserId && a.IsPublished)
             .OrderByDescending(a => a.PublishedAt ?? a.CreatedAt)
             .Take(maxCount)
+            // 683 (audit 2026-11-26, W11-14): the list loaded each post's whole body (Content) though the three
+            // designs show only the title, summary, picture and date; the body is read only for the one post opened.
+            .Select(a => new Article
+            {
+                Id = a.Id,
+                AgentUserId = a.AgentUserId,
+                Title = a.Title,
+                Summary = a.Summary,
+                ImageUrl = a.ImageUrl,
+                ImageDescription = a.ImageDescription,
+                IsPublished = a.IsPublished,
+                PublishedAt = a.PublishedAt,
+                CreatedAt = a.CreatedAt
+            })
             .ToListAsync();
 
         Article? selected = null;

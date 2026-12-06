@@ -204,7 +204,7 @@ public class ClientInvoicesController : Controller
         ViewBag.Quarter = period.Quarter;
         ViewBag.PeriodLabel = period.Label;
         ViewBag.Company = await _db.AgentUsers.AsNoTracking().Where(a => a.Id == AgentId).Select(a => a.CompanyName).FirstOrDefaultAsync() ?? string.Empty;
-        return View(ClientInvoiceStatement.From(await StatementInvoicesAsync(), period.From, period.To, zone));
+        return View(await StatementAsync(period.From, period.To, zone));
     }
 
     // The statement's rows as a file, one invoice per row.
@@ -215,7 +215,7 @@ public class ClientInvoicesController : Controller
 
         var (zone, today) = await AgentDayAsync();
         var period = StatementPeriod(year, month, quarter, today);
-        var statement = ClientInvoiceStatement.From(await StatementInvoicesAsync(), period.From, period.To, zone);
+        var statement = await StatementAsync(period.From, period.To, zone);
 
         var csv = new StringBuilder();
         csv.AppendLine("Document #,Client,Issue Date,Due Date,Status,Subtotal,Tax Region,Tax Rate,Tax,Total,Currency,Paid On,Paid Method");
@@ -286,7 +286,8 @@ public class ClientInvoicesController : Controller
                     CsvEscape((invoice.DueDate ?? invoice.IssueDate).ToString("yyyy-MM-dd")),
                     CsvEscape(invoice.Total.ToString("0.00")),
                     string.Empty,
-                    CsvEscape(description),
+                    // Decision 38 (2026-12-06): the adviser's own line text goes to Xero exactly as typed.
+                    AdviserText(description),
                     CsvEscape(quantity),
                     CsvEscape(unitAmount),
                     CsvEscape(discountPercent),
@@ -340,11 +341,91 @@ public class ClientInvoicesController : Controller
         return (monthFrom, monthTo, null, monthFrom.ToString("MMMM yyyy"), $"{y}-{m:00}");
     }
 
-    private async Task<List<ClientInvoice>> StatementInvoicesAsync() =>
-        await _db.ClientInvoices.AsNoTracking()
+    // 683 (audit 2026-11-26, W04-17): the statement and its file read every invoice the adviser ever made, with its
+    // client, on each visit. They now read only what the period can show: issued in it, paid in it, or issued by its
+    // end and not paid by then (still owed). Payment times are read a day either side, which covers every time zone;
+    // ClientInvoiceStatement still decides each day in the adviser's own zone, so every figure is the same as before.
+    private async Task<ClientInvoiceStatement> StatementAsync(DateTime from, DateTime to, string? zone)
+    {
+        var start = from.Date;
+        var dayAfter = to.Date.AddDays(1);
+        var paidFrom = start.AddDays(-1);
+        var paidBefore = dayAfter.AddDays(1);
+        var paidAfterEnd = dayAfter.AddDays(-1);
+        var invoices = await _db.ClientInvoices.AsNoTracking()
             .Include(i => i.Client)
-            .Where(i => i.AgentUserId == AgentId && i.DocumentType == ClientInvoiceDocumentType.Invoice)
+            .Where(i => i.AgentUserId == AgentId && i.DocumentType == ClientInvoiceDocumentType.Invoice
+                        && (i.Status == ClientInvoiceStatus.Sent || i.Status == ClientInvoiceStatus.Approved || i.Status == ClientInvoiceStatus.Paid)
+                        && ((i.IssueDate >= start && i.IssueDate < dayAfter)
+                            || (i.Status == ClientInvoiceStatus.Paid && i.PaidAt != null && i.PaidAt >= paidFrom && i.PaidAt < paidBefore)
+                            || (i.IssueDate < dayAfter && (i.Status != ClientInvoiceStatus.Paid || i.PaidAt == null || i.PaidAt >= paidAfterEnd))))
             .ToListAsync();
+        var statement = ClientInvoiceStatement.From(invoices, from, to, zone);
+        // The currency is still the one most of the adviser's invoices are in, counted in the database.
+        var (currency, _) = await MainCurrencyAsync(_db.ClientInvoices.AsNoTracking()
+            .Where(i => i.AgentUserId == AgentId && i.DocumentType == ClientInvoiceDocumentType.Invoice));
+        return new ClientInvoiceStatement
+        {
+            Start = statement.Start,
+            End = statement.End,
+            Currency = currency,
+            Invoiced = statement.Invoiced,
+            InvoicedSubtotal = statement.InvoicedSubtotal,
+            InvoicedTax = statement.InvoicedTax,
+            InvoicedTotal = statement.InvoicedTotal,
+            TaxByRate = statement.TaxByRate,
+            Received = statement.Received,
+            ReceivedTotal = statement.ReceivedTotal,
+            OwedAtEnd = statement.OwedAtEnd,
+            OwedAtEndCount = statement.OwedAtEndCount
+        };
+    }
+
+    // 683 (audit 2026-11-26, W04-17): the glance read every invoice the adviser ever made on each visit to the list. It
+    // now reads the ones it adds up (unpaid ones, and those paid within the last year, the furthest back the average
+    // to pay looks, with a day to spare for time zones) and counts the rest in the database. The numbers are the same.
+    private async Task<ClientInvoiceGlance> GlanceAsync(DateTime today, string? zone)
+    {
+        var money = _db.ClientInvoices.AsNoTracking()
+            .Where(i => i.AgentUserId == AgentId && i.DocumentType == ClientInvoiceDocumentType.Invoice
+                        && i.Status != ClientInvoiceStatus.Void && i.Status != ClientInvoiceStatus.Draft);
+        var paidSince = today.Date.AddYears(-1).AddDays(-1);
+        var counted = await money
+            .Where(i => i.Status == ClientInvoiceStatus.Sent || i.Status == ClientInvoiceStatus.Approved
+                        || (i.Status == ClientInvoiceStatus.Paid && i.PaidAt != null && i.PaidAt >= paidSince))
+            .ToListAsync();
+        var glance = ClientInvoiceGlance.From(counted, today, zone);
+        var (currency, invoiceCount) = await MainCurrencyAsync(money);
+        return new ClientInvoiceGlance
+        {
+            Currency = currency,
+            Outstanding = glance.Outstanding,
+            OutstandingCount = glance.OutstandingCount,
+            Overdue = glance.Overdue,
+            OverdueCount = glance.OverdueCount,
+            PaidThisMonth = glance.PaidThisMonth,
+            PaidThisMonthCount = glance.PaidThisMonthCount,
+            PaidLastMonth = glance.PaidLastMonth,
+            PaidLastMonthCount = glance.PaidLastMonthCount,
+            AverageDaysToPay = glance.AverageDaysToPay,
+            PaidInLastYearCount = glance.PaidInLastYearCount,
+            InvoiceCount = invoiceCount
+        };
+    }
+
+    // The currency most of these invoices are in (blank counts as CAD, as the glance and the statement read it), and
+    // how many invoices there are: one grouped count in the database instead of every row.
+    private static async Task<(string Currency, int Count)> MainCurrencyAsync(IQueryable<ClientInvoice> invoices)
+    {
+        var counts = await invoices.GroupBy(i => i.Currency).Select(g => new { g.Key, Count = g.Count() }).ToListAsync();
+        var currency = counts
+            .GroupBy(c => string.IsNullOrWhiteSpace(c.Key) ? "CAD" : c.Key.Trim())
+            .Select(g => (Key: g.Key, Count: g.Sum(c => c.Count)))
+            .OrderByDescending(g => g.Count).ThenBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => g.Key)
+            .FirstOrDefault() ?? "CAD";
+        return (currency, counts.Sum(c => c.Count));
+    }
 
     public async Task<IActionResult> Index(string documentType = "all", string status = "all", int? clientId = null, string? search = null, int page = 1)
     {
@@ -369,10 +450,7 @@ public class ClientInvoicesController : Controller
 
         // 523: the adviser's money at a glance -- every invoice of theirs, read in their own day
         // (INVARIANTS rule 10), whatever filter the list below is showing.
-        var glanceInvoices = await _db.ClientInvoices.AsNoTracking()
-            .Where(i => i.AgentUserId == AgentId && i.DocumentType == ClientInvoiceDocumentType.Invoice)
-            .ToListAsync();
-        ViewBag.Glance = ClientInvoiceGlance.From(glanceInvoices, glanceToday, glanceZone);
+        ViewBag.Glance = await GlanceAsync(glanceToday, glanceZone);
         ViewBag.Clients = await _db.Clients.AsNoTracking().Where(c => c.AgentUserId == AgentId).OrderBy(c => c.LastName).ThenBy(c => c.FirstName).ToListAsync();
 
         var invoices = await query
@@ -513,7 +591,8 @@ public class ClientInvoicesController : Controller
                     CsvEscape(invoice.DueDate?.ToString("yyyy-MM-dd") ?? string.Empty),
                     CsvEscape(terms),
                     CsvEscape("Services"),
-                    CsvEscape(row.Description),
+                    // Decision 38 (2026-12-06): the adviser's own line text goes to QuickBooks exactly as typed.
+                    AdviserText(row.Description),
                     CsvEscape(row.Quantity),
                     CsvEscape(row.Rate),
                     CsvEscape(row.Amount.ToString("0.00")),
@@ -1066,6 +1145,10 @@ public class ClientInvoicesController : Controller
 
     // 678 (audit E-3): formula cells neutralized too (CsvCell).
     private static string CsvEscape(string? value) => IPRO.Utility.CsvCell.Escape(value);
+
+    // Decision 38 (2026-12-06): an invoice line description only the adviser types (ApplyLineItems here, copied by the
+    // recurring job from the adviser's schedule), kept as typed in the Xero and QuickBooks files; still CSV-quoted.
+    private static string AdviserText(string? value) => IPRO.Utility.CsvCell.QuoteOnly(value);
 
     private async Task<IActionResult?> RequireClientInvoicingAccessAsync()
     {

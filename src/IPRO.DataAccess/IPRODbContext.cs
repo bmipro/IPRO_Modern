@@ -203,6 +203,9 @@ public class IPRODbContext : DbContext
         {
             e.HasIndex(d => d.DomainName).IsUnique();
             e.HasIndex(d => new { d.AgentUserId, d.IsPrimary });
+            // 683 (audit 2026-11-26, W07-09): every public request finds its website by host in these two columns too.
+            e.HasIndex(d => d.RootDomain);
+            e.HasIndex(d => d.WwwDomain);
             e.Property(d => d.DomainName).HasMaxLength(255).IsRequired();
             e.Property(d => d.RootDomain).HasMaxLength(255);
             e.Property(d => d.WwwDomain).HasMaxLength(255);
@@ -654,6 +657,10 @@ public class IPRODbContext : DbContext
         modelBuilder.Entity<AgentDocument>().HasIndex(x => x.AgentUserId);
         modelBuilder.Entity<SocialPostDraft>().HasIndex(x => x.AgentUserId);
         modelBuilder.Entity<TestimonialSubmission>().HasIndex(x => x.AgentUserId);
+        // 683 (audit 2026-11-26, W03-29): the token the public testimonial page looks up, under the name
+        // StartupSchemaRepair.EnsureTestimonialSubmissionSchemaAsync gives it; 80 is the column's size there (an index
+        // cannot be made on the longtext an unsized string would be).
+        modelBuilder.Entity<TestimonialSubmission>(e => { e.Property(x => x.RequestToken).HasMaxLength(80); e.HasIndex(x => x.RequestToken); });
         modelBuilder.Entity<ClientInvoiceEmail>().HasIndex(x => x.AgentUserId);
         modelBuilder.Entity<Invoice>().HasIndex(x => x.AgentUserId);
         modelBuilder.Entity<GoogleCalendarConnection>().HasIndex(x => x.AgentUserId);
@@ -693,6 +700,7 @@ public class IPRODbContext : DbContext
             e.HasIndex(r => r.TokenHash).IsUnique();
             e.HasIndex(r => new { r.ClientId, r.Kind, r.CreatedAt });
             e.HasIndex(r => r.AgentUserId);
+            e.HasIndex(r => new { r.AgentUserId, r.CreatedAt });   // 683 (EML-8): the hourly count per adviser
         });
 
         // 646: keep my own website; its own table, for AgentFollowUpReminder's reason above.
@@ -878,6 +886,9 @@ public class IPRODbContext : DbContext
             // statement (AgentsController.SetAiOff). A whole-row save of an adviser loaded before the switch was
             // set would put the old value back and turn AI on again.
             e.Property(u => u.AiDisabled).Metadata.SetAfterSaveBehavior(Microsoft.EntityFrameworkCore.Metadata.PropertySaveBehavior.Ignore);
+            // Decision 36 (2026-12-06): TeamSeats' own statements set and clear it; a whole-row save of an adviser loaded
+            // earlier (Profile, SuperAdmin's Edit) must not put an old value back.
+            e.Property(u => u.TeamOverLimitSince).Metadata.SetAfterSaveBehavior(Microsoft.EntityFrameworkCore.Metadata.PropertySaveBehavior.Ignore);
         });
         modelBuilder.Entity<TeamMember>(e =>
         {
@@ -1092,6 +1103,10 @@ public class IPRODbContext : DbContext
         {
             e.HasIndex(x => new { x.AgentUserId, x.Status, x.NextSendAt });
             e.HasIndex(x => new { x.DripCampaignId, x.ClientId, x.Status });
+            // 683 (audit 2026-11-26, W05-20): the unsubscribe link finds its enrollment by token; production's column is
+            // varchar(80) (EnsureDripCampaignEnrollmentSchemaAsync), and an index needs the length here too.
+            e.Property(x => x.UnsubscribeToken).HasMaxLength(80);
+            e.HasIndex(x => x.UnsubscribeToken);
             e.Property(x => x.LastError).HasMaxLength(1000);
 
             e.HasOne(x => x.AgentUser)

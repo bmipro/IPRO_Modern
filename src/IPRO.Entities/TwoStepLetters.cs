@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using System.Globalization;
 
 namespace IPRO.Entities;
 
@@ -111,14 +112,36 @@ public static class TwoStepLetters
     public const string EmailChangedSubject = "The login email of your iPro account was changed";
 
     // To the OLD address: from now on reset links and emailed codes go to the new one.
-    public static Letter EmailChanged(Person person, string oldEmail)
+    // Decision 35 (2026-12-06): it says when (`changedAtUtc`, on the Eastern clock), and is sent when iPro support changes the
+    // address in SuperAdmin too (`bySupport`). It cannot be turned off, and shows the new address masked only.
+    public static Letter EmailChanged(Person person, string oldEmail, DateTime? changedAtUtc = null, bool bySupport = false)
     {
+        var changed = changedAtUtc is { } at ? $"was changed on {EasternTime(at)}" : "was just changed";
         var letter = Make(person, EmailChangedSubject, new[]
         {
-            $"The login email of your iPro account was just changed from this address to {WebUtility.HtmlEncode(MaskedEmail(person.Email))}. Password resets and emailed sign-in codes now go there.",
-            $"If you did not do this, call iPro support right away at {SupportPhone}."
+            $"The login email of your iPro account {changed}{(bySupport ? " by iPro support" : string.Empty)}, from this address to {WebUtility.HtmlEncode(MaskedEmail(person.Email))}. Password resets and emailed sign-in codes now go there.",
+            bySupport
+                ? $"If you did not ask iPro support for this, call iPro support right away at {SupportPhone}."
+                : $"If you did not do this, call iPro support right away at {SupportPhone}."
         });
         return letter with { To = oldEmail.Trim() };
+    }
+
+    // "July 4, 2026 at 12:00 PM Eastern time"; on a machine without the Eastern zone, the UTC time, labelled UTC.
+    public static string EasternTime(DateTime utc)
+    {
+        var at = DateTime.SpecifyKind(utc, DateTimeKind.Utc);
+        foreach (var id in new[] { "America/Toronto", "Eastern Standard Time" })
+        {
+            try
+            {
+                var local = TimeZoneInfo.ConvertTimeFromUtc(at, TimeZoneInfo.FindSystemTimeZoneById(id));
+                return local.ToString("MMMM d, yyyy 'at' h:mm tt", CultureInfo.InvariantCulture) + " Eastern time";
+            }
+            catch (TimeZoneNotFoundException) { }
+            catch (InvalidTimeZoneException) { }
+        }
+        return at.ToString("MMMM d, yyyy 'at' h:mm tt", CultureInfo.InvariantCulture) + " UTC";
     }
 
     private static string MaskedEmail(string email)

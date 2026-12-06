@@ -5,6 +5,8 @@
     Layout = null;
     var tokenValid = ViewBag.TokenValid is bool b && b;
     var memberName = ViewBag.MemberName as string ?? "";
+    // Decision 36 (2026-12-06): the member is above the account's seats; the link stays unused.
+    var seatRefusal = ViewBag.SeatRefusal as string;
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -32,6 +34,12 @@ button{width:100%;margin-top:22px;height:44px;border:0;border-radius:6px;backgro
 {
   <h1>Link Invalid or Expired</h1>
   <p>This sign-in link has been used, has run out (it works for an hour), or a newer one was sent. Ask the account owner to send you a new one from My Team.</p>
+  <a class="back" href="/Account/Login">Go to Sign In</a>
+}
+else if (!string.IsNullOrEmpty(seatRefusal))
+{
+  <h1>Sign-in Paused</h1>
+  <p>@seatRefusal</p>
   <a class="back" href="/Account/Login">Go to Sign In</a>
 }
 else

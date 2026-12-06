@@ -1,4 +1,5 @@
 using System.Text.Json;
+using IPRO.Business.Services;
 using IPRO.DataAccess;
 using IPRO.Utility;
 using Microsoft.EntityFrameworkCore;
@@ -80,6 +81,20 @@ public class ClientRecycleBinPurgeJob
             {
                 _logger.LogError(ex, "Recycle bin purge failed for item {Id}", item.Id);
             }
+        }
+        // 683 (audit 2026-11-26, EML-7, EML-8): held Did You Know articles nobody confirmed within the link's life, and
+        // sign-up links never pressed that have expired, are removed here once a night (no job of their own).
+        try
+        {
+            var (heldArticles, confirmations) = await SignupConfirmations.SweepAsync(_db, now);
+            if (heldArticles + confirmations > 0)
+            {
+                _logger.LogInformation("Sign-up clean-up: {Articles} held article(s) and {Links} expired confirmation link(s) removed.", heldArticles, confirmations);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Sign-up clean-up failed; the next night tries again.");
         }
     }
 }

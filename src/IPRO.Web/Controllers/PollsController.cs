@@ -175,19 +175,38 @@ public class PollsController : Controller
             return View(model);
         }
 
-        survey.Title = model.Title.Trim();
-        survey.Subject = model.Subject.Trim();
-        survey.IntroText = model.IntroText.Trim();
-        survey.UpdatedAt = DateTime.UtcNow;
+        // 683 (audit 2026-11-26, W03-14): the old questions were deleted and saved, then the new ones saved one by one,
+        // so a failure part-way lost the questions, and a website vote could land between the check above and the
+        // delete. All of it is now one transaction that first holds the poll's row (a website vote takes the same
+        // row first, PollVoteController.TakeVisitorVoteAsync) and checks for responses again while holding it.
+        await using (var editing = await _db.Database.BeginTransactionAsync())
+        {
+            var surveyId = survey.Id;
+            var held = await _db.PollSurveys
+                .Where(p => p.Id == surveyId && p.AgentUserId == AgentId && p.Status == PollSurveyStatus.Draft)
+                .ExecuteUpdateAsync(u => u.SetProperty(p => p.UpdatedAt, DateTime.UtcNow));
+            if (held != 1 || await HasResponsesAsync(surveyId))
+            {
+                await editing.RollbackAsync();
+                TempData["Error"] = held != 1 ? "Only draft polls that have not been sent can be edited." : LockedByVotes;
+                return RedirectToAction(nameof(Preview), new { id = surveyId });
+            }
 
-        var existingQuestions = await _db.PollQuestions.Where(q => q.PollSurveyId == survey.Id).ToListAsync();
-        var existingQuestionIds = existingQuestions.Select(q => q.Id).ToList();
-        var existingOptions = await _db.PollOptions.Where(o => existingQuestionIds.Contains(o.PollQuestionId)).ToListAsync();
-        _db.PollOptions.RemoveRange(existingOptions);
-        _db.PollQuestions.RemoveRange(existingQuestions);
-        await _db.SaveChangesAsync();
+            survey.Title = model.Title.Trim();
+            survey.Subject = model.Subject.Trim();
+            survey.IntroText = model.IntroText.Trim();
+            survey.UpdatedAt = DateTime.UtcNow;
 
-        await SaveQuestionsAsync(survey.Id, model);
+            var existingQuestions = await _db.PollQuestions.Where(q => q.PollSurveyId == survey.Id).ToListAsync();
+            var existingQuestionIds = existingQuestions.Select(q => q.Id).ToList();
+            var existingOptions = await _db.PollOptions.Where(o => existingQuestionIds.Contains(o.PollQuestionId)).ToListAsync();
+            _db.PollOptions.RemoveRange(existingOptions);
+            _db.PollQuestions.RemoveRange(existingQuestions);
+            await _db.SaveChangesAsync();
+
+            await SaveQuestionsAsync(survey.Id, model);
+            await editing.CommitAsync();
+        }
 
         TempData["Success"] = "Poll updated.";
         return RedirectToAction(nameof(Preview), new { id = survey.Id });

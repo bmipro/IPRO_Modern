@@ -414,6 +414,9 @@ public static class StartupSchemaRepair
             await EnsureTableColumnAsync(db, "DripCampaignEnrollments", "SendAttempts", "ALTER TABLE `DripCampaignEnrollments` ADD COLUMN `SendAttempts` int NOT NULL DEFAULT 0");
             await EnsureTableColumnAsync(db, "DripCampaignEnrollments", "ClaimedAt", "ALTER TABLE `DripCampaignEnrollments` ADD COLUMN `ClaimedAt` datetime(6) NULL");
             await EnsureTableColumnAsync(db, "DripCampaignEnrollments", "ClaimAttempts", "ALTER TABLE `DripCampaignEnrollments` ADD COLUMN `ClaimAttempts` int NOT NULL DEFAULT 0");
+            // 683 (audit 2026-11-26, W05-20): an unsubscribe token that is not a newsletter recipient's is looked up here.
+            await EnsureUniqueIndexAsync(db, "DripCampaignEnrollments", "IX_DripCampaignEnrollments_UnsubscribeToken",
+                "ALTER TABLE `DripCampaignEnrollments` ADD INDEX `IX_DripCampaignEnrollments_UnsubscribeToken` (`UnsubscribeToken`)");
         }
         finally
         {
@@ -1357,6 +1360,10 @@ public static class StartupSchemaRepair
         {
             await EnsureTableColumnAsync(db, "TestimonialSubmissions", "ClientId", "ALTER TABLE `TestimonialSubmissions` ADD COLUMN `ClientId` int NULL");
             await EnsureTableColumnAsync(db, "TestimonialSubmissions", "RequestToken", "ALTER TABLE `TestimonialSubmissions` ADD COLUMN `RequestToken` varchar(80) CHARACTER SET utf8mb4 NULL");
+            // 683 (audit 2026-11-26, W03-29): the public /testimonial/{token} page finds its row by token; without an index
+            // every lookup (and every scanner's guess) read the whole table.
+            await EnsureUniqueIndexAsync(db, "TestimonialSubmissions", "IX_TestimonialSubmissions_RequestToken",
+                "ALTER TABLE `TestimonialSubmissions` ADD INDEX `IX_TestimonialSubmissions_RequestToken` (`RequestToken`)");
         }
         finally
         {
@@ -2013,6 +2020,9 @@ public static class StartupSchemaRepair
         // 683 (audit 2026-11-26, EML-3): the address a confirmation was sent to (a hash; SignupConfirmations.AddressKey).
         await EnsureTableColumnAsync(db, "EmailSignupConfirmations", "SentToHash",
             "ALTER TABLE `EmailSignupConfirmations` ADD COLUMN `SentToHash` varchar(64) CHARACTER SET utf8mb4 NULL");
+        // 683 (audit 2026-11-26, EML-8): the hourly count of an adviser's confirmations reads by adviser and time.
+        await EnsureUniqueIndexAsync(db, "EmailSignupConfirmations", "IX_EmailSignupConfirmations_AgentUserId_CreatedAt",
+            "ALTER TABLE `EmailSignupConfirmations` ADD INDEX `IX_EmailSignupConfirmations_AgentUserId_CreatedAt` (`AgentUserId`, `CreatedAt`)");
     }
 
     // 646: keep my own website (AgentOwnWebsite). A table of its own and NOT columns on AgentUsers or
@@ -2319,6 +2329,8 @@ public static class StartupSchemaRepair
             await EnsureTableColumnAsync(db, "AgentUsers", "DataReviewNoticeSentAt", "ALTER TABLE `AgentUsers` ADD COLUMN `DataReviewNoticeSentAt` datetime(6) NULL");
             // 683 (audit 2026-11-26, L01-06; TODO 702 item 6): SuperAdmin's "AI off" switch for one account (AgentUser.AiDisabled).
             await EnsureTableColumnAsync(db, "AgentUsers", "AiDisabled", "ALTER TABLE `AgentUsers` ADD COLUMN `AiDisabled` tinyint(1) NOT NULL DEFAULT 0");
+            // Decision 36 (2026-12-06): when the account was first seen with more active team members than its package's seats (TeamSeats).
+            await EnsureTableColumnAsync(db, "AgentUsers", "TeamOverLimitSince", "ALTER TABLE `AgentUsers` ADD COLUMN `TeamOverLimitSince` datetime(6) NULL");
         }
         finally
         {
@@ -2602,6 +2614,11 @@ public static class StartupSchemaRepair
         // The model has declared this one since the table was made; nothing ever created it.
         await EnsureUniqueIndexAsync(db, "AgentDomains", "IX_AgentDomains_AgentUserId_IsPrimary",
             "ALTER TABLE `AgentDomains` ADD INDEX `IX_AgentDomains_AgentUserId_IsPrimary` (`AgentUserId`, `IsPrimary`)");
+        // 683 (audit 2026-11-26, W07-09): every public request finds its website by host in these two columns too.
+        await EnsureUniqueIndexAsync(db, "AgentDomains", "IX_AgentDomains_RootDomain",
+            "ALTER TABLE `AgentDomains` ADD INDEX `IX_AgentDomains_RootDomain` (`RootDomain`)");
+        await EnsureUniqueIndexAsync(db, "AgentDomains", "IX_AgentDomains_WwwDomain",
+            "ALTER TABLE `AgentDomains` ADD INDEX `IX_AgentDomains_WwwDomain` (`WwwDomain`)");
     }
 
     // 683 (audit 2026-11-26), TODO 698: columns rows are found by with no index in production. Deleting a client

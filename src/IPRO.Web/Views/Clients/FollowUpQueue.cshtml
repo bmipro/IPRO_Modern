@@ -7,9 +7,6 @@
     var page = (int)(ViewBag.Page ?? 1);
     var totalPages = (int)(ViewBag.TotalPages ?? 1);
     var totalCount = (int)(ViewBag.TotalCount ?? 0);
-    var clients = (ViewBag.Clients as List<IPRO.Entities.Client>) ?? new List<IPRO.Entities.Client>();
-    string ClientLabel(IPRO.Entities.Client c) => string.IsNullOrWhiteSpace(c.Email) ? $"{c.FirstName} {c.LastName}" : $"{c.FirstName} {c.LastName} ({c.Email})";
-
     string StatusUrl(string selectedStatus, int selectedPage = 1) => $"/portal/Clients/FollowUps?status={selectedStatus}&page={selectedPage}";
     string ActiveClass(string selectedStatus) => string.Equals(status, selectedStatus, StringComparison.OrdinalIgnoreCase) ? "active" : "";
     string DueBadgeClass(DateTime dueAt) => dueAt.Date < today ? "bg-danger-subtle text-danger" : dueAt.Date == today ? "bg-warning-subtle text-warning" : "bg-primary-subtle text-primary";
@@ -54,12 +51,8 @@
       <div class="col-lg-3">
         <label for="clientPickerInput" class="form-label small fw-semibold text-muted">Client</label>
         <input type="text" list="clientPickerOptions" id="clientPickerInput" class="form-control" placeholder="Search clients..." autocomplete="off" required/>
-        <datalist id="clientPickerOptions">
-          @foreach (var c in clients)
-          {
-            <option data-id="@c.Id" value="@ClientLabel(c)"></option>
-          }
-        </datalist>
+        @* 683 (audit 2026-11-26, W02-16): filled as the adviser types (FollowUpClientSearch), not with the whole book. *@
+        <datalist id="clientPickerOptions"></datalist>
       </div>
       <div class="col-lg-3">
         <label for="f-title" class="form-label small fw-semibold text-muted">What to do</label>
@@ -194,13 +187,41 @@
   const input = document.getElementById('clientPickerInput');
   const hiddenId = document.getElementById('clientPickerId');
   const options = document.getElementById('clientPickerOptions');
+  // Every client the search has offered so far, by the words shown for it, so a picked option keeps its id.
+  const known = new Map();
+  let timer = null;
+  let lastTerm = '';
 
   function syncClientId() {
-    const match = Array.from(options.options).find(o => o.value === input.value);
-    hiddenId.value = match ? match.getAttribute('data-id') : '';
+    hiddenId.value = known.has(input.value) ? known.get(input.value) : '';
   }
 
-  input.addEventListener('input', syncClientId);
+  function search() {
+    const term = input.value.trim();
+    if (!term || term === lastTerm || known.has(input.value)) return;
+    lastTerm = term;
+    fetch('/portal/Clients/FollowUpClientSearch?q=' + encodeURIComponent(term), { headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : []; })
+      .then(function (list) {
+        if (input.value.trim() !== term) { if (lastTerm === term) lastTerm = ''; return; }   // review: a thrown-away answer must not block the same term later
+        options.replaceChildren();
+        list.forEach(function (c) {
+          known.set(c.label, String(c.id));
+          const option = document.createElement('option');
+          option.value = c.label;
+          option.setAttribute('data-id', c.id);
+          options.appendChild(option);
+        });
+        syncClientId();
+      })
+      .catch(function () { });
+  }
+
+  input.addEventListener('input', function () {
+    syncClientId();
+    clearTimeout(timer);
+    timer = setTimeout(search, 250);
+  });
   input.closest('form').addEventListener('submit', function (e) {
     syncClientId();
     if (!hiddenId.value) {

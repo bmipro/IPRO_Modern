@@ -229,6 +229,15 @@ public class PollVoteController : Controller
         var recent = await _db.PollRecipients.CountAsync(r => r.PollSurveyId == survey.Id && r.Source == PollRecipientSource.Website && r.CreatedAt >= since);
         if (recent >= WebsiteVotesPerSurveyPerHour) return "busy";
 
+        // 683 (audit 2026-11-26, W03-17): the Responded row, its answers and the count were three saves with nothing
+        // around them, so a failure after the first left a vote that locks the poll and counts in no result. They are
+        // one transaction now. Its first statement adds to the poll's count (W03-11) and so holds the poll's row: an
+        // edit of the poll waits for the vote, and the vote checks the questions as they are once the edit is saved.
+        await using var voting = await _db.Database.BeginTransactionAsync();
+        var votedSurveyId = survey.Id;
+        await _db.PollSurveys.Where(s => s.Id == votedSurveyId)
+            .ExecuteUpdateAsync(u => u.SetProperty(s => s.TotalResponded, s => s.TotalResponded + 1));
+
         var questions = await _db.PollQuestions.Where(q => q.PollSurveyId == survey.Id).Select(q => q.Id).ToListAsync();
         var options = await _db.PollOptions.Where(o => questions.Contains(o.PollQuestionId)).Select(o => new { o.Id, o.PollQuestionId }).ToListAsync();
         var validOptions = options.GroupBy(o => o.PollQuestionId).ToDictionary(g => g.Key, g => g.Select(o => o.Id).ToHashSet());
@@ -236,7 +245,11 @@ public class PollVoteController : Controller
         var complete = questions.Count > 0
             && questions.All(q => answers.Any(a => a.QuestionId == q))
             && answers.All(a => validOptions.TryGetValue(a.QuestionId, out var ok) && ok.Contains(a.OptionId));
-        if (!complete) return "incomplete";
+        if (!complete)
+        {
+            await voting.RollbackAsync();
+            return "incomplete";
+        }
 
         var recipient = new PollRecipient
         {
@@ -253,12 +266,10 @@ public class PollVoteController : Controller
         foreach (var a in answers)
             _db.PollAnswers.Add(new PollAnswer { PollRecipientId = recipient.Id, PollQuestionId = a.QuestionId, PollOptionId = a.OptionId });
         await _db.SaveChangesAsync();
-        // 683 (audit 2026-11-26, W03-11): added to by the database, not written back from this request's read, so
-        // two visitors voting at the same moment are both counted. The tracked row is then read again, for the
+        await voting.CommitAsync();
+        // 683 (audit 2026-11-26, W03-11): added to by the database (above), not written back from this request's read,
+        // so two visitors voting at the same moment are both counted. The tracked row is then read again, for the
         // results a later page of the same request shows.
-        var votedSurveyId = survey.Id;
-        await _db.PollSurveys.Where(s => s.Id == votedSurveyId)
-            .ExecuteUpdateAsync(u => u.SetProperty(s => s.TotalResponded, s => s.TotalResponded + 1));
         await _db.Entry(survey).ReloadAsync();
 
         IPRO.Web.Infrastructure.PollVoteCookies.Append(Request, Response, survey.Id);

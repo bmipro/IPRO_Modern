@@ -36,7 +36,19 @@ public class NewsletterController : Controller
     private int AgentId => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
     public NewsletterController(INewsLetterService newsletters, IClientService clients, IPackageEntitlementService entitlements, IUnitOfWork uow, IPRODbContext db, NewsLetterDispatcher dispatcher, IEmailService email, IAiSuggestionService aiSuggestions, IEmailDeliveryTracker deliveryTracker, IEmailConsentService consent, IConfiguration configuration, ILogger<NewsletterController> logger) { _newsletters = newsletters; _clients = clients; _entitlements = entitlements; _uow = uow; _db = db; _dispatcher = dispatcher; _email = email; _aiSuggestions = aiSuggestions; _deliveryTracker = deliveryTracker; _consent = consent; _configuration = configuration; _logger = logger; }
 
-    public async Task<IActionResult> Index() { var gate = await RequireNewsletterAccessAsync(); if (gate != null) return gate; await LoadAgentTimeZoneAsync(); return View(await _newsletters.GetByAgentAsync(AgentId)); }
+    public async Task<IActionResult> Index()
+    {
+        var gate = await RequireNewsletterAccessAsync(); if (gate != null) return gate;
+        await LoadAgentTimeZoneAsync();
+        // 683 (audit 2026-11-26, W05-26): the list shows each newsletter's subject and date only, so only those are
+        // read. Every newsletter's whole body (and its sidebar buttons) was loaded for it.
+        var agentId = AgentId;
+        var list = await _db.NewsLetters.AsNoTracking()
+            .Where(n => n.AgentUserId == agentId)
+            .Select(n => new NewsLetter { Id = n.Id, AgentUserId = n.AgentUserId, Subject = n.Subject, CreatedAt = n.CreatedAt })
+            .ToListAsync();
+        return View(list);
+    }
     public async Task<IActionResult> Create()
     {
         var gate = await RequireNewsletterAccessAsync();
@@ -152,7 +164,8 @@ public class NewsletterController : Controller
 
         await LoadNewsletterContextAsync();
         ViewBag.Articles = await _newsletters.GetArticlesAsync(id);
-        ViewBag.Recipients = await _newsletters.GetRecipientsAsync(id);
+        // 683 (audit 2026-11-26, W05-26): no recipient list here. Every recipient of every send was loaded for a page
+        // that never shows them (the totals come from SendSummary).
         ViewBag.SendSummary = await NewsletterSendSummary.ForAsync(_db, id, AgentId);   // 683 (W05-25)
         ViewBag.AvailableArticles = await _db.Articles
             .Where(a => a.AgentUserId == AgentId)
@@ -975,10 +988,12 @@ public class NewsletterController : Controller
     // dispatcher build from WebAppUrlHelper, the canonical base, because the mail outlives the request.
     private string GetBrowserPreviewBaseUrl() => $"{Request.Scheme}://{Request.Host}";
 
+    // 683 (audit 2026-11-26, W05-26): the subscribers are counted by the database. Every subscriber's whole row was
+    // loaded to count them, on each newsletter page. Same rule as ClientService.GetNewsletterSubscribersAsync.
     private async Task LoadNewsletterContextAsync()
     {
-        var subscribers = await _clients.GetNewsletterSubscribersAsync(AgentId);
-        ViewBag.SubscriberCount = subscribers.Count();
+        var agentId = AgentId;
+        ViewBag.SubscriberCount = await _db.Clients.CountAsync(c => c.AgentUserId == agentId && c.IsNewsletterSubscribed && c.EmailOptOutAt == null);
         await LoadAgentTimeZoneAsync();
     }
 

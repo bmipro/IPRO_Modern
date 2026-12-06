@@ -8,6 +8,10 @@
     var tempPasswordFor = TempData["TeamTempPasswordFor"] as string;
     var twoStepOn = ViewBag.TwoStepOn as HashSet<int> ?? new HashSet<int>();   // 593
     var twoStepHeld = ViewBag.TwoStepHeld as HashSet<int> ?? new HashSet<int>();
+    // Decision 36 (2026-12-06): the active members past the package's seats (the newest ones), and from when they cannot sign in.
+    var seats = ViewBag.Seats as TeamSeats.Check;
+    var aboveLimit = seats?.AboveLimit.ToHashSet() ?? new HashSet<int>();
+    var seatsEnforced = seats != null && seats.Enforced(DateTime.UtcNow);
 }
 
 <div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
@@ -30,6 +34,14 @@
       Shown only this once and never emailed &mdash; pass it to them directly. They sign in with their
       email address at the regular login page and must choose their own password immediately.
     </div>
+  </div>
+}
+
+@if (seats != null && seats.Over && seats.EnforcedFrom is { } enforcedFrom)
+{
+  <div class="alert alert-danger" role="alert">
+    <div class="fw-bold mb-1"><i class="fas fa-triangle-exclamation me-1"></i>More team members than your package's seats</div>
+    @TeamSeats.Explanation(seats, AgentTimeZoneHelper.FromUtc(enforcedFrom, ViewBag.AgentTimeZone as string), seatsEnforced)
   </div>
 }
 
@@ -82,11 +94,16 @@ else
         <tbody>
         @foreach (var m in Model)
         {
-          <tr>
+          <tr class="@(aboveLimit.Contains(m.Id) ? "table-danger" : "")">
             <td class="fw-bold">@m.FullName</td>
             <td>@m.Email</td>
             <td>
               @if (m.IsActive) { <span class="badge bg-success">Active</span> } else { <span class="badge bg-secondary">Deactivated</span> }
+              @if (aboveLimit.Contains(m.Id))
+              {
+                <span class="badge bg-danger">Above the seat limit</span>
+                <div class="small text-danger mt-1">@(seatsEnforced ? "Cannot sign in: above your package's seats." : "Will not be able to sign in from the date and time above, unless a seat is free.")</div>
+              }
               @if (m.MustChangePassword) { <span class="badge bg-warning text-dark" title="They have not signed in with their own password yet.">Temp password</span> }
               @* 583: 5 wrong passwords in a row lock a sign-in for 15 minutes; a reset (the key button) unlocks it. *@
               @if (IPRO.DataAccess.SignInLockout.IsLocked(m.SignInLockedUntil, DateTime.UtcNow))

@@ -7,7 +7,7 @@
     // same rows the platform home shows, with register links carrying the page's business type.
     var businessType = ViewData["BusinessType"] as string ?? "";
     var now = DateTime.UtcNow;
-    static string Money(decimal amount) => amount % 1 == 0 ? amount.ToString("N0") : amount.ToString("N2");
+    static string Money(decimal amount) => IPRO.Web.Infrastructure.PackagePriceText.Money(amount);   // 683 (W10-19): one rule with the home page
 }
 <div class="pricing-cards">
   @foreach (var package in Model)

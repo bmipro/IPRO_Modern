@@ -28,6 +28,8 @@ Each package includes a number of team member seats. The standard numbers are:
 
 Your own number is whatever your package currently grants. The **My Team** page shows how many are in use, for example "1 of 2 seats in use". A deactivated member does not use a seat. If your package includes no seats, the page says so and offers the packages.
 
+If you have more active team members than your package's seats (for example after moving to a package with fewer seats), **My Team** shows the members above the limit in red, with the date it takes effect, and no member can be added. 14 days after iPro first sees it, only the members you added first, up to your seats, can sign in; the others are refused at sign-in. Nobody is deleted or deactivated. Remove or deactivate members (you choose who stays), or upgrade your package, and it is lifted at once.
+
 ## Add a Team Member
 
 1. Select **My Team** in the **Billing** section of the Agent Portal's left menu.

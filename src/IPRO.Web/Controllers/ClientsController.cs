@@ -457,13 +457,41 @@ public class ClientsController : Controller
             .Take(pageSize)
             .ToListAsync();
 
-        ViewBag.Clients = await _db.Clients
-            .Where(c => c.AgentUserId == AgentId)
-            .OrderBy(c => c.FirstName).ThenBy(c => c.LastName)
-            .Select(c => new Client { Id = c.Id, FirstName = c.FirstName, LastName = c.LastName, Email = c.Email })
-            .ToListAsync();
-
         return View(followUps);
+    }
+
+    // 683 (audit 2026-11-26, W02-16): the queue's Client box carried every client of the book as a list option on
+    // each view and filter click (3,000 clients made about 250 KB a page); the box now asks for the few that match
+    // what was typed, by name or email, as the client list does since 651.
+    public const int FollowUpClientSearchLimit = 20;
+
+    public sealed record FollowUpClientMatch(int Id, string Label);
+
+    [HttpGet]
+    public async Task<IActionResult> FollowUpClientSearch(string? q) =>
+        Json(await FollowUpClientMatchesAsync(_db, AgentId, q));
+
+    internal static async Task<List<FollowUpClientMatch>> FollowUpClientMatchesAsync(IPRODbContext db, int agentId, string? q)
+    {
+        var term = (q ?? string.Empty).Trim();
+        if (term.Length == 0) return new List<FollowUpClientMatch>();
+        if (term.Length > 100) term = term[..100];
+        var matches = await db.Clients.AsNoTracking()
+            .Where(c => c.AgentUserId == agentId
+                        && (c.FirstName.Contains(term)
+                            || c.LastName.Contains(term)
+                            || (c.FirstName + " " + c.LastName).Contains(term)
+                            || c.Email.Contains(term)))
+            .OrderBy(c => c.FirstName).ThenBy(c => c.LastName).ThenBy(c => c.Id)
+            .Take(FollowUpClientSearchLimit)
+            .Select(c => new { c.Id, c.FirstName, c.LastName, c.Email })
+            .ToListAsync();
+        // The same words the list options carried: "First Last (email)", or the name alone without an email.
+        return matches
+            .Select(c => new FollowUpClientMatch(c.Id, string.IsNullOrWhiteSpace(c.Email)
+                ? $"{c.FirstName} {c.LastName}"
+                : $"{c.FirstName} {c.LastName} ({c.Email})"))
+            .ToList();
     }
 
     public async Task<IActionResult> Calendar(int? year, int? month)
@@ -557,7 +585,7 @@ public class ClientsController : Controller
         // come from the database below.
         var client = NewContactFrom(model);
         // 624: someone who opted out and was deleted is still opted out, whatever the box here says.
-        var keptOptOut = IPRO.Business.Services.ContactOptOuts.Apply(client, await IPRO.Business.Services.ContactOptOuts.ForAgentAsync(_db, AgentId));
+        var keptOptOut = await IPRO.Business.Services.ContactOptOuts.ApplyKeptAsync(_db, client);   // 683 (L01-22): one address
         await ApplyCategoriesAsync(client, categoryIds);
         await _db.Clients.AddAsync(client);
         await _db.SaveChangesAsync();
@@ -623,7 +651,7 @@ public class ClientsController : Controller
         // here too, as it does on Create and import. Editing someone else's row to a deleted person's address used to
         // mail them again, whatever they had said.
         var keptOptOut = addressReplaced
-            && IPRO.Business.Services.ContactOptOuts.Apply(client, await IPRO.Business.Services.ContactOptOuts.ForAgentAsync(_db, AgentId));
+            && await IPRO.Business.Services.ContactOptOuts.ApplyKeptAsync(_db, client);
         client.UpdatedAt = DateTime.UtcNow;
         client.Categories.Clear();
         await ApplyCategoriesAsync(client, categoryIds);
@@ -745,12 +773,26 @@ public class ClientsController : Controller
     {
         ViewBag.AgentTimeZone = await IPRO.Web.Infrastructure.AgentTimeZoneHelper.ResolveForAgentAsync(_db, AgentId);
         ViewBag.RetentionDays = ClientRecycleBin.RetentionDays;
-        var items = await _db.ClientRecycleBinItems.AsNoTracking()
-            .Where(i => i.AgentUserId == AgentId)
-            .OrderByDescending(i => i.DeletedAt)
-            .ToListAsync();
-        return View(items);
+        return View(await RecycleBinListAsync(_db, AgentId));
     }
+
+    // 683 (audit 2026-11-26, W02-17): the page loaded every entry whole, each with its full snapshot of the client
+    // (PayloadJson, BlobUrlsJson), to show five columns; it reads only those columns now.
+    internal static Task<List<ClientRecycleBinItem>> RecycleBinListAsync(IPRODbContext db, int agentId) =>
+        db.ClientRecycleBinItems.AsNoTracking()
+            .Where(i => i.AgentUserId == agentId)
+            .OrderByDescending(i => i.DeletedAt)
+            .Select(i => new ClientRecycleBinItem
+            {
+                Id = i.Id,
+                AgentUserId = i.AgentUserId,
+                OriginalClientId = i.OriginalClientId,
+                DisplayName = i.DisplayName,
+                Email = i.Email,
+                DeletedAt = i.DeletedAt,
+                PurgeAfter = i.PurgeAfter
+            })
+            .ToListAsync();
 
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Restore(int id)
@@ -795,7 +837,7 @@ public class ClientsController : Controller
         var restoredClientId = restoredId.Value;
         var restored = await _db.Clients.FirstOrDefaultAsync(c => c.Id == restoredClientId && c.AgentUserId == AgentId);
         var cameBackOptedOut = restored != null && restored.EmailOptOutAt == null
-            && IPRO.Business.Services.ContactOptOuts.Apply(restored, await IPRO.Business.Services.ContactOptOuts.ForAgentAsync(_db, AgentId));
+            && await IPRO.Business.Services.ContactOptOuts.ApplyKeptAsync(_db, restored);
         if (cameBackOptedOut) await _db.SaveChangesAsync();
         TempData["Success"] = "Client restored, with their notes, follow-ups, documents and invoices."
             + (cameBackOptedOut ? " They unsubscribed from your email while they were deleted, so they are restored as unsubscribed." : string.Empty);
