@@ -7,6 +7,8 @@
     // enforces this and reverts any attempt, so disabling here is convenience, not the boundary --
     // it stops a Support admin filling in a field whose change will not be applied.
     var canEditIdentity = User.HasClaim("Role", "SuperAdmin");
+    // 683 (audit 2026-11-26, A01-18): the package a PayPal subscription bills; while there is one, it decides.
+    var billedPackage = ViewBag.BilledPackage as string;
 }
 
 @if (!canEditIdentity)
@@ -69,7 +71,7 @@
                 </div>
                 <div class="col-md-4">
                     <label class="form-label fw-semibold">Package <span class="text-danger">*</span></label>
-                    <select asp-for="PackageId" class="form-select" required disabled="@(!canEditIdentity)">
+                    <select asp-for="PackageId" class="form-select" required disabled="@(!canEditIdentity || billedPackage != null)">
                         <option value="">Click here</option>
                         @foreach (var package in packages)
                         {
@@ -77,6 +79,10 @@
                             <option value="@package.Id">@package.PackageName@(package.IsActive ? "" : " (no longer offered)")</option>
                         }
                     </select>
+                    @if (billedPackage != null)
+                    {
+                        <div class="form-text">Billed as <strong>@billedPackage</strong> by their PayPal subscription, which decides what they get. They change it on their Billing page.</div>
+                    }
                 </div>
                 <div class="col-md-4">
                     <label class="form-label fw-semibold">Promotion Code</label>

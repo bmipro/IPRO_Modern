@@ -35,6 +35,10 @@
 </div>
 
 <div class="card border-0 shadow-sm">
+  @if ((ViewBag.BillingTotal as int? ?? 0) > IPRO.Admin.Controllers.ReportsController.SubscriptionsShown)
+  {
+    <div class="card-header bg-white small text-muted">The newest @IPRO.Admin.Controllers.ReportsController.SubscriptionsShown of @ViewBag.BillingTotal subscriptions are listed. The counts above include all of them.</div>
+  }
   <div class="table-responsive">
     <table class="table table-hover align-middle mb-0">
       <thead>

@@ -283,7 +283,10 @@ public class ELettersController : Controller
 
     // Renders the letter with merge tokens resolved against a real client where one is picked,
     // so an agent sees "Dear Sarah" rather than "Dear [First Name]" before committing to a send.
-    [HttpGet]
+    // 683 (audit 2026-11-26, W05-22): posted, not read from the address. The whole letter rode in the query string on
+    // every pause in typing: written to the request logs with whatever it said about a client, and past about
+    // 8,000 characters refused by the server, so a long letter's preview went blank.
+    [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> PreviewLetter(string body, int sampleClientId = 0)
     {
         var agent = await _db.AgentUsers.FirstOrDefaultAsync(a => a.Id == AgentId);

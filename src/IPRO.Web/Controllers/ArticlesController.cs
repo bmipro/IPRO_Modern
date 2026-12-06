@@ -94,6 +94,14 @@ public class ArticlesController : Controller
         return View(new Article());
     }
 
+    // 683 (audit 2026-11-26, W05-24): a refused Create shows the page again knowing the plan, as its GET does, so
+    // "Draft with AI" is still offered.
+    private async Task<IActionResult> ShowCreateAgainAsync(Article model)
+    {
+        ViewBag.AiAccess = await _entitlements.GetAccessAsync(AgentId, IPRO.Entities.PackageFeatureCodes.AiDailyAssistant);
+        return View(nameof(Create), model);
+    }
+
     [HttpPost, ValidateAntiForgeryToken]
     [RequestSizeLimit(8 * 1024 * 1024)]
     public async Task<IActionResult> Create(Article model, IFormFile? image)
@@ -107,7 +115,7 @@ public class ArticlesController : Controller
         }
         if (!ModelState.IsValid)
         {
-            return View(model);
+            return await ShowCreateAgainAsync(model);
         }
 
         var imageUrl = string.Empty;
@@ -122,13 +130,13 @@ public class ArticlesController : Controller
             if (quotaError != null)
             {
                 TempData["Error"] = quotaError;
-                return View(model);
+                return await ShowCreateAgainAsync(model);
             }
             var uploadResult = await ValidateAndUploadImageAsync(image);
             if (uploadResult.Error != null)
             {
                 TempData["Error"] = uploadResult.Error;
-                return View(model);
+                return await ShowCreateAgainAsync(model);
             }
             imageUrl = uploadResult.Url ?? string.Empty;
         }

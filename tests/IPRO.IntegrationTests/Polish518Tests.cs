@@ -132,8 +132,9 @@ public class Polish518Tests
     [Fact]
     public void Both_code_checks_use_that_rule()
     {
-        Assert.Contains("PlatformDay.HasExpired(promo.ExpiresAt, DateTime.UtcNow, _configuration[\"Admin:TimeZone\"])", Read(@"src\IPRO.Billing\PayPalBillingService.cs"));
-        Assert.Contains("PlatformDay.HasExpired(invite.ExpiresAt, DateTime.UtcNow, _configuration[\"Admin:TimeZone\"])", Read(@"src\IPRO.Web\Controllers\AccountController.cs"));
+        // Decision 45 (2026-12-06): both read the one "until <date>" rule, the end of that day in British Columbia.
+        Assert.Contains("UntilDate.HasEnded(promo.ExpiresAt, DateTime.UtcNow)", Read(@"src\IPRO.Billing\PayPalBillingService.cs"));
+        Assert.Contains("UntilDate.HasEnded(invite.ExpiresAt, DateTime.UtcNow)", Read(@"src\IPRO.Web\Controllers\AccountController.cs"));
     }
 
     // ---- the print layout ---------------------------------------------------------------------------------

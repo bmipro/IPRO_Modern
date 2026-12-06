@@ -29,7 +29,8 @@ public class AdminDashboardController : Controller
         ViewBag.TotalAgents    = allAgents.Count;
         ViewBag.ActiveAgents   = allAgents.Count(a => a.IsActive);
         ViewBag.ActiveSubs     = allBillings.Count(b => b.Status == BillingStatus.Active);
-        ViewBag.MonthRevenue   = monthInvoices.Sum(i => i.Total);
+        // Decision 44 (2026-12-06), 683 (B01-25): less what PayPal gave back in the same 30 days (refunds, chargebacks).
+        ViewBag.MonthRevenue   = monthInvoices.Sum(i => i.Total) - await PayPalSaleReversals.ReturnedSinceAsync(_db, DateTime.UtcNow.AddDays(-30));
         ViewBag.TotalClients   = await _uow.Clients.CountAsync();
         ViewBag.RecentAgents   = allAgents.OrderByDescending(a => a.CreatedAt).Take(8).ToList();
         ViewBag.RecentInvoices = (await _uow.Invoices.FindAsync(i => i.IsPaid))
@@ -54,6 +55,9 @@ public class AdminDashboardController : Controller
             // to refund at PayPal.
             ViewBag.ReferralsNeedingAttention = await ReferralProgram.NeedingAttention(_db).CountAsync();
             ViewBag.ReferralRewardsToRefund = await _db.Referrals.CountAsync(r => r.Stage == ReferralStages.Earned && r.RefundPlan != "");
+            // Decision 44 (2026-12-06), 683 (B01-25): the accounts PayPal refunded, charged back or opened a dispute on,
+            // until marked reviewed on Refunds (or covered by a credit note). Nothing is done to the adviser.
+            ViewBag.PayPalReturnsNeedingAttention = await PayPalSaleReversals.NeedingAttentionAsync(_db);
 
             var aiSettings = await _db.AiBillingSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Id == 1);
             if (aiSettings != null && aiSettings.TotalFundedUsd > 0)

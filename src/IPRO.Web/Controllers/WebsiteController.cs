@@ -231,11 +231,12 @@ public class WebsiteController : Controller
             }
         }
 
+        AgentWebsite? made = null;
         if (existing == null)
         {
             // 573: a first save writes the fields this form has, and nothing else the request named
             // (the posted object could carry pages, domains, an account, "published").
-            existing = await _websites.CreateAsync(new AgentWebsite
+            var fresh = new AgentWebsite
             {
                 AgentUserId = AgentId,
                 TemplateId = model.TemplateId,
@@ -253,9 +254,22 @@ public class WebsiteController : Controller
                 CustomDomainDisplay = model.CustomDomainDisplay,
                 SiteLanguage = model.SiteLanguage,
                 LogoUrl = model.LogoUrl
-            });
+            };
+            try
+            {
+                existing = made = await _websites.CreateAsync(fresh);
+            }
+            catch (DbUpdateException)
+            {
+                // Review fix (batch 23): the site made at the same moment by Publish, the PayPal return or sign-up
+                // (WebsiteProvisioning) holds the one place per adviser (UX_AgentWebsites_AgentUserId). This save lets its
+                // own row go and is applied to that site, as WebsiteProvisioning does, instead of an error page.
+                _db.Entry(fresh).State = EntityState.Detached;
+                existing = await _websites.GetByAgentIdAsync(AgentId);
+                if (existing == null) throw;
+            }
         }
-        else
+        if (made == null)
         {
             existing.SiteTitle = model.SiteTitle;
             existing.TagLine = model.TagLine;

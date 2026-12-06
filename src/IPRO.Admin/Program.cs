@@ -111,6 +111,12 @@ builder.Services.AddAuthorization(o =>
 {
     o.AddPolicy("SuperAdmin", p => p.RequireClaim("Role", "SuperAdmin"));
     o.AddPolicy("AdminAccess", p => p.RequireAuthenticatedUser());
+    // 683 (audit 2026-11-26, A01-13): a page that names no rule needs a signed-in admin. Every controller carried its own
+    // [Authorize], and one added later without it would have been open to anyone. The few that must answer a signed-out
+    // visitor say [AllowAnonymous]: the sign-in page and Sign out (AdminController), the error pages (ErrorController),
+    // and /health and /health/version below. The Microsoft sign-in in front of the app and App Service's start-up probe
+    // (/robots933456.txt) are answered before this rule (UseMicrosoftFrontDoor); Hangfire keeps its own Super Admin check.
+    o.FallbackPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
 });
 
 // ── Rate Limiting ─────────────────────────────────────────
@@ -142,8 +148,15 @@ builder.Services.AddInMemoryRateLimiting();
 builder.Services.AddEndpointRateLimits();
 
 builder.Services.AddControllersWithViews()
-    .AddMvcOptions(o => o.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true);
-builder.Services.AddSession(o => { o.IdleTimeout = TimeSpan.FromMinutes(20); o.Cookie.HttpOnly = true; });
+    .AddMvcOptions(o =>
+    {
+        o.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
+        // 683 (audit 2026-11-26, A01-13): every POST checks its antiforgery token unless it says otherwise. Each action
+        // carried its own [ValidateAntiForgeryToken], and one added later without it could be sent from another site.
+        o.Filters.Add(new Microsoft.AspNetCore.Mvc.AutoValidateAntiforgeryTokenAttribute());
+    });
+// 683 (audit 2026-11-26, A01-29): AddSession and UseSession are gone. Nothing here reads or writes a session (TempData
+// keeps its cookie), so they only set a cookie that served no code.
 
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
@@ -202,10 +215,10 @@ app.UseHttpsRedirection();
 app.UseStaticFiles();
 app.UseRouting();
 app.UseRateLimiter();
-app.UseSession();
 app.UseAuthentication();
 app.UseAuthorization();
-app.MapHealthChecks("/health");
+// 683 (audit 2026-11-26, A01-13): both health paths answer without a sign-in (the deploy check and Azure read them).
+app.MapHealthChecks("/health").AllowAnonymous();
 
 // Which BUILD is serving. See the matching endpoint in IPRO.Web/Program.cs for why this exists:
 // with WEBSITE_RUN_FROM_PACKAGE=1 a deploy can succeed while the worker keeps serving the previous
@@ -220,7 +233,7 @@ app.MapGet("/health/version", () =>
 
     var plus = informational.IndexOf('+');
     return Results.Text(plus >= 0 ? informational[(plus + 1)..] : informational);
-});
+}).AllowAnonymous();
 
 app.MapControllerRoute("admin", "{controller=AdminDashboard}/{action=Index}/{id?}");
 app.MapHangfireDashboard("/hangfire", new DashboardOptions

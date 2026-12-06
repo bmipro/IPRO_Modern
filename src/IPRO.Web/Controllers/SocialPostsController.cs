@@ -58,6 +58,8 @@ public class SocialPostsController : Controller
         if (string.IsNullOrWhiteSpace(model.Body))
         {
             TempData["Error"] = "Post text is required.";
+            // 683 (audit 2026-11-26, W05-24): the page shown again knows the plan, so "Draft with AI" is offered.
+            ViewBag.AiAccess = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.AiDailyAssistant);
             return View(model);
         }
 
@@ -94,6 +96,9 @@ public class SocialPostsController : Controller
         if (string.IsNullOrWhiteSpace(model.Body))
         {
             TempData["Error"] = "Post text is required.";
+            // 683 (audit 2026-11-26, W05-24): the page shown again knows the plan and the adviser's time zone, as its GET does.
+            ViewBag.AiAccess = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.AiDailyAssistant);
+            ViewBag.AgentTimeZone = await AgentTimeZoneHelper.ResolveForAgentAsync(_db, AgentId);
             return View(model);
         }
 

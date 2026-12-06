@@ -74,6 +74,17 @@
           <button type="submit" class="btn btn-primary text-nowrap">Add funds</button>
         </form>
         <div class="form-text">Enter what you just added on console.anthropic.com — this adds to the running total, it doesn't reset it.</div>
+        @* 683 (audit 2026-11-26, A02-22): a mistyped top-up can be put right; the change is in the audit log. *@
+        <h6 class="fw-bold mt-4 mb-2"><label for="ai-total-funded">Correct the total</label></h6>
+        <form asp-action="SetTotalFunded" method="post" class="d-flex gap-2">
+          @Html.AntiForgeryToken()
+          <div class="input-group">
+            <span class="input-group-text">$</span>
+            <input id="ai-total-funded" type="number" name="total" class="form-control" step="0.01" min="0" value="@settings?.TotalFundedUsd.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)" required />
+          </div>
+          <button type="submit" class="btn btn-outline-primary text-nowrap">Set total</button>
+        </form>
+        <div class="form-text">Sets the total funded to this amount, for a top-up recorded wrongly or one above $@IPRO.Admin.Controllers.AiUsageController.MaxTopUpUsd.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) (the most one top-up records).</div>
       </div>
     </div>
   </div>

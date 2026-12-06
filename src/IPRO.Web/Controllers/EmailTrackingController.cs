@@ -264,9 +264,12 @@ public class EmailTrackingController : Controller
     // Francisco, before anyone had looked -- and since an open is write-once, his own opens a minute
     // later (through Gmail's image servers) never showed: "I could delete the email without reading it
     // ... but the agent thinks it was read." Such a load is not recorded; the reader's later load is.
-    // Only opens are held back, and only by the pixel: a click is recorded whenever it comes.
+    // 683 (audit 2026-11-26, W06-13): a click in that first minute is not recorded either. Mail gateways follow every
+    // link of an email as it arrives, and a click also stamps the open, so the email read "Opened" and "Clicked" two
+    // seconds after sending though nobody looked, and the write-once stamps then hid the real open. The link still
+    // opens its page; only the record waits for a later click.
     public static readonly TimeSpan ArrivalCheckWindow = TimeSpan.FromSeconds(60);
 
     private static bool IsArrivalCheck(string eventName, DateTime? sentAt, DateTime now) =>
-        eventName == "open" && sentAt.HasValue && now - sentAt.Value < ArrivalCheckWindow;
+        (eventName == "open" || eventName == "click") && sentAt.HasValue && now - sentAt.Value < ArrivalCheckWindow;
 }

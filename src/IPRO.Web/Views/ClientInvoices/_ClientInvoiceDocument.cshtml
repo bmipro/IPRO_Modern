@@ -493,5 +493,11 @@
   <script nonce="@Context.GetCspNonce()">
 document.getElementById('printDocumentButton')?.addEventListener('click', () => window.print());
   </script>
+  @if (isPublicView)
+  {
+    @* 683 (audit 2026-11-26, W02-21): the view is recorded from here, once the page has loaded in a browser, not by the
+       page's GET, which mail gateways and link previews make on their own (ClientDocumentController.Seen). *@
+    <script nonce="@Context.GetCspNonce()">fetch('/invoice/@Uri.EscapeDataString(Model.ViewToken)/seen', { method: 'POST', credentials: 'same-origin', keepalive: true }).catch(function () { });</script>
+  }
 </body>
 </html>

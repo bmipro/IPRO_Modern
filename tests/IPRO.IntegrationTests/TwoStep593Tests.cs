@@ -923,6 +923,9 @@ public class TwoStepReview593Tests
         Assert.Contains("type your current password", Lock583.Error(Assert.IsType<ViewResult>(await adviser.AccountAsync(c => c.Profile(TwoStep593.ProfileForm("second@example.com", null, null))))));
         Assert.Equal("Current password is incorrect.", Lock583.Error(Assert.IsType<ViewResult>(await adviser.AccountAsync(c => c.Profile(TwoStep593.ProfileForm("second@example.com", "not-it", null))))));
         Assert.IsType<RedirectToActionResult>(await adviser.AccountAsync(c => c.Profile(TwoStep593.ProfileForm("second@example.com", Lock583.Password, null))));
+        // Decision 39 (batch 23): it takes effect when the link emailed to the new address is used.
+        Assert.Equal("first@example.com", await TwoStep593.AgentEmailAsync(testDb, agentId));
+        Assert.IsType<RedirectToActionResult>(await Batch23AccountTests.ConfirmLinkAsync(adviser));
         Assert.Equal("second@example.com", await TwoStep593.AgentEmailAsync(testDb, agentId));
         Assert.Contains(adviser.Notices.Queued, n => n.Notice == TwoStepNotice.EmailChanged && n.Detail == "first@example.com");
         var letter = TwoStepLetters.EmailChanged(new TwoStepLetters.Person("second@example.com", "Pat Lee", "Pat", false, "Pat Lee", "Lee Advisory"), "first@example.com");
@@ -938,6 +941,7 @@ public class TwoStepReview593Tests
         Assert.Contains("a two-step sign-in code", Lock583.Error(Assert.IsType<ViewResult>(await signedIn.AccountAsync(c => c.Profile(TwoStep593.ProfileForm("third@example.com", Lock583.Password, null))))));
         Assert.Equal("second@example.com", await TwoStep593.AgentEmailAsync(testDb, agentId));
         Assert.IsType<RedirectToActionResult>(await signedIn.AccountAsync(c => c.Profile(TwoStep593.ProfileForm("third@example.com", Lock583.Password, signedIn.CodeFor(secret)))));
+        Assert.IsType<RedirectToActionResult>(await Batch23AccountTests.ConfirmLinkAsync(signedIn));   // decision 39 (batch 23)
         Assert.Equal("third@example.com", await TwoStep593.AgentEmailAsync(testDb, agentId));
     }
 
@@ -1330,6 +1334,8 @@ internal sealed class TwoStepBrowser
     public RecordingTwoStepNotices Notices { get; }
     public RecordingLockNotices LockNotices { get; } = new();
     public RecordingLogger Log { get; } = new();
+    // Decision 39 (batch 23): what the account pages email while the person waits (the link to a new login email).
+    public TwoStep593.RecordingEmail Email { get; } = new();
     // How far this browser's server clock is ahead of now.
     public TimeSpan Shift { get; set; }
 
@@ -1356,7 +1362,7 @@ internal sealed class TwoStepBrowser
     public TwoStepGate Gate(IPRODbContext db) => new(db, _protection, Notices, LockNotices, Log.For<TwoStepGate>(), () => Now);
 
     public Task<IActionResult> AccountAsync(Func<AccountController, Task<IActionResult>> act) =>
-        RunAsync(db => new AccountController(new AgentService(new UnitOfWork(db), new PasswordHasher<AgentUser>()), null!, new UnitOfWork(db), null!, db,
+        RunAsync(db => new AccountController(new AgentService(new UnitOfWork(db), new PasswordHasher<AgentUser>()), Email, new UnitOfWork(db), null!, db,
             new Batch19AccountTests.GrantAll(), null!, Log.For<AccountController>(), Lock583.Config, null!, new PasswordHasher<TeamMember>(), LockNotices, Gate(db)), act);
 
     public Task<IActionResult> TwoStepAsync(Func<TwoStepController, Task<IActionResult>> act) =>
@@ -1379,6 +1385,7 @@ internal sealed class TwoStepBrowser
         var controller = make(db);
         var services = new ServiceCollection();
         services.AddSingleton<IAuthenticationService>(new Recorder(this));
+        services.AddSingleton(_protection);   // decision 39 (batch 23): the email-change link is sealed with the app's Data Protection
         var http = new DefaultHttpContext
         {
             RequestServices = services.BuildServiceProvider(),

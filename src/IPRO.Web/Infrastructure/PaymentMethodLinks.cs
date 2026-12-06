@@ -131,9 +131,12 @@ public static class PaymentMethodLinks
                 Instruction(method, entry.Value, invoice.Total, invoice.Currency),
                 string.IsNullOrWhiteSpace(entry.Note) ? null : entry.Note.Trim()));
         }
-        if (options.Count == 0 && !string.IsNullOrWhiteSpace(legacyLink))
+        // 683 (audit 2026-11-26, W04-14): the old link passes the same check a new one does (a full https:// address).
+        // It was saved before 527 if it merely contained "://", so an http:// or other address became the Pay Now button
+        // on every public invoice. One that fails gets no button; the Payments page still offers it to the adviser.
+        if (options.Count == 0 && TryNormalize(PaymentMethodKinds.Other, legacyLink, out var safeLegacyLink, out _) && safeLegacyLink.Length > 0)
         {
-            options.Add(new PayOption(PaymentMethodKinds.Other, "Pay Now", PayPalMeLinkHelper.WithAmount(legacyLink, invoice.Total, invoice.Currency), null, null));
+            options.Add(new PayOption(PaymentMethodKinds.Other, "Pay Now", PayPalMeLinkHelper.WithAmount(safeLegacyLink, invoice.Total, invoice.Currency), null, null));
         }
         return options;
     }

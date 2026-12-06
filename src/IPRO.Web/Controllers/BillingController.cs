@@ -345,7 +345,9 @@ public class BillingController : Controller
         }
         using var parsed = document;
         if (document.RootElement.ValueKind != JsonValueKind.Object) return BadRequest();
-        var eventType = document.RootElement.TryGetProperty("event_type", out var eventTypeElement)
+        // 683 (audit 2026-11-26, W04-11): a field read only when it is text. GetString on a number or an object threw,
+        // and a stranger's body with "event_type": 1 or "total": 5 was a server error with a stack trace in the log.
+        var eventType = document.RootElement.TryGetProperty("event_type", out var eventTypeElement) && eventTypeElement.ValueKind == JsonValueKind.String
             ? eventTypeElement.GetString() ?? string.Empty
             : string.Empty;
         var resource = document.RootElement.TryGetProperty("resource", out var resourceElement)
@@ -355,14 +357,14 @@ public class BillingController : Controller
         if (resource.ValueKind == JsonValueKind.Object &&
             resource.TryGetProperty("amount", out var amountElement) &&
             amountElement.ValueKind == JsonValueKind.Object &&
-            amountElement.TryGetProperty("total", out var totalElement))
+            amountElement.TryGetProperty("total", out var totalElement) && totalElement.ValueKind == JsonValueKind.String)
         {
             TryParsePayPalAmount(totalElement.GetString(), out amount);
         }
         else if (resource.ValueKind == JsonValueKind.Object &&
             resource.TryGetProperty("amount", out amountElement) &&
             amountElement.ValueKind == JsonValueKind.Object &&
-            amountElement.TryGetProperty("value", out var valueElement))
+            amountElement.TryGetProperty("value", out var valueElement) && valueElement.ValueKind == JsonValueKind.String)
         {
             TryParsePayPalAmount(valueElement.GetString(), out amount);
         }

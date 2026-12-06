@@ -5,6 +5,7 @@
     var articles = ViewBag.Articles as IEnumerable<IPRO.Entities.NewsLetterArticle>;
     var sidebarCtas = IPRO.Entities.NewsLetterSidebarCtas.FromJson(Model.SidebarCtasJson);
     string StripHtml(string? html) => string.IsNullOrWhiteSpace(html) ? "" : System.Text.RegularExpressions.Regex.Replace(html, "<[^>]+>", " ").Trim();
+    // 683 (audit 2026-11-26, W05-23): "Share to Social" carries the opening of the text (SocialShareSeed), not all of it.
     // 683 (audit 2026-11-26, W05-25): the state and totals come from the newsletter's sends (NewsletterSendSummary);
     // the newsletter's own Status and totals are no longer written and read "Draft, 0 of 0" after a send.
     var sendSummary = ViewBag.SendSummary as IPRO.Web.Infrastructure.NewsletterSendSummary ?? IPRO.Web.Infrastructure.NewsletterSendSummary.Draft;
@@ -21,7 +22,7 @@
       <h2 class="fw-bold mb-0"><i class="fas fa-edit me-2 text-primary"></i>Edit Newsletter</h2>
       <span class="badge bg-@(sendSummary.State switch { "Sent" => "success", "Draft" => "secondary", _ => "warning" }) fs-6">@sendSummary.State</span>
       <a href="/portal/Newsletter/Preview/@Model.Id" class="btn btn-outline-primary btn-sm"><i class="fas fa-eye me-1"></i>Preview</a>
-      <a href="/portal/SocialPosts/Create?topic=@Uri.EscapeDataString(Model.Subject ?? "")&seedBody=@Uri.EscapeDataString(Model.TextBody ?? "")" class="btn btn-outline-secondary btn-sm"><i class="fas fa-share-nodes me-1"></i>Share to Social</a>
+      <a href="/portal/SocialPosts/Create?topic=@Uri.EscapeDataString(Model.Subject ?? "")&seedBody=@Uri.EscapeDataString(IPRO.Web.Infrastructure.SocialShareSeed.Excerpt(Model.TextBody))" class="btn btn-outline-secondary btn-sm"><i class="fas fa-share-nodes me-1"></i>Share to Social</a>
     </div>
   </div>
 </div>
@@ -106,7 +107,7 @@
                 <div class="fw-semibold">@a.Title</div>
                 <small class="text-muted">@(a.Content.Length > 80 ? a.Content[..80] + "..." : a.Content)</small>
               </div>
-              <a href="/portal/SocialPosts/Create?topic=@Uri.EscapeDataString(a.Title ?? "")&seedBody=@Uri.EscapeDataString(StripHtml(a.Content))" class="btn btn-outline-secondary btn-sm" title="Share to Social"><i class="fas fa-share-nodes"></i></a>
+              <a href="/portal/SocialPosts/Create?topic=@Uri.EscapeDataString(a.Title ?? "")&seedBody=@Uri.EscapeDataString(IPRO.Web.Infrastructure.SocialShareSeed.Excerpt(StripHtml(a.Content)))" class="btn btn-outline-secondary btn-sm" title="Share to Social"><i class="fas fa-share-nodes"></i></a>
               <form asp-action="DeleteArticle" method="post">
                 @Html.AntiForgeryToken()
                 <input type="hidden" name="id" value="@a.Id"/>

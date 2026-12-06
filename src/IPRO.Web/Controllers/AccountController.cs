@@ -13,6 +13,7 @@ using IPRO.Utility;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -326,10 +327,13 @@ public class AccountController : Controller
 
     [EnableRateLimiting(EndpointRateLimits.Registration)]
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Register(AgentRegistrationViewModel model, string verificationCode, bool acceptTerms = false)
+    public async Task<IActionResult> Register(AgentRegistrationViewModel model, string verificationCode, bool acceptTerms = false, string? verificationToken = null)
     {
         NormalizeRegistration(model);
-        var expectedVerificationCode = HttpContext.Session.GetString(RegistrationVerifyCodeSessionKey);
+        // 683 (audit 2026-11-26, W01-19): the code the page showed comes back with the form, sealed (RegistrationVerifyCodes),
+        // so any instance of the app can check it; the session (one instance's memory) is kept for a page shown before this.
+        var expectedVerificationCode = RegistrationVerifyCodes.Open(DataProtection, verificationToken, DateTime.UtcNow)
+            ?? HttpContext.Session.GetString(RegistrationVerifyCodeSessionKey);
         if (string.IsNullOrWhiteSpace(model.FirstName)) ModelState.AddModelError("", "First name is required.");
         if (string.IsNullOrWhiteSpace(model.LastName)) ModelState.AddModelError("", "Last name is required.");
         if (string.IsNullOrWhiteSpace(model.Email)) ModelState.AddModelError("", "Email is required.");
@@ -426,9 +430,10 @@ public class AccountController : Controller
             return await RerenderRegisterAsync(model);
         }
         // 683 (audit 2026-11-26, W01-10): a team member's login email is taken too (LoginEmails).
+        // Decision 40 (2026-12-06, W01-12): a sentence that does not say whether the address has an account.
         if (await LoginEmails.TakenAsync(_db, model.Email))
         {
-            ModelState.AddModelError("", "An account already exists for this email address.");
+            ModelState.AddModelError("", SignUpEmailRefused);
             return await RerenderRegisterAsync(model);
         }
 
@@ -479,6 +484,8 @@ public class AccountController : Controller
             ModelState.AddModelError("", "We could not complete the registration. Please check the form and try again.");
             return await RerenderRegisterAsync(model);
         }
+        // Review fix (batch 23): the sealed code that made this account makes no other (RegistrationVerifyCodes.MarkUsed).
+        RegistrationVerifyCodes.MarkUsed(verificationToken, DateTime.UtcNow);
 
         // 512: where this sign-up came from -- the most recent counted visit by the same hashed
         // visitor within the month. Never fails a registration.
@@ -683,8 +690,9 @@ public class AccountController : Controller
         var invite = await _uow.TrialInviteCodes.FirstOrDefaultAsync(c => c.Code == code);
         if (invite == null) return (null, null, "This invitation link is not valid.");
         if (!invite.IsActive) return (null, null, "This invitation is no longer active.");
-        // 518: the Expires date is the last day the invitation works, in the platform's zone.
-        if (PlatformDay.HasExpired(invite.ExpiresAt, DateTime.UtcNow, _configuration["Admin:TimeZone"])) return (null, null, "This invitation has expired.");
+        // 518: the Expires date is the last day the invitation works. Decision 45 (2026-12-06): it lasts until midnight
+        // in British Columbia (UntilDate), as setup-fee waivers and promotion codes do.
+        if (UntilDate.HasEnded(invite.ExpiresAt, DateTime.UtcNow)) return (null, null, "This invitation has expired.");
         if (invite.MaxRedemptions.HasValue && invite.RedemptionCount >= invite.MaxRedemptions.Value) return (null, null, "This invitation has already been used the maximum number of times.");
 
         var package = await _uow.BillingRules.GetByIdAsync(invite.BillingRuleId);
@@ -894,14 +902,9 @@ public class AccountController : Controller
 
         agent.FirstName = model.FirstName;
         agent.LastName = model.LastName;
-        agent.Email = model.Email;
-        if (emailChanging)
-        {
-            // 683 (audit 2026-11-26, W01-08): a reset link sent to the old address (perhaps a mailbox someone else now
-            // reads, the reason to move) must not still set a new password; the new address can ask for a new one.
-            agent.PasswordResetToken = null;
-            agent.PasswordResetTokenExpiresAt = null;
-        }
+        // Decision 39 (2026-12-06, W01-21): a new login email waits for the link emailed to it (ConfirmEmailChange); a typo
+        // moved every reset link and emailed code to a stranger's inbox at once. The rest of the form is saved now.
+        if (!emailChanging) agent.Email = model.Email;
         agent.Designation = model.Designation ?? "";
         agent.CompanyName = model.CompanyName;
         agent.CompanyAddress = model.CompanyAddress ?? "";
@@ -930,12 +933,133 @@ public class AccountController : Controller
         await RefreshSessionAsync(agent);
         if (emailChanging)
         {
-            _logger.LogWarning("Login email changed for adviser {AgentId}", agent.Id);
-            _twoStep.NoticeEmailChanged(TwoStepAccount.Adviser(agent.Id), oldEmail);
+            // Decision 39 (2026-12-06): decision 35's notice to the old address goes when the link is clicked, not now.
+            var notSent = await SendEmailChangeLinkAsync(agent, model.Email);
+            if (notSent != null) TempData["Warning"] = notSent;
+            else TempData["Success"] = EmailChangeLinks.Sent(model.Email);
+            return RedirectToAction(nameof(Profile));
         }
 
         TempData["Success"] = "Profile updated.";
         return RedirectToAction(nameof(Profile));
+    }
+
+    // Decision 39 (2026-12-06, W01-21): the link to the new login email (EmailChangeLinks), sent while the adviser waits so
+    // the page can say whether it went. Null when it went; otherwise the sentence saying why not.
+    private async Task<string?> SendEmailChangeLinkAsync(AgentUser agent, string newEmail)
+    {
+        var protection = DataProtection;
+        if (protection == null) return EmailChangeLinks.NotSent;
+        var now = DateTime.UtcNow;
+        if (!await AdviserSendAllowances.TryTakeAsync(_db, agent.Id, EmailChangeLinks.AllowancePurpose,
+                TimeSpan.Zero, EmailChangeLinks.MostAnHour, TimeSpan.FromHours(1), now))
+            return EmailChangeLinks.TooMany;
+        var link = $"{PortalUrlHelper.GetAgentPortalBaseUrl(_configuration)}/Account/ConfirmEmailChange?t={System.Net.WebUtility.UrlEncode(EmailChangeLinks.Issue(protection, agent, newEmail, now))}";
+        var letter = TwoStepLetters.ConfirmNewEmail(TwoStepLetters.ForAdviser(agent), newEmail, link);
+        try
+        {
+            var result = await _email.SendDetailedAsync(letter.To, letter.ToName, letter.Subject, letter.Html);
+            if (result.Success) return null;
+            _logger.LogWarning("The link to confirm a new login email was not sent for adviser {AgentId}: {Message}", agent.Id, result.Message);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "The link to confirm a new login email could not be sent for adviser {AgentId}", agent.Id);
+        }
+        return EmailChangeLinks.NotSent;
+    }
+
+    // Decision 39 (2026-12-06, W01-21): the link emailed to the new login email. It opens a page that asks once more (a
+    // mail scanner opening links must not change anyone's login email), signed in as the adviser who asked: a team
+    // member's session, or another adviser's, is told the link is not valid here.
+    [Authorize]
+    [HttpGet]
+    public async Task<IActionResult> ConfirmEmailChange(string? t)
+    {
+        var request = await ReadEmailChangeAsync(t);
+        ViewBag.TokenValid = request != null;
+        ViewBag.NewEmail = request?.Request.N;
+        ViewBag.Token = t ?? string.Empty;
+        return View();
+    }
+
+    [Authorize]
+    [HttpPost, ValidateAntiForgeryToken, ActionName(nameof(ConfirmEmailChange))]
+    public async Task<IActionResult> ConfirmEmailChangePost(string? t)
+    {
+        var request = await ReadEmailChangeAsync(t);
+        ViewBag.Token = t ?? string.Empty;
+        if (request == null)
+        {
+            ViewBag.TokenValid = false;
+            return View(nameof(ConfirmEmailChange));
+        }
+        var (agent, change) = request.Value;
+        // Taken since the link was sent (683 W01-10: an adviser's or a team member's login email).
+        if (await LoginEmails.TakenAsync(_db, change.N, agent.Id))
+        {
+            ViewBag.TokenValid = false;
+            ViewBag.Refusal = EmailChangeTaken;
+            return View(nameof(ConfirmEmailChange));
+        }
+
+        // Only while the account still has the login email and the password the link was asked under, so a second
+        // press, or a change made in the meantime, changes nothing.
+        var oldEmail = agent.Email;
+        var oldHash = agent.PasswordHash;
+        int changed;
+        try
+        {
+            changed = await _db.AgentUsers
+                .Where(a => a.Id == agent.Id && a.Email == oldEmail && a.PasswordHash == oldHash)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(a => a.Email, change.N)
+                    // 683 (audit 2026-11-26, W01-08): a reset link sent to the old address (perhaps a mailbox someone else now
+                    // reads, the reason to move) must not still set a new password; the new address can ask for a new one.
+                    .SetProperty(a => a.PasswordResetToken, (string?)null)
+                    .SetProperty(a => a.PasswordResetTokenExpiresAt, (DateTime?)null));
+        }
+        catch (Exception ex) when (ex is MySqlConnector.MySqlException { ErrorCode: MySqlConnector.MySqlErrorCode.DuplicateKeyEntry }
+                                   || ex.InnerException is MySqlConnector.MySqlException { ErrorCode: MySqlConnector.MySqlErrorCode.DuplicateKeyEntry })
+        {
+            // Review fix (batch 23): another adviser took the address between the check above and this update (the
+            // unique index on the login email); the same sentence, not the error page.
+            ViewBag.TokenValid = false;
+            ViewBag.Refusal = EmailChangeTaken;
+            return View(nameof(ConfirmEmailChange));
+        }
+        if (changed == 0)
+        {
+            ViewBag.TokenValid = false;
+            return View(nameof(ConfirmEmailChange));
+        }
+        // The row loaded above no longer says what the database does; the session is made from the new address.
+        _db.Entry(agent).State = EntityState.Detached;
+        agent.Email = change.N;
+        agent.PasswordResetToken = null;
+        agent.PasswordResetTokenExpiresAt = null;
+        await RefreshSessionAsync(agent);
+        await EmailChangeLinks.MarkChangedAsync(_db, agent.Id, DateTime.UtcNow);   // Review fix (batch 23): older links die
+        _logger.LogWarning("Login email changed for adviser {AgentId}", agent.Id);
+        // Decision 35 (2026-12-06): the security notice to the previous address, now that the change has taken effect.
+        _twoStep.NoticeEmailChanged(TwoStepAccount.Adviser(agent.Id), oldEmail.Trim());
+
+        TempData["Success"] = $"Your login email is now {change.N}. Password resets and emailed sign-in codes go there from now on.";
+        return RedirectToAction(nameof(Profile));
+    }
+
+    private const string EmailChangeTaken = "Another account already uses that email address, so your login email has not changed.";
+
+    // The adviser signed in and the change their link asks for, or null when the link is not valid for this session now.
+    private async Task<(AgentUser Agent, EmailChangeLinks.Request Request)?> ReadEmailChangeAsync(string? t)
+    {
+        if (User.FindFirstValue("TeamMemberId") != null) return null;
+        var request = EmailChangeLinks.Open(DataProtection, t);
+        if (request == null) return null;
+        var agent = await GetCurrentAgentAsync();
+        if (agent == null || !EmailChangeLinks.StillGood(request, agent, DateTime.UtcNow)) return null;
+        if (await EmailChangeLinks.AskedBeforeTheLastChangeAsync(_db, request)) return null;   // Review fix (batch 23)
+        return (agent, request);
     }
 
     private static readonly HashSet<string> PortalAccentColors = new(StringComparer.OrdinalIgnoreCase)
@@ -1186,7 +1310,12 @@ public class AccountController : Controller
         var code = RandomNumberGenerator.GetInt32(1000, 10000).ToString();
         HttpContext.Session.SetString(RegistrationVerifyCodeSessionKey, code);
         ViewBag.VerificationCode = code;
+        ViewBag.VerificationToken = RegistrationVerifyCodes.Seal(DataProtection, code, DateTime.UtcNow);   // 683 (W01-19)
     }
+
+    // The app's Data Protection (the sign-up page's sealed code, decision 39's email-change link). Null only where a test
+    // builds the controller without it.
+    private IDataProtectionProvider? DataProtection => HttpContext?.RequestServices?.GetService<IDataProtectionProvider>();
 
     private async Task LoadActivePackagesAsync()
     {
@@ -1486,6 +1615,11 @@ public class AccountController : Controller
     private static string NormalizeIdentifier(string value) => SignUpIdentifier.From(value);
 
     private static string GenerateTemporaryPassword() => EncryptionService.GenerateToken(12);
+
+    // Decision 40 (2026-12-06, W01-12): sign-up's answer for an address that already has a login (an adviser's or a team
+    // member's). "An account already exists for this email address" told anyone which addresses belong to iPro advisers.
+    public const string SignUpEmailRefused =
+        "We couldn't create an account with that email. If you already have one, sign in or reset your password.";
 
     public const int SignupNoticesAnHour = 10;
     public static readonly string SignupNoticesLastText =

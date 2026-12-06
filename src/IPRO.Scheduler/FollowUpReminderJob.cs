@@ -121,6 +121,10 @@ public class FollowUpReminderJob
             .Where(x => x.Local.Hour >= SendFromLocalHour && x.Local.Hour < SendUntilLocalHour
                      && (notBefore == null || x.Local.Date >= notBefore.Value)
                      && (x.Agent.LastDecidedOn == null || x.Agent.LastDecidedOn.Value.Date < x.Local.Date))
+            // 683 (audit 2026-11-26, S01-21): the longest unserved go first. In database order, with the pass stopping at
+            // the first "no send slot", the same advisers at the end of the list got no morning email day after day.
+            .OrderBy(x => x.Agent.LastDecidedOn ?? DateTime.MinValue)
+            .ThenBy(x => x.Agent.Id)
             .ToList();
         if (due.Count == 0) return;
 

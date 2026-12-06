@@ -13,8 +13,8 @@ public enum StripeWebhookOutcome { Ignored, Malformed, NotFound, AlreadyRecorded
 // checkout.session.completed with payment_status "paid" settles anything, and only for a session
 // that carries our invoice id and comes from the account the invoice's adviser connected. One
 // payment row per event id: Stripe resends for days, and a resend must be a no-op. An amount short
-// of the total is recorded but does not mark the invoice paid (Checkout is created for the exact
-// total, so this is a guard, not a path).
+// of the total is recorded but does not mark the invoice paid. Nothing in iPro creates these Checkout
+// sessions yet (683, D02-15), so the amount, currency and invoice checks are guards for that day.
 public static class StripeWebhookSettlement
 {
     public const string InvoiceMetadataKey = "ipro_invoice_id";
@@ -83,7 +83,14 @@ public static class StripeWebhookSettlement
                 CreatedAt = nowUtc
             });
 
-            var covers = amount + 0.005m >= invoice.Total;
+            // 683 (audit 2026-11-26, D02-15): the money settles only an invoice that can be paid (not an estimate, a
+            // draft, a declined or a void one) and only in the invoice's own currency. The amount alone was compared, so
+            // 250 US dollars or 250 of anything covered a 250 CAD invoice, and an estimate could be marked paid. Such a
+            // payment is still recorded, as a short one is, and the invoice stays as it is.
+            var payable = invoice.DocumentType == ClientInvoiceDocumentType.Invoice &&
+                          (invoice.Status == ClientInvoiceStatus.Sent || invoice.Status == ClientInvoiceStatus.Approved || invoice.Status == ClientInvoiceStatus.Paid);
+            var sameCurrency = string.Equals(currency, (invoice.Currency ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase);
+            var covers = payable && sameCurrency && amount + 0.005m >= invoice.Total;
             if (covers && invoice.Status != ClientInvoiceStatus.Paid)
             {
                 invoice.Status = ClientInvoiceStatus.Paid;

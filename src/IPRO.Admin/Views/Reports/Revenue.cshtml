@@ -11,6 +11,8 @@
     var chartMonths = (List<RevenueMonth>)ViewBag.ChartMonths;
     decimal paidTotal = ViewBag.PaidTotal, creditNotesTotal = ViewBag.CreditNotesTotal, netTotal = ViewBag.NetTotal;
     int creditNoteCount = ViewBag.CreditNoteCount;
+    // Decision 44 (2026-12-06): invoice number -> what PayPal refunded or reversed on it.
+    var payPalMarks = ViewBag.PayPalInvoiceMarks as Dictionary<string, string> ?? new Dictionary<string, string>();
     DateTime from = ViewBag.From, to = ViewBag.To;
     string query = ViewBag.Query;
     string sort = ViewBag.Sort, dir = ViewBag.Dir;
@@ -75,7 +77,7 @@
       <div class="text-muted small mb-2">@ViewBag.PaidCount paid, @ViewBag.UnpaidCount unpaid</div>
       <div class="text-muted small text-uppercase">Credit notes</div>
       <div class="h5 mb-0 text-danger">@Money(creditNotesTotal)</div>
-      <div class="text-muted small mb-2">@creditNoteCount refunds and referral rewards</div>
+      <div class="text-muted small mb-2">@creditNoteCount refunds and referral rewards, PayPal refunds and chargebacks included</div>
       <div class="text-muted small text-uppercase">Net revenue</div>
       <div class="h3 mb-0 text-success">@Money(netTotal)</div>
       <div class="text-muted small">selected period</div>
@@ -112,6 +114,8 @@
 
 <div class="card mb-4">
   <div class="card-header py-2 small fw-bold">Tax collected by region (paid invoices less credit notes, selected period)</div>
+  @* Review fix (batch 23) *@
+  <div class="card-body py-2 small text-muted border-bottom">A refund or chargeback PayPal reported without a credit note is not taken off the tax here: issue a credit note for it to adjust the tax.</div>
   @if (taxByRegion.Count == 0)
   {
     <div class="card-body text-muted small">No tax collected in this period.</div>
@@ -195,8 +199,12 @@
           <td class="text-end"><small>@Money(r.Tax) @r.TaxRegion</small></td>
           <td class="text-end fw-bold">@Money(r.Total)</td>
           <td>
-            @if (r.IsCreditNote) { <span class="badge bg-danger">Credit note</span> }
-            else if (r.Paid) { <span class="badge bg-success">Paid</span> }
+            @if (r.IsCreditNote) { <span class="badge bg-danger">@(r.CreditKind.Contains("PayPal") ? "PayPal" : "Credit note")</span> }
+            else if (r.Paid)
+            {
+              <span class="badge bg-success">Paid</span>
+              @if (payPalMarks.TryGetValue(r.Number, out var payPalMark)) { <small class="d-block text-danger">@payPalMark</small> }
+            }
             else { <span class="badge bg-warning text-dark">Unpaid</span> }
           </td>
           <td><a class="btn btn-sm btn-outline-secondary" href="@r.ViewUrl">View / Print</a></td>

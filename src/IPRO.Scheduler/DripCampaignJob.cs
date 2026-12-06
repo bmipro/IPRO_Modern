@@ -10,7 +10,6 @@ namespace IPRO.Scheduler;
 
 public class DripCampaignJob
 {
-    private readonly IUnitOfWork _uow;
     private readonly IPRODbContext _db;
     private readonly NewsLetterDispatcher _dispatcher;
     private readonly IEmailConsentService _consent;
@@ -21,7 +20,7 @@ public class DripCampaignJob
 
     public DripCampaignJob(IUnitOfWork uow, IPRODbContext db, NewsLetterDispatcher dispatcher, IEmailConsentService consent, ILogger<DripCampaignJob> logger)
     {
-        _uow = uow; _db = db; _dispatcher = dispatcher; _consent = consent; _logger = logger;
+        _db = db; _dispatcher = dispatcher; _consent = consent; _logger = logger;
     }
 
     public async Task RunAsync()
@@ -37,7 +36,9 @@ public class DripCampaignJob
         }
 
         await ProcessEnrollmentsAsync();
-        await ProcessLegacySchedulerRowsAsync();
+        // 683 (audit 2026-11-26, S01-15): the old path that mailed step 1 of a campaign to the adviser for each
+        // Pending "DripCampaign" Scheduler row is gone. Nothing has written such a row since enrolments replaced it,
+        // and a leftover or imported one was mailed and marked Completed whatever the provider answered.
     }
 
     // Hourly: every due enrollment, each taken under a claim so an overlapping run -- or the
@@ -394,33 +395,5 @@ public class DripCampaignJob
         // each hourly run until its cap engaged. One hour per attempt already made keeps the
         // pacing aligned with the hourly tick while pushing the row behind healthy ones.
         enrollment.NextSendAt = DateTime.UtcNow.AddHours(enrollment.SendAttempts);
-    }
-
-    private async Task ProcessLegacySchedulerRowsAsync()
-    {
-        var pending = await _uow.Schedulers.FindAsync(s =>
-            s.Type == SchedulerType.DripCampaign &&
-            s.Status == SchedulerStatus.Pending &&
-            s.ScheduledAt <= DateTime.UtcNow);
-
-        foreach (var task in pending)
-        {
-            try
-            {
-                var agent = await _uow.AgentUsers.GetByIdAsync(task.AgentUserId);
-                if (agent == null) continue;
-                await _dispatcher.DispatchDripStepAsync(task.ReferenceId, 0, agent.Email, $"{agent.FirstName} {agent.LastName}");
-                task.Status = SchedulerStatus.Completed;
-                task.ExecutedAt = DateTime.UtcNow;
-            }
-            catch (Exception ex)
-            {
-                task.Status = SchedulerStatus.Failed;
-                task.ErrorMessage = ex.Message;
-                _logger.LogError(ex, "Drip job failed for scheduler {Id}", task.Id);
-            }
-            _uow.Schedulers.Update(task);
-        }
-        await _uow.SaveChangesAsync();
     }
 }

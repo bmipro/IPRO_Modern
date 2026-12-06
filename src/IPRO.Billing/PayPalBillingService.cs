@@ -459,9 +459,16 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
             // Measure from the start of the CURRENT cycle, not from Billing.StartDate -- see
             // GetCurrentCycleStart for why the latter silently undercharges every upgrade that
             // follows a renewal.
-            var (credit, charge) = CalculateUpgradeProration(
+            // 683 (audit 2026-11-26, B01-13): with Amount at 0 (a period a promotion code or a referral gift made free;
+            // the sale handler sets Amount to what PayPal charges once it charges) the credit fell back to the list
+            // price, so the unpaid period was credited as if it had been paid and the top-up was too small. The
+            // credit is what settled for this cycle, and nothing when nothing did, as the convert path does (LOW-1).
+            var settledThisCycle = activeSubscription.Amount > 0
+                ? activeSubscription.Amount
+                : await SettledForCycleAsync(activeSubscription.Id, GetCurrentCycleStart(effectiveEnd, activeSubscription.Period));
+            var (credit, charge) = UpgradeProrationOnWhatWasPaid(
                 currentPackage, requestedPackage, activeSubscription.Period,
-                activeSubscription.Amount, now, effectiveEnd);
+                settledThisCycle, now, effectiveEnd);
             var amountDue = Math.Max(0, charge - credit);
 
             // The no-refund clamp is deliberate (the ToS says the current period is not refunded;
@@ -486,7 +493,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
             // immediate amount is zero.
             return await BeginPaidChangeAsync(userId, currentPackage, requestedPackage, period,
                 SubscriptionChangeType.Upgrade, now, credit, charge, amountDue,
-                returnUrl, cancelUrl, activeSubscription.Id, effectiveEnd);
+                returnUrl, cancelUrl, effectiveEnd);
         }
 
         // DOCS/22 Offer-Both: "convert" switches the agent to the cheaper package NOW and turns
@@ -532,7 +539,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
 
             return await BeginPaidChangeAsync(userId, currentPackage, requestedPackage, period,
                 SubscriptionChangeType.Downgrade, convertNow, remainingNet, 0m, 0m,
-                returnUrl, cancelUrl, activeSubscription.Id,
+                returnUrl, cancelUrl,
                 nextBillingDate: creditEnd, deferredStart: creditEnd);
         }
 
@@ -625,99 +632,10 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
             return new BillingChangeResult { Success = true, Message = "PayPal subscription approved." };
         }
 
-        var invoice = await _uow.Invoices.FirstOrDefaultAsync(i =>
-            i.AgentUserId == userId && i.PayPalTransactionId == orderId && !i.IsPaid);
-        if (invoice == null)
-        {
-            return BillingChangeResult.Failed("We could not find a pending invoice for that PayPal payment.");
-        }
-
-        OrderCapture capture;
-        try
-        {
-            capture = await CapturePayPalOrderAsync(orderId);
-        }
-        catch
-        {
-            await MarkPaymentFailedAsync(userId, invoice.BillingId);
-            return BillingChangeResult.Failed("PayPal could not confirm that payment. The checkout was closed, so please choose a package again.");
-        }
-
-        // 663 (audit 08-14 BILLING-12): a capture PayPal answers "PENDING" (an eCheck, a payment under review)
-        // used to read as paid, because only the HTTP status was looked at. The money has not arrived, and it may
-        // not. Such a payment is left as it is, neither paid nor failed, and logged as an error for the owner to
-        // finish by hand: this one-off order is reached only by a change that starts no subscription, so it is rare
-        // enough not to need a PAYMENT.CAPTURE handler of its own.
-        if (capture == OrderCapture.Pending)
-        {
-            _logger.LogError(
-                "PayPal order {OrderId} for agent {AgentUserId} (invoice {InvoiceId}) was captured as PENDING: not marked paid. " +
-                "Check it in PayPal and settle it by hand once PayPal completes it.",
-                orderId, userId, invoice.Id);
-            return BillingChangeResult.Failed("PayPal is still processing that payment, so your plan has not changed yet. We will finish it as soon as PayPal confirms it; there is no need to pay again.");
-        }
-
-        if (capture != OrderCapture.Completed)
-        {
-            await MarkPaymentFailedAsync(userId, invoice.BillingId);
-            return BillingChangeResult.Failed("PayPal did not confirm the payment. Please try again.");
-        }
-
-        invoice.IsPaid = true;
-        _uow.Invoices.Update(invoice);
-
-        var change = await _uow.SubscriptionChanges.FirstOrDefaultAsync(c =>
-            c.BillingId == invoice.BillingId && c.AgentUserId == userId && c.Status == SubscriptionChangeStatus.Pending);
-        var billing = await _uow.Billings.GetByIdAsync(invoice.BillingId);
-        if (change == null || billing == null)
-        {
-            await _uow.SaveChangesAsync();
-            await SendPaidInvoiceEmailAsync(invoice.Id);
-            return new BillingChangeResult { Success = true, Message = "Payment captured." };
-        }
-
-        var activeSubscriptions = await _uow.Billings.FindAsync(b =>
-            b.AgentUserId == userId && b.Status == BillingStatus.Active && b.Id != billing.Id);
-        foreach (var subscription in activeSubscriptions)
-        {
-            // The upgrade payment is already captured, so the new subscription activates either
-            // way -- but the old row is only marked Cancelled when PayPal actually stopped it
-            // (empty PayPalSubscriptionId counts: nothing external to stop). Marking it Cancelled
-            // after a failed cancel is the lie the independent review flagged (H-1): the portal
-            // says cancelled while PayPal keeps charging. Leaving the row Active keeps the truth
-            // visible and lets a retry succeed later.
-            if (!await CancelPayPalSubscriptionAsync(subscription.PayPalSubscriptionId, "Replaced by an upgraded IPRO subscription."))
-            {
-                _logger.LogError(
-                    "Billing {BillingId} (PayPal {SubscriptionId}) could not be cancelled while upgrading agent {AgentUserId}; leaving it Active so the failure is visible and retryable.",
-                    subscription.Id, subscription.PayPalSubscriptionId, userId);
-                continue;
-            }
-
-            subscription.Status = BillingStatus.Cancelled;
-            subscription.CancelledAt = DateTime.UtcNow;
-            _uow.Billings.Update(subscription);
-        }
-
-        billing.Status = BillingStatus.Active;
-        await SyncAgentPackageAsync(userId, billing.BillingRuleId);
-        if (change.ChangeType == SubscriptionChangeType.Upgrade && change.EffectiveDate < DateTime.UtcNow)
-        {
-            billing.StartDate = DateTime.UtcNow;
-        }
-        _uow.Billings.Update(billing);
-
-        change.Status = SubscriptionChangeStatus.Applied;
-        change.AppliedAt = DateTime.UtcNow;
-        _uow.SubscriptionChanges.Update(change);
-
-        await _uow.SaveChangesAsync();
-        await SendPaidInvoiceEmailAsync(invoice.Id);
-        return new BillingChangeResult
-        {
-            Success = true,
-            Message = "Payment confirmed and your package is active."
-        };
+        // 683 (audit 2026-11-26, B01-21): no plan change is a one-time order any more (BeginPaidChangeAsync starts a
+        // subscription or refuses), so there is no order to capture here. The capture half that followed could not be
+        // reached; reached, it activated a package for one payment with no subscription behind it.
+        return BillingChangeResult.Failed("We could not find a pending invoice for that PayPal payment.");
     }
 
     // paymentConfirmed: has money actually settled? Only PAYMENT.SALE.COMPLETED (or a genuinely $0
@@ -1719,8 +1637,118 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
             "BILLING.SUBSCRIPTION.PAYMENT.FAILED" => await HandleSubscriptionPaymentFailedWebhookAsync(
                 subscriptionId, FailedPaymentReference(document.RootElement, resource, subscriptionId)),
             "PAYMENT.SALE.COMPLETED" => await HandleSubscriptionPaymentCompletedWebhookAsync(subscriptionId, transactionId, amount),
+            // TODO 724 (2026-12-06): a subscription PayPal re-activated after a suspension.
+            "BILLING.SUBSCRIPTION.RE-ACTIVATED" => await HandleSubscriptionReactivatedWebhookAsync(subscriptionId),
+            // Decision 44 (2026-12-06), 683 (B01-25): refunds, chargebacks and disputes on an adviser's payment.
+            "PAYMENT.SALE.REFUNDED" or "PAYMENT.SALE.REVERSED" or "PAYMENT.CAPTURE.REFUNDED" or "PAYMENT.CAPTURE.REVERSED" or "CUSTOMER.DISPUTE.CREATED"
+                => await HandleMoneyGivenBackWebhookAsync(eventType, document.RootElement, resource),
             _ => true
         };
+    }
+
+    // Decision 44 (2026-12-06), 683 (audit 2026-11-26, B01-25): the notice is recorded against the invoice its payment
+    // paid (PayPalSaleReversals says what that does). Nothing is done to the adviser: no email, no lock, no change to
+    // the subscription. Acknowledged even when no invoice matches: the row still lists it for SuperAdmin.
+    private async Task<bool> HandleMoneyGivenBackWebhookAsync(string eventType, JsonElement root, JsonElement resource)
+    {
+        var notice = PayPalSaleReversals.Read(eventType, root, resource);
+        if (notice == null) return true;
+        // Review fix (batch 23): PayPal's PAYMENT.SALE.REVERSED (and some REFUNDED) bodies carry the refund only: its id,
+        // amount and parent_payment (a payment id, not the sale). The refund, read from PayPal, names its sale_id. Not
+        // reached or not found: the row is recorded as before, without its invoice.
+        if (notice.SaleId.Length == 0 && notice.Kind != PayPalSaleReversal.DisputeKind &&
+            eventType.StartsWith("PAYMENT.SALE.", StringComparison.Ordinal))
+        {
+            var sale = await RefundSaleIdAsync(notice.Reference);
+            if (sale.Length > 0)
+                notice = notice with { SaleId = sale.Length > PayPalSaleReversal.ReferenceLength ? sale[..PayPalSaleReversal.ReferenceLength] : sale };
+        }
+        await PayPalSaleReversals.RecordAsync(_db, notice, DateTime.UtcNow, _logger);
+        return true;
+    }
+
+    // Review fix (batch 23): the sale a v1 refund or reversal was made against (GET /v1/payments/refund/{id}, sale_id), or
+    // empty when PayPal is not set up, cannot be reached, or does not know the id.
+    internal async Task<string> RefundSaleIdAsync(string refundId)
+    {
+        if (!HasPayPalSettings() || string.IsNullOrWhiteSpace(refundId)) return string.Empty;
+        try
+        {
+            var accessToken = await GetPayPalAccessTokenAsync();
+            var client = CreatePayPalClient();
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            using var response = await client.GetAsync($"{_settings.BaseUrl}/v1/payments/refund/{Uri.EscapeDataString(refundId.Trim())}");
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("PayPal did not return refund {RefundId} ({Status}); it is recorded without its payment.", refundId, (int)response.StatusCode);
+                return string.Empty;
+            }
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            return document.RootElement.ValueKind == JsonValueKind.Object &&
+                   document.RootElement.TryGetProperty("sale_id", out var sale) && sale.ValueKind == JsonValueKind.String
+                ? (sale.GetString() ?? string.Empty).Trim()
+                : string.Empty;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not read refund {RefundId} from PayPal; it is recorded without its payment.", refundId);
+            return string.Empty;
+        }
+    }
+
+    // TODO 724 (2026-12-06): BILLING.SUBSCRIPTION.RE-ACTIVATED was ignored, so a subscription PayPal had suspended
+    // (Failed here, the adviser locked out) and then re-activated stayed Failed until its next sale, possibly a month
+    // away. A Failed row becomes Active again, as a sale on it does, without moving its dates. As with SUSPENDED
+    // (B01-19), PayPal is asked first when it can be: a late re-sent notice must not undo a newer suspension. Ended
+    // rows (Cancelled, Expired) and checkouts (Pending) are never touched.
+    internal async Task<bool> HandleSubscriptionReactivatedWebhookAsync(string subscriptionId)
+    {
+        if (string.IsNullOrWhiteSpace(subscriptionId)) return false;
+        var billing = await _uow.Billings.FirstOrDefaultAsync(b => b.PayPalSubscriptionId == subscriptionId);
+        if (billing == null || billing.Status != BillingStatus.Failed) return true;
+
+        if (HasPayPalSettings())
+        {
+            string payPalStatus;
+            try
+            {
+                payPalStatus = (await GetPayPalSubscriptionSnapshotAsync(subscriptionId)).Status;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not read PayPal's status for subscription {SubscriptionId} on a RE-ACTIVATED notice; it stays Failed until its next payment.", subscriptionId);
+                return true;
+            }
+            if (!payPalStatus.Equals("ACTIVE", StringComparison.OrdinalIgnoreCase))
+            {
+                _logger.LogWarning(
+                    "Ignoring RE-ACTIVATED delivery for subscription {SubscriptionId}: PayPal reports '{PayPalStatus}', so billing {BillingId} stays Failed.",
+                    subscriptionId, payPalStatus, billing.Id);
+                return true;
+            }
+        }
+
+        // Review fix (batch 23): as the sale path and the lost-activation sweep: an adviser who has since subscribed again
+        // (another billing Active) keeps that one. Re-activating this one would make two Active subscriptions, switch the
+        // account back to the older package, and PayPal would bill both.
+        var otherActive = await _uow.Billings.FirstOrDefaultAsync(b =>
+            b.AgentUserId == billing.AgentUserId && b.Status == BillingStatus.Active && b.Id != billing.Id);
+        if (otherActive != null)
+        {
+            _logger.LogError(
+                "RE-ACTIVATED for subscription {SubscriptionId} (billing {BillingId}, agent {AgentUserId}), but the agent's billing {OtherBillingId} is already Active. " +
+                "Not re-activated: PayPal may be billing two subscriptions. Cancel the unwanted one at PayPal and refund any charge.",
+                subscriptionId, billing.Id, billing.AgentUserId, otherActive.Id);
+            return true;
+        }
+
+        billing.Status = BillingStatus.Active;
+        // LOW-6 (wave 5): the suspension-era timestamp must not survive the recovery (the sale path does the same).
+        billing.CancelledAt = null;
+        await SyncAgentPackageAsync(billing.AgentUserId, billing.BillingRuleId);
+        _uow.Billings.Update(billing);
+        await _uow.SaveChangesAsync();
+        return true;
     }
 
     // 683 (PAY-5): the invoices on a subscription's row that are for a website setup fee paid at a switch (their one
@@ -2536,23 +2564,6 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         return invoiceList;
     }
 
-    public async Task<IPRO.Entities.Invoice> GenerateInvoiceAsync(int userId, decimal amount, string description)
-    {
-        var activeSubscription = await GetActiveSubscriptionAsync(userId);
-        if (activeSubscription == null)
-        {
-            throw new InvalidOperationException("Cannot generate an invoice without an active subscription.");
-        }
-
-        var package = await _uow.BillingRules.GetByIdAsync(activeSubscription.BillingRuleId);
-        if (package == null)
-        {
-            return await CreateInvoiceAsync(activeSubscription.Id, userId, amount, false);
-        }
-
-        return await CreateInvoiceAsync(activeSubscription.Id, userId, package, activeSubscription.Period, amount, 0, false);
-    }
-
     public async Task<List<BillingRule>> GetPackagesAsync()
     {
         // Trial packages are invitation-only (see TrialInviteCode) - never offered as a normal
@@ -2585,6 +2596,15 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
 
         // Tracked (GetByIdAsync): the caller's save writes this column alone, never the whole row (593).
         agent.PackageId = billingRuleId;
+
+        // TODO 735 (4) (2026-12-06): a new package starts the team-seat count afresh. The date the team went over its
+        // seats (decision 36's 14 days) stayed from the old package, so a later downgrade below the team's size found
+        // the 14 days already spent and refused team members at once. Cleared by its own statement: the column is
+        // never written by a save of the row (IPRODbContext), and TeamSeats sets it again on the next check if the
+        // team is still over.
+        await _db.AgentUsers
+            .Where(a => a.Id == userId && a.TeamOverLimitSince != null)
+            .ExecuteUpdateAsync(u => u.SetProperty(a => a.TeamOverLimitSince, (DateTime?)null));
     }
 
     // 683 (B01-04): how far away a new subscription's start must be for its first period to be invoiced on the start
@@ -2606,7 +2626,6 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         decimal amountDue,
         string returnUrl,
         string cancelUrl,
-        int? currentBillingId = null,
         DateTime? nextBillingDate = null,
         DateTime? deferredStart = null,
         bool includeSetupFee = false,
@@ -2617,6 +2636,20 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         string? promoRecurringLabel = null,
         string? promoSetupLabel = null)
     {
+        // 683 (audit 2026-11-26, B01-21): every change this starts is a PayPal subscription (a sign-up, an upgrade, or a
+        // convert with a deferred start). The one-time order path that followed for anything else could not be
+        // reached, and reached it would have activated a package for one payment with no subscription behind it (the
+        // defect removed on 2026-08-05). It is gone; a change that would start no subscription is refused before
+        // anything is written.
+        var startsSubscription = changeType == SubscriptionChangeType.Subscribe
+                              || changeType == SubscriptionChangeType.Upgrade
+                              // A convert-downgrade (DOCS/22) also supersedes: new sub, deferred start.
+                              || deferredStart.HasValue;
+        if (!startsSubscription)
+        {
+            throw new InvalidOperationException($"A {changeType} change without a deferred start starts no PayPal subscription; one-time orders are not used for plan changes.");
+        }
+
         if (!HasPayPalSettings())
         {
             return BillingChangeResult.Failed("PayPal is not configured yet. Please add PayPal ClientId and ClientSecret in Azure app settings.");
@@ -2720,12 +2753,8 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         // charged as its setup fee -- one up-front charge plus correct recurring billing thereafter.
         // The old subscription is still cancelled only AFTER the new one activates (CapturePaymentAsync),
         // so an abandoned approval leaves the agent on what they already had.
-        var startsSubscription = changeType == SubscriptionChangeType.Subscribe
-                              || changeType == SubscriptionChangeType.Upgrade
-                              // A convert-downgrade (DOCS/22) also supersedes: new sub, deferred start.
-                              || deferredStart.HasValue;
-
-        if (startsSubscription && !string.IsNullOrWhiteSpace(billing.PayPalPlanId))
+        // (683, B01-21: startsSubscription is checked at the top; every change reaching here starts one.)
+        if (!string.IsNullOrWhiteSpace(billing.PayPalPlanId))
         {
             // For an upgrade the prorated amount is the up-front charge; the plan carries the
             // recurring price from the next cycle on.
@@ -2781,60 +2810,22 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
             };
         }
 
-        // Reaching here with startsSubscription means the plan id was empty and the change was NOT a
-        // permanent comp -- refuse rather than fall through to the one-time order below. That
+        // Reaching here means the plan id was empty and the change was NOT a
+        // permanent comp -- refuse rather than fall through to a one-time order. That
         // fall-through is the same defect the 2026-08-05 audit closed for upgrades, still reachable
         // through two doors (2026-08-14 ultra-audit): a package whose PayPal plans were never synced
         // (they start empty and syncing is a manual Super Admin button), and Annually on a package
         // with no annual price (SyncPayPalPlansAsync deliberately stores an empty annual plan id).
         // Both produced a single capture, an Active billing row with no PayPalSubscriptionId, and a
         // package held indefinitely for one payment.
-        if (startsSubscription)
-        {
-            await MarkCheckoutNotStartedAsync(billing);
-            _logger.LogError(
-                "Refusing subscription for agent {AgentId} on package {PackageId} ({Period}): no PayPal plan id. " +
-                "Sync the package's PayPal plans in Super Admin -> Packages before anyone can subscribe.",
-                userId, requestedPackage.Id, period);
-            return BillingChangeResult.Failed(
-                "This package is not ready for checkout yet - its PayPal plan has not been set up. " +
-                "Please contact support; no payment has been taken.");
-        }
-
-        PayPalOrderResult order;
-        try
-        {
-            order = await CreatePayPalOrderAsync(invoice, requestedPackage.PackageName, returnUrl, cancelUrl);
-        }
-        catch (Exception ex)
-        {
-            // 683 (B01-18): no order exists at PayPal, so nothing was asked for: closed, not failed.
-            await MarkCheckoutNotStartedAsync(billing);
-            // 683 (audit 2026-11-26, B01-30): as above, PayPal's raw reply goes to the log, not to the adviser.
-            _logger.LogError(ex, "The PayPal order for agent {AgentId} on package {PackageId} could not be created.", userId, requestedPackage.Id);
-            return BillingChangeResult.Failed("PayPal could not start the payment just now. Nothing was charged; please try again in a few minutes.");
-        }
-
-        if (string.IsNullOrWhiteSpace(order.ApprovalUrl))
-        {
-            // 683 (B01-18): the buyer was never sent to PayPal, so nothing was asked for: closed, not failed.
-            await MarkCheckoutNotStartedAsync(billing);
-            return BillingChangeResult.Failed("PayPal did not return an approval link.");
-        }
-
-        invoice.PayPalTransactionId = order.OrderId;
-        _uow.Invoices.Update(invoice);
-        await _uow.SaveChangesAsync();
-
-        return new BillingChangeResult
-        {
-            Success = true,
-            RequiresPayment = true,
-            ApprovalUrl = order.ApprovalUrl,
-            InvoiceId = invoice.Id,
-            AmountDue = invoice.Total,
-            Message = "Please complete payment in PayPal to activate this package change."
-        };
+        await MarkCheckoutNotStartedAsync(billing);
+        _logger.LogError(
+            "Refusing subscription for agent {AgentId} on package {PackageId} ({Period}): no PayPal plan id. " +
+            "Sync the package's PayPal plans in Super Admin -> Packages before anyone can subscribe.",
+            userId, requestedPackage.Id, period);
+        return BillingChangeResult.Failed(
+            "This package is not ready for checkout yet - its PayPal plan has not been set up. " +
+            "Please contact support; no payment has been taken.");
     }
 
     // ApplyUpgradeWithoutPaymentAsync was DELETED on 2026-08-05.
@@ -3219,31 +3210,6 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
     }
 
     private string BuildBillingPageUrl() => $"{IPRO.Utility.WebAppUrlHelper.GetWebAppBaseUrl(_configuration)}/Billing";
-
-    private async Task MarkPaymentFailedAsync(int userId, int billingId)
-    {
-        var billing = await _uow.Billings.GetByIdAsync(billingId);
-        if (billing == null || billing.AgentUserId != userId || billing.Status != BillingStatus.Pending)
-        {
-            return;
-        }
-
-        var now = DateTime.UtcNow;
-        billing.Status = BillingStatus.Failed;
-        billing.CancelledAt = now;
-        _uow.Billings.Update(billing);
-
-        var pendingChange = await _uow.SubscriptionChanges.FirstOrDefaultAsync(c =>
-            c.BillingId == billing.Id && c.AgentUserId == userId && c.Status == SubscriptionChangeStatus.Pending);
-        if (pendingChange != null)
-        {
-            pendingChange.Status = SubscriptionChangeStatus.Cancelled;
-            pendingChange.CancelledAt = now;
-            _uow.SubscriptionChanges.Update(pendingChange);
-        }
-
-        await _uow.SaveChangesAsync();
-    }
 
     // 683 (audit 2026-11-26, B01-18): a checkout PayPal never started (no subscription or order came back) asked nobody
     // for money. It was marked Failed, and Failed with an unpaid invoice is what the "Payment failed" banner and the
@@ -4113,7 +4079,8 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         var promo = await _uow.PromotionCodes.FirstOrDefaultAsync(p => p.Code.ToLower() == code.ToLower());
         if (promo == null || !promo.IsActive) return null;
         // 518: the Expires date is the last day the code works, in the platform's zone (TODO 504 item 13).
-        if (PlatformDay.HasExpired(promo.ExpiresAt, DateTime.UtcNow, _configuration["Admin:TimeZone"])) return null;
+        // Decision 45 (2026-12-06): the code's last day lasts until midnight in British Columbia (UntilDate).
+        if (UntilDate.HasEnded(promo.ExpiresAt, DateTime.UtcNow)) return null;
         if (promo.MaxRedemptions.HasValue && promo.RedemptionCount >= promo.MaxRedemptions.Value) return null;
         // A package restriction binds whenever it is set, whatever the code discounts. Enforcing it
         // only for recurring discounts meant a "100% off setup fee -- Silver only" code also waived
@@ -4892,24 +4859,8 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
 
     internal enum OrderCapture { Refused, Pending, Completed }
 
-    private async Task<OrderCapture> CapturePayPalOrderAsync(string orderId)
-    {
-        if (!HasPayPalSettings())
-        {
-            return OrderCapture.Refused;
-        }
-
-        var accessToken = await GetPayPalAccessTokenAsync();
-        var client = CreatePayPalClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-
-        using var response = await client.PostAsync(
-            $"{_settings.BaseUrl}/v2/checkout/orders/{orderId}/capture",
-            new StringContent("{}", Encoding.UTF8, "application/json"));
-
-        return response.IsSuccessStatusCode ? ReadOrderCapture(await response.Content.ReadAsStringAsync()) : OrderCapture.Refused;
-    }
-
+    // 683 (audit 2026-11-26, B01-21): the plan-change order capture that called this is gone (CapturePaymentAsync); the
+    // reading of PayPal's capture answer stays, pinned by AuditLeftovers663Tests, for any order capture to come.
     // 663: what PayPal's capture answer says happened to the money: the capture's own status
     // (purchase_units[0].payments.captures[0].status), else the order's. COMPLETED is paid; PENDING is not yet;
     // anything else (DECLINED, FAILED, an answer that cannot be read) is not paid.
@@ -5105,6 +5056,39 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         const decimal daysPerMonth = 30.4375m; // 365.25 / 12, the same convention PayPal bills on
         return (Math.Round(currentPackage.MonthlyPrice * remainingDays / daysPerMonth, 2),
                 Math.Round(requestedPackage.MonthlyPrice * remainingDays / daysPerMonth, 2));
+    }
+
+    // 683 (audit 2026-11-26, B01-13): the upgrade's proration on what was actually paid for the running cycle. Nothing
+    // paid (a free period) credits nothing inside the cycle; CalculateUpgradeProration alone reads 0 as "not known" and
+    // prices it at list (the legacy fallback its tests pin). The deferred stretch (before the cycle's start) is
+    // untouched: it is priced at list on both sides by design.
+    internal static (decimal Credit, decimal Charge) UpgradeProrationOnWhatWasPaid(
+        BillingRule currentPackage, BillingRule requestedPackage, BillingPeriod currentPeriod,
+        decimal settledThisCycle, DateTime now, DateTime effectiveEnd)
+    {
+        var (credit, charge) = CalculateUpgradeProration(currentPackage, requestedPackage, currentPeriod, settledThisCycle, now, effectiveEnd);
+        var insideCycle = now >= GetCurrentCycleStart(effectiveEnd, currentPeriod);
+        return insideCycle && settledThisCycle <= 0m ? (0m, charge) : (credit, charge);
+    }
+
+    // 683 (audit 2026-11-26, B01-13): what settled for the cycle that began at cycleStart: the paid invoices of this
+    // subscription issued from a day before it (the sign-up invoice is written at checkout), without any setup fee
+    // (a package's, or a website's at a switch: neither buys time in the cycle). Net of tax, like Billing.Amount.
+    internal async Task<decimal> SettledForCycleAsync(int billingId, DateTime cycleStart)
+    {
+        var from = cycleStart.AddDays(-1);
+        var paid = await _db.Invoices.AsNoTracking()
+            .Where(i => i.BillingId == billingId && i.IsPaid && i.IssuedAt >= from)
+            .Select(i => new { i.Id, i.SubTotal })
+            .ToListAsync();
+        if (paid.Count == 0) return 0m;
+        var ids = paid.Select(i => i.Id).ToList();
+        var setupFees = await _db.InvoiceLineItems.AsNoTracking()
+            .Where(l => ids.Contains(l.InvoiceId) && l.Description.Contains("setup fee"))
+            .Select(l => new { l.InvoiceId, l.Amount })
+            .ToListAsync();
+        var settled = paid.Sum(i => i.SubTotal) - setupFees.Sum(l => l.Amount);
+        return settled > 0m ? settled : 0m;
     }
 
     // The package's price for one cycle of the given length, deriving from the monthly price when

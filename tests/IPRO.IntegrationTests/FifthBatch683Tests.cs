@@ -192,15 +192,17 @@ public class FifthBatch683Tests
         // 9:30 p.m. Eastern on the 30th is 01:30 UTC on 1 October: the waiver had already lapsed there.
         Assert.True(summer.IsSetupFeeWaivedOn(new DateTime(2026, 10, 1, 1, 30, 0, DateTimeKind.Utc)));
         Assert.Equal(0m, summer.EffectiveSetupFee(new DateTime(2026, 10, 1, 1, 30, 0, DateTimeKind.Utc)));
-        // 11:59 p.m. Eastern (daylight time, UTC-4), then a minute past midnight.
-        Assert.True(summer.IsSetupFeeWaivedOn(new DateTime(2026, 10, 1, 3, 59, 0, DateTimeKind.Utc)));
-        Assert.False(summer.IsSetupFeeWaivedOn(new DateTime(2026, 10, 1, 4, 1, 0, DateTimeKind.Utc)));
-        Assert.Equal(200m, summer.EffectiveSetupFee(new DateTime(2026, 10, 1, 4, 1, 0, DateTimeKind.Utc)));
+        // Decision 45 (2026-12-06): the day ends at midnight in British Columbia. 11:59 p.m. Pacific (daylight time,
+        // UTC-7), then a minute past midnight there; a minute past midnight Eastern is still the 30th in Vancouver.
+        Assert.True(summer.IsSetupFeeWaivedOn(new DateTime(2026, 10, 1, 4, 1, 0, DateTimeKind.Utc)));
+        Assert.True(summer.IsSetupFeeWaivedOn(new DateTime(2026, 10, 1, 6, 59, 0, DateTimeKind.Utc)));
+        Assert.False(summer.IsSetupFeeWaivedOn(new DateTime(2026, 10, 1, 7, 1, 0, DateTimeKind.Utc)));
+        Assert.Equal(200m, summer.EffectiveSetupFee(new DateTime(2026, 10, 1, 7, 1, 0, DateTimeKind.Utc)));
 
-        // In winter the day ends an hour later in UTC (standard time, UTC-5).
+        // In winter the day ends an hour later in UTC (standard time, UTC-8).
         var winter = new BillingRule { SetupFee = 200m, SetupFeeWaived = true, SetupFeeWaivedUntil = new DateTime(2026, 12, 31).AddDays(1).AddTicks(-1) };
-        Assert.True(winter.IsSetupFeeWaivedOn(new DateTime(2027, 1, 1, 4, 59, 0, DateTimeKind.Utc)));
-        Assert.False(winter.IsSetupFeeWaivedOn(new DateTime(2027, 1, 1, 5, 1, 0, DateTimeKind.Utc)));
+        Assert.True(winter.IsSetupFeeWaivedOn(new DateTime(2027, 1, 1, 7, 59, 0, DateTimeKind.Utc)));
+        Assert.False(winter.IsSetupFeeWaivedOn(new DateTime(2027, 1, 1, 8, 1, 0, DateTimeKind.Utc)));
 
         // No end date, and the switch off, are as they were.
         Assert.True(new BillingRule { SetupFee = 200m, SetupFeeWaived = true }.IsSetupFeeWaivedOn(DateTime.UtcNow));

@@ -142,9 +142,12 @@ public class ClientInvoiceTrackingTests
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
+        // 683 (audit 2026-11-26, W02-21): the page's own script records the view (Seen), not the page's GET.
         Assert.IsType<ViewResult>(await controller.Show(token));
+        await controller.Seen(token);
         db.ChangeTracker.Clear();
         Assert.IsType<ViewResult>(await controller.Show(token));
+        await controller.Seen(token);
 
         db.ChangeTracker.Clear();
         var invoice = await db.ClientInvoices.AsNoTracking().SingleAsync(i => i.Id == invoiceId);
@@ -169,6 +172,7 @@ public class ClientInvoiceTrackingTests
             ControllerContext = new ControllerContext { HttpContext = ctx }
         };
         Assert.IsType<ViewResult>(await controller.Show(token));
+        await controller.Seen(token);   // 683 (W02-21): the page's script
 
         db.ChangeTracker.Clear();
         var invoice = await db.ClientInvoices.AsNoTracking().SingleAsync(i => i.Id == invoiceId);

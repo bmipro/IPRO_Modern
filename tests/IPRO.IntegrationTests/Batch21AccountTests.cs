@@ -113,7 +113,7 @@ public class Batch21AccountTests
             }, "246810", acceptTerms: true);
 
             Assert.IsType<ViewResult>(result);
-            Assert.Contains("An account already exists for this email address.", Errors(controller));
+            Assert.Contains(AccountController.SignUpEmailRefused, Errors(controller));   // decision 40 (batch 23): the vaguer sentence
         }
 
         await using var check = testDb.CreateContext();

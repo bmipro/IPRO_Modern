@@ -758,7 +758,32 @@ public class AgentsController : Controller
         var agent = await _agents.GetByIdAsync(id);
         if (agent == null) return NotFound();
         await LoadActivePackagesAsync(agent.PackageId);
+        ViewBag.BilledPackage = (await BilledPackageAsync(id))?.Name;
         return View(ToEditModel(agent));
+    }
+
+    // 683 (audit 2026-11-26, A01-18): the package the adviser's PayPal subscription bills, or null when nothing bills them.
+    // While one does, it decides what the adviser gets (PackageEntitlementService reads the active billing row first, then
+    // one cancelled but paid through), and the package chosen on Edit was saved and shown in the lists but changed nothing.
+    internal async Task<(int RuleId, string Name)?> BilledPackageAsync(int agentId)
+    {
+        var billing = await _db.Billings.AsNoTracking()
+            .Where(b => b.AgentUserId == agentId && b.Status == BillingStatus.Active)
+            .OrderByDescending(b => b.Id)
+            .FirstOrDefaultAsync();
+        if (billing == null)
+        {
+            var now = DateTime.UtcNow;
+            billing = await _db.Billings.AsNoTracking()
+                .Where(b => b.AgentUserId == agentId
+                            && (b.Status == BillingStatus.Cancelled || b.Status == BillingStatus.Expired)
+                            && b.PaidThroughAt != null && b.PaidThroughAt > now)
+                .OrderByDescending(b => b.Id)
+                .FirstOrDefaultAsync();
+        }
+        if (billing == null) return null;
+        var name = await _db.BillingRules.AsNoTracking().Where(r => r.Id == billing.BillingRuleId).Select(r => r.PackageName).FirstOrDefaultAsync();
+        return (billing.BillingRuleId, string.IsNullOrWhiteSpace(name) ? $"package {billing.BillingRuleId}" : name);
     }
 
     [HttpPost, ValidateAntiForgeryToken]
@@ -775,7 +800,8 @@ public class AgentsController : Controller
         // signed-in admin. ApplyEditModel writes Email and UserName, so a Support admin could change
         // an agent's email to one they control and then use the public password-reset flow to take
         // the account over. That routes straight around the SuperAdmin gate on ResetPassword (M-2)
-        // and makes it decorative. PackageId is here too because it grants paid entitlements,
+        // and makes it decorative. PackageId is here too because it grants paid entitlements to an
+        // adviser no subscription bills (while one does, the subscription decides: A01-18 below),
         // IsActive/MustChangePassword because they control whether the agent can get in at all, and
         // DomainName because public host resolution reads it (review H-6) -- a colliding value
         // makes another agent's website ambiguous.
@@ -822,11 +848,26 @@ public class AgentsController : Controller
         // Activate on the adviser's page are the only doors.
         model.IsActive = agent.IsActive;
 
+        // 683 (audit 2026-11-26, A01-18): while a PayPal subscription bills the adviser, the package is the subscription's
+        // and is not changed here (the select is shown disabled with the billed package, so it posts nothing). A Super Admin's
+        // "upgrade" was saved and shown in the lists, but the adviser kept what they pay for and the next billing sync wrote
+        // it back. Restored before validation, as the fields above: a disabled select arrives empty.
+        var billed = await BilledPackageAsync(id);
+        var billedPackage = billed?.Name;
+        var packageRefused = false;
+        if (billed is { } bills)
+        {
+            packageRefused = model.PackageId != 0 && model.PackageId != agent.PackageId;
+            // An older record with no package takes the billed one, so the form can still be saved.
+            model.PackageId = agent.PackageId > 0 ? agent.PackageId : bills.RuleId;
+        }
+
         ValidateAgentEdit(model, agent.Country);
         await ValidateUniqueAgentFieldsAsync(id, model);
         if (!ModelState.IsValid)
         {
             await LoadActivePackagesAsync(agent.PackageId);
+            ViewBag.BilledPackage = billedPackage;
             return View(model);
         }
 
@@ -836,6 +877,7 @@ public class AgentsController : Controller
         var accountChanges = AccountFieldChanges(agent, model);
         // Decision 35 (2026-12-06): the address the adviser signed in with until this save, for the notice below.
         var previousEmail = (agent.Email ?? string.Empty).Trim();
+        var packageChanged = agent.PackageId != model.PackageId;
 
         ApplyEditModel(agent, model);
         var emailChanged = previousEmail.Length > 0
@@ -849,6 +891,14 @@ public class AgentsController : Controller
         }
 
         await _agents.UpdateAsync(agent);
+        if (packageChanged)
+        {
+            // 683 (TODO 735 item 4): a new package counts the team member seats afresh. The 14 days of decision 36 started
+            // under the old package; a later shortfall under this one starts its own (TeamSeats sets the date again when it
+            // next sees the account over the limit). Its own statement: a whole-row save never writes the column.
+            await _db.AgentUsers.Where(a => a.Id == id && a.TeamOverLimitSince != null)
+                .ExecuteUpdateAsync(u => u.SetProperty(a => a.TeamOverLimitSince, (DateTime?)null));
+        }
         await LogAsync(id, "Edit", "Agent profile updated");
         await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "AgentEdit", accountChanges.Count == 0
             ? $"Agent '{agent.UserName}' profile updated"
@@ -869,6 +919,11 @@ public class AgentsController : Controller
         {
             TempData["Warning"] = $"Your other changes were saved, but the {string.Join(", ", blockedFields)} " +
                                   "can only be changed by a Super Admin. Please ask one to make that change.";
+        }
+        else if (packageRefused)
+        {
+            TempData["Warning"] = $"Your other changes were saved, but not the package: their PayPal subscription bills {billedPackage}, " +
+                                  "and that decides what they get. They change it themselves on their Billing page.";
         }
 
         return RedirectToAction(nameof(Details), new { id });

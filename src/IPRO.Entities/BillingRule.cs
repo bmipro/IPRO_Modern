@@ -49,9 +49,13 @@ public class BillingRule
     // someone signing up that evening paid a fee advertised as waived. It is compared with the PLATFORM's
     // wall clock now (Admin:TimeZone, Eastern when unset; both apps set WaiverZone at start-up), as promotion
     // and trial codes are since 518. Nothing stored changes, and the dates shown stay the dates picked.
+    // Decision 45 (2026-12-06): the picked day now lasts until midnight in British Columbia (UntilDate), the one rule
+    // for waivers, promotion codes and trial codes; Eastern midnight took the last three hours from a BC adviser.
     public bool IsSetupFeeWaivedOn(DateTime utcNow) =>
-        SetupFeeWaived && (SetupFeeWaivedUntil == null || SetupFeeWaivedUntil.Value > PlatformNow(utcNow));
+        SetupFeeWaived && !UntilDate.HasEnded(SetupFeeWaivedUntil, utcNow);
 
+    // Decision 45 (2026-12-06): no longer decides the waiver (UntilDate does). Kept because both apps still set it at
+    // start-up (Program.cs); nothing else reads it.
     public static TimeZoneInfo WaiverZone { get; set; } = EasternOrUtc();
 
     // The platform's wall clock at `utcNow`.

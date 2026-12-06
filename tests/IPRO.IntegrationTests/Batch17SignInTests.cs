@@ -117,6 +117,9 @@ public class Batch17SignInTests
 
         // A new address: the link sent to the old one no longer sets a password.
         Assert.IsType<RedirectToActionResult>(await adviser.AccountAsync(c => c.Profile(TwoStep593.ProfileForm("w0108b-new@example.com", Lock583.Password, null))));
+        // Decision 39 (batch 23): the old address keeps working until the link emailed to the new one is used.
+        Assert.True(await LinkOpensAsync(testDb, token));
+        Assert.IsType<RedirectToActionResult>(await Batch23AccountTests.ConfirmLinkAsync(adviser));
         Assert.Equal("w0108b-new@example.com", await TwoStep593.AgentEmailAsync(testDb, agentId));
         Assert.False(await LinkOpensAsync(testDb, token));
     }

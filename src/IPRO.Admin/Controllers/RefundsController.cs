@@ -65,7 +65,44 @@ public class RefundsController : Controller
         ViewBag.ReferralRewards = rewards;
         ViewBag.ReferralRewardsPaid = paidRewards;
         ViewBag.ReferralAdvisers = await _db.AgentUsers.AsNoTracking().Where(a => adviserIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id);
+        // Decision 44 (2026-12-06): what PayPal reported giving back on advisers' payments, newest first.
+        ViewBag.PayPalReturns = await PayPalSaleReversals.ListAsync(_db);
         return View(rows);
+    }
+
+    // Decision 44 (2026-12-06), 683 (B01-25): SuperAdmin has looked at a refund, chargeback or dispute PayPal reported;
+    // it leaves "Needs attention" on the dashboard. Nothing moves money and nothing changes for the adviser; what it
+    // takes out of revenue stays as it is.
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> MarkPayPalReturnReviewed(int id)
+    {
+        var row = await PayPalSaleReversals.MarkReviewedAsync(_db, id, CurrentAdminUsername, DateTime.UtcNow);
+        if (row == null)
+        {
+            TempData["Error"] = "That PayPal notice was already marked reviewed (another tab or another admin), or it is not there.";
+            return RedirectToAction(nameof(Index));
+        }
+        await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "PayPalReturnReviewed",
+            $"PayPal {row.Kind} {row.PayPalReference}: {row.Amount:0.00} {row.Currency} on payment {row.PayPalSaleId}, agent #{row.AgentUserId?.ToString() ?? "none"}, invoice #{row.InvoiceId?.ToString() ?? "none"}");
+        TempData["Success"] = "Marked reviewed. It no longer shows under Needs attention; nothing was changed for the adviser.";
+        return RedirectToAction(nameof(Index));
+    }
+
+    // Review fix (batch 23): a chargeback the owner contested at PayPal and won. PayPal returned the money, so it goes back
+    // into revenue and leaves Needs attention. Nothing changes for the adviser.
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> MarkPayPalFundsReturned(int id)
+    {
+        var row = await PayPalSaleReversals.MarkFundsReturnedAsync(_db, id, CurrentAdminUsername, DateTime.UtcNow);
+        if (row == null)
+        {
+            TempData["Error"] = "That is not an open chargeback: it was already marked as won back (another tab or another admin), or it is not there.";
+            return RedirectToAction(nameof(Index));
+        }
+        await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "PayPalChargebackFundsReturned",
+            $"PayPal chargeback {row.PayPalReference}: {row.Amount:0.00} {row.Currency} on payment {row.PayPalSaleId} returned to iPro, agent #{row.AgentUserId?.ToString() ?? "none"}, invoice #{row.InvoiceId?.ToString() ?? "none"}");
+        TempData["Success"] = "Marked as won back: the chargeback no longer comes off revenue. Nothing was changed for the adviser.";
+        return RedirectToAction(nameof(Index));
     }
 
     // 532: the owner refunded a Refer a Friend reward at PayPal. The referral is paid, its credit note numbered, and

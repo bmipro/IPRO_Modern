@@ -1,0 +1,39 @@
+@{
+    ViewData["Title"] = "Confirm Your New Login Email";
+    // Decision 39 (2026-12-06, W01-21): the page the link emailed to a new login email opens. The change is made by the
+    // button (a POST), not by opening the link, so a mail scanner that opens links changes nothing.
+    var tokenValid = ViewBag.TokenValid is bool valid && valid;
+    var newEmail = ViewBag.NewEmail as string ?? string.Empty;
+    var refusal = ViewBag.Refusal as string;
+}
+
+<div class="d-flex justify-content-between align-items-start flex-wrap gap-3 mb-4">
+  <div>
+    <h2 class="fw-bold mb-1"><i class="fas fa-envelope-circle-check me-2 text-primary" aria-hidden="true"></i>Confirm Your New Login Email</h2>
+  </div>
+  <a href="/portal/Account/Profile" class="btn btn-outline-secondary"><i class="fas fa-arrow-left me-1" aria-hidden="true"></i>My Profile</a>
+</div>
+
+<div class="card border-0 shadow-sm" style="max-width:640px;">
+  <div class="card-body p-4">
+    @if (!string.IsNullOrEmpty(refusal))
+    {
+      <div class="alert alert-danger" role="alert">@refusal</div>
+    }
+    else if (!tokenValid)
+    {
+      <p class="mb-2"><strong>This link is no longer valid.</strong></p>
+      <p class="mb-0">It works for 24 hours, once, and only while you are signed in to the account that asked for it. It also stops working when the login email or the password changes. To try again, type the new email on <a href="/portal/Account/Profile">My Profile</a> and save: we will email you a new link.</p>
+    }
+    else
+    {
+      <p>Change the login email of your iPro account to <strong>@newEmail</strong>?</p>
+      <p class="text-muted">From then on, password resets and emailed sign-in codes go to this address, and we email your previous address to say it changed.</p>
+      <form asp-action="ConfirmEmailChange" method="post">
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="t" value="@ViewBag.Token" />
+        <button type="submit" class="btn btn-primary"><i class="fas fa-check me-1" aria-hidden="true"></i>Change my login email</button>
+      </form>
+    }
+  </div>
+</div>

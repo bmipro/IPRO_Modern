@@ -25,6 +25,8 @@
     // on their way regardless -- including when the block had no articles selected, or none were
     // published, so nothing had been queued and nothing would ever arrive. Absent (older links, other
     // form types) is treated as "don't know", which keeps the original wording.
+    // Decision 43 (2026-12-06, EML-10): "q" is now 0 only when the block itself has nothing to send (or no contact
+    // could be kept), never because of what this address asked before, so a new and a repeat address read the same.
     var queuedCount = int.TryParse(Context.Request.Query["q"].ToString(), out var parsedQueued) ? parsedQueued : -1;
     var queuedNothing = isDidYouKnow && queuedCount == 0;
     var expectedResult = Model.SubmissionType.ToLowerInvariant();

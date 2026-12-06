@@ -29,7 +29,7 @@ public class ECardPreview547Tests
         var view = Read(@"src\IPRO.Web\Views\ECards\Create.cshtml");
 
         Assert.DoesNotContain("height:420px;border:1px solid #e2e8f0", view);           // the fixed window onto the card
-        Assert.Contains("<iframe id=\"cardPreview\" title=\"Card preview\" scrolling=\"no\"></iframe>", view);
+        Assert.Contains("<iframe id=\"cardPreview\" name=\"cardPreview\" title=\"Card preview\" scrolling=\"no\"></iframe>", view);   // 683 W05-22: named, the preview form posts into it
         Assert.Contains("preview.addEventListener('load', fitPreview);", view);
         Assert.Contains("window.addEventListener('resize', fitPreview);", view);
         Assert.Contains("var scale = Math.min(1, (previewArea.clientWidth - 2) / CARD_VIEW_WIDTH, room / height);", view);

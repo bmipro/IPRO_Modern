@@ -183,6 +183,22 @@ public class NewsLetterDispatcher
 
             try
             {
+                // 683 (audit 2026-11-26, W06-10): consent is asked again per recipient, from the database, just before
+                // the email goes. The audience was read when the pass began; a client who unsubscribed while a long
+                // list was going out was still mailed later in the same pass. Same rule as the audience query.
+                var recipientClientId = recipient.ClientId;
+                if (recipientClientId == null || !await _db.Clients.AsNoTracking().AnyAsync(c =>
+                        c.Id == recipientClientId.Value && c.IsNewsletterSubscribed && c.EmailOptOutAt == null))
+                {
+                    recipient.Status = NewsLetterRecipientStatus.Failed;
+                    recipient.LastEvent = "suppressed";
+                    recipient.FailedAt = DateTime.UtcNow;
+                    recipient.FailureReason = "Recipient unsubscribed before this send could be completed.";
+                    recipient.UpdatedAt = DateTime.UtcNow;
+                    await _uow.SaveChangesAsync();   // `continue` skips the save at the bottom of the loop
+                    continue;
+                }
+
                 var unsubscribeUrl = BuildUnsubscribeUrl(recipient.UnsubscribeToken);
                 // 488: the platform's own open pixel and click redirect, keyed by a per-recipient token
                 // saved before this loop (632 C-1); this line only guards a row that somehow has none.
@@ -480,15 +496,20 @@ public class NewsLetterDispatcher
             ? EmailTrackingLinks.Instrument(body, "drip", stepSend.TrackingToken, GetBaseUrl(), EmailTrackingLinks.SigningKey(_configuration))
             : body;
 
+        // 683 (audit 2026-11-26, W06-20): the plain-text part is read from the step's own HTML, before the tracking
+        // redirects go in. With no text given, the provider read it from the tracked HTML, so every link in it was a
+        // long signed /t/c/ address (EmailTrackingLinks: the text part never carries one).
+        var plainText = EmailPlainText.FromHtml(sanitizedHtmlBody);
+
         EmailSendResult result;
         if (string.IsNullOrWhiteSpace(unsubscribeToken))
         {
-            result = await _email.SendDetailedAsync(toEmail, toName, AdviserSender.Subject(sendingAgent, step.Subject), Track(sanitizedHtmlBody), customArgs: customArgs, replyToEmail: AdviserSender.ReplyToEmail(sendingAgent), replyToName: AdviserSender.ReplyToName(sendingAgent));
+            result = await _email.SendDetailedAsync(toEmail, toName, AdviserSender.Subject(sendingAgent, step.Subject), Track(sanitizedHtmlBody), plainText, customArgs: customArgs, replyToEmail: AdviserSender.ReplyToEmail(sendingAgent), replyToName: AdviserSender.ReplyToName(sendingAgent));
         }
         else
         {
             var unsubscribeUrl = BuildUnsubscribeUrl(unsubscribeToken);
-            result = await _email.SendDetailedAsync(toEmail, toName, AdviserSender.Subject(sendingAgent, step.Subject), Track(AppendUnsubscribeHtml(sanitizedHtmlBody, unsubscribeUrl, sendingAgent)), customArgs: customArgs, replyToEmail: AdviserSender.ReplyToEmail(sendingAgent), replyToName: AdviserSender.ReplyToName(sendingAgent), listUnsubscribeUrl: unsubscribeUrl);
+            result = await _email.SendDetailedAsync(toEmail, toName, AdviserSender.Subject(sendingAgent, step.Subject), Track(AppendUnsubscribeHtml(sanitizedHtmlBody, unsubscribeUrl, sendingAgent)), AppendUnsubscribeText(plainText, unsubscribeUrl, sendingAgent), customArgs: customArgs, replyToEmail: AdviserSender.ReplyToEmail(sendingAgent), replyToName: AdviserSender.ReplyToName(sendingAgent), listUnsubscribeUrl: unsubscribeUrl);
         }
 
         if (result.IsDeferred)

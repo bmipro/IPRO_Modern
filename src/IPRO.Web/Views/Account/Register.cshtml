@@ -456,6 +456,11 @@ textarea:focus{box-shadow:none;}
         <div class="form-row verify-row">
           <label for="verificationCode">Verify Code:</label>
           <input id="verificationCode" type="text" name="verificationCode" class="short" maxlength="4" autocomplete="off" aria-describedby="verifyCodeDigits verifyHint" required/>
+          @* 683 (audit 2026-11-26, W01-19): the code shown, sealed, so any instance of the app can check it (RegistrationVerifyCodes). *@
+          @if (ViewBag.VerificationToken is string verificationToken)
+          {
+            <input type="hidden" name="verificationToken" value="@verificationToken"/>
+          }
           @* 673 (the owner with NVDA, 2026-11-22): a label on a plain span is not read, so the digits came one at a time.
              As a picture with a name, the four digits are read together (spaced, so "1 2 3 4", not "one thousand..."),
              and the field says them when it is reached. *@

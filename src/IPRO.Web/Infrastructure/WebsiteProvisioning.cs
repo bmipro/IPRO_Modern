@@ -1,6 +1,7 @@
 using IPRO.Business.Interfaces;
 using IPRO.DataAccess;
 using IPRO.Entities;
+using Microsoft.EntityFrameworkCore;
 
 namespace IPRO.Web.Infrastructure;
 
@@ -24,7 +25,7 @@ public static class WebsiteProvisioning
         if (site == null)
         {
             var template = await websites.EnsureDefaultTemplateForPackageAsync(agent.PackageId, agent.BusinessType);
-            site = await websites.CreateAsync(new AgentWebsite
+            var fresh = new AgentWebsite
             {
                 AgentUserId = agent.Id,
                 TemplateId = template.Id,
@@ -32,7 +33,22 @@ public static class WebsiteProvisioning
                 TagLine = "Professional service and client support.",
                 ThemeColor = "#1457d9",
                 IsPublished = true
-            });
+            };
+            try
+            {
+                site = await websites.CreateAsync(fresh);
+            }
+            catch (DbUpdateException)
+            {
+                // 683 (audit 2026-11-26, W12-05): two requests at once (a double-clicked Publish, a refreshed PayPal
+                // return) both found no site and both made one, and edits and visitors could each land on a different
+                // one. The database now allows one site per adviser (UX_AgentWebsites_AgentUserId): the request that
+                // loses lets its own row go and carries on with the site the other one made. With no site there,
+                // the failure was something else, and it is not hidden.
+                db.Entry(fresh).State = EntityState.Detached;
+                site = await websites.GetByAgentIdAsync(agent.Id);
+                if (site == null) throw;
+            }
         }
         else if (!site.IsPublished)
         {

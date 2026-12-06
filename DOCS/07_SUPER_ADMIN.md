@@ -23,7 +23,7 @@ After 5 wrong passwords in a row an admin name is locked for 15 minutes, even wi
 
 ## View the Audit Log
 
-Select **Audit Log** (Super Admin only, under **System**) to see every logged action across the portal, newest first — login success/failure, admin-account changes, and every meaningful change made on Agents, Packages, Promotion Codes, Tax Rates, Company Details, Domains, Newsletter Templates, Website Templates, Starter Content, and Support Tickets. Each entry shows when it happened, which admin did it, a short action code, and a human-readable detail.
+Select **Audit Log** (Super Admin only, under **System**) to see every logged action across the portal, newest first — login success/failure, admin-account changes, and every meaningful change made on Agents, Packages, Promotion Codes, Tax Rates, Company Details, Domains, Newsletter Templates, Website Templates, Starter Content, and Support Tickets. Each entry shows when it happened, which admin did it, a short action code, and a human-readable detail. A Super Admin sign-in line (success, failure or lock) ends with the address it came from (since 2026-12).
 
 Filter by acting admin, search action/detail text, or set a date range. Results are paginated 50 per page. The list is read a page at a time (50 rows), with links to the first and last pages and the pages around the one you are on. Times are shown on the SuperAdmin clock (the time zone in the header, Eastern by default), and a day picked in the date range is a day on that clock.
 
@@ -58,7 +58,7 @@ log says so (`UnpaidSignupRemovalFailed`) and that night's run stops there.
 
 1. Open the agent record.
 2. Click **Edit**.
-3. Update login, package, business type, registration, address, or phone information. The form shows whether the agent is **Active** but does not change it: use **Suspend** (which cancels the PayPal billing first) or **Activate** on the agent's page.
+3. Update login, package, business type, registration, address, or phone information. The form shows whether the agent is **Active** but does not change it: use **Suspend** (which cancels the PayPal billing first) or **Activate** on the agent's page. While a PayPal subscription bills the agent (or a cancelled one is still paid up), the package is shown greyed with the package billed: the subscription decides what they get, and they change it themselves on their Billing page (since 2026-12). A change of package also restarts the 14 days a team over its seats is given.
 4. Save changes.
 
 Optional fields such as fax, mobile phone, promotion code, designation, and company address may remain blank.
@@ -97,7 +97,7 @@ The agent record has a **Two-step sign-in** card under the Profile card:
 
 **Unlock** (the same button as for a password lock) also ends a lock caused by 5 wrong codes in a row, and the longer one after 20 wrong codes without a right one ("Locked until ... (5 wrong codes in a row)" stays on the card until you unlock it; that person's password is known to someone, so they should change it first). A new password does not end that lock on purpose: whoever has the password and the inbox could otherwise reset, guess five more codes, and reset again. The lock email for codes tells the person their password was typed correctly, and to change it.
 
-A new password (theirs, **Reset Password** here, or an agent's reset of a team member) signs out every browser where that person was signed in; so do new recovery codes. Changing an agent's login email in the portal needs their password (and a code with two-step sign-in on), and the old address is told; team members cannot change it. When you change an agent's **Email** on **Edit** here, the old address is emailed a security notice too (when it changed, the new address partly hidden, and to call support if they did not ask for it); the page says whether it went.
+A new password (theirs, **Reset Password** here, or an agent's reset of a team member) signs out every browser where that person was signed in; so do new recovery codes. Changing an agent's login email in the portal needs their password (and a code with two-step sign-in on) and takes effect only when they click the link iPro emails to the new address; then the old address is told; team members cannot change it. When you change an agent's **Email** on **Edit** here, the old address is emailed a security notice too (when it changed, the new address partly hidden, and to call support if they did not ask for it); the page says whether it went.
 
 Locks, resets and every turn-on and turn-off are warnings in the container log ("Two-step sign-in locked for 15 minutes after 5 wrong codes in a row: ...", "Two-step sign-in reset by ...", "Two-step sign-in turned on/off ...").
 ## Activate, Deactivate, or Delete an Agent
@@ -170,7 +170,7 @@ Package feature changes control Agent Portal access and upgrade messages.
 
 **When a package's price changes, replace its PayPal plans straight away.** A PayPal plan keeps the price it was made with, so a changed monthly or annual price no longer matches it, and checkout on that package is **paused** until the plans are replaced: nobody can subscribe to it (existing subscribers are not affected). Saving such a price keeps you on the Edit page with a red notice that says so, and the **Packages** list shows **Checkout paused: replace its PayPal plans** beside the package until it is done (since 2026-11-28).
 
-**A setup-fee waiver with an end date** runs until that day ends on the platform's clock (the time zone in the SuperAdmin header, Eastern by default), not at 7 or 8 p.m. the evening before (since 2026-11-28).
+**A setup-fee waiver, a promotion code or a trial code with an end date** works until that day ends in British Columbia (midnight Pacific time), so an adviser anywhere in Canada gets the whole day (since 2026-12-06; before, a waiver ended at midnight Eastern).
 
 1. Save the package prices first.
 2. Confirm PayPal settings are configured for the current sandbox/live mode.
@@ -314,7 +314,7 @@ Heading and body font size set the default for section headings and body text ac
 
 The template list shows how many agent sites and package defaults use each template, and the "Make default" action is scoped per business type/vertical, not just one global default. **Duplicate** creates an inactive `v2`/`v3` draft for safely testing changes before activating. **Delete** is blocked with the affected agent/package names whenever a template is still in use. **Retire** deactivates a template (existing sites stay online, unchanged) and emails every affected agent whose account is active that their template was retired and they can switch whenever they're ready from **My Website** (the emails go out in the background, over an hour or more for a template with many sites; the template's row in the list shows "Retirement notice: N of M active adviser(s) emailed"; an adviser told about a template is not told again within 30 days); those agents also see an in-app "Your current template has been retired" notice on that page until they switch. Retiring is blocked if the template is currently a business-type default — choose another default first.
 
-From an existing template's edit screen, **Preview on an agent's real site** opens the candidate template rendered against a chosen agent's actual pages and content in a new tab — nothing is saved or changed. This requires `AdminPreview:SharedSecret` to be set to the same value in both the Web and Admin apps' Azure App Settings; until then the button shows a configuration warning instead of a broken link.
+From an existing template's edit screen, **Preview on an agent's real site** opens the candidate template rendered against a chosen agent's actual pages and content in a new tab — nothing is saved or changed. The preview opens on the portal address this copy of iPro is set to (`App:BaseUrl`), so a staging preview stays on staging. This requires `AdminPreview:SharedSecret` to be set to the same value in both the Web and Admin apps' Azure App Settings; until then the button shows a configuration warning instead of a broken link.
 
 ## Manage Newsletter Templates
 
@@ -423,7 +423,7 @@ emails) find no rows and stop on their own.
 
 ## AI Usage and the Daily Draft Limit
 
-**AI Usage** (SuperAdmin) shows the estimated Anthropic spend, the top-ups you have recorded and the reminder threshold. It also sets **AI drafts per account a day**: how many times each account may press **Draft with AI** in a day (newsletters, articles and social posts together; the first 3 that fail in a day are not counted, and after that a failure the AI service may have billed is). One number for every account, counted from midnight in each account's own time zone; it starts at 40, and a change applies at once and is written to the audit log. Under it, **Drafts by account** lists the accounts that drafted in the last 30 days: today's count, the 30-day total and the tokens used.
+**AI Usage** (SuperAdmin) shows the estimated Anthropic spend, the top-ups you have recorded and the reminder threshold. One top-up records at most $1,000; **Correct the total** sets the total funded to the right amount when a top-up was typed wrong (or was larger). Both are written to the audit log (since 2026-12). It also sets **AI drafts per account a day**: how many times each account may press **Draft with AI** in a day (newsletters, articles and social posts together; the first 3 that fail in a day are not counted, and after that a failure the AI service may have billed is). One number for every account, counted from midnight in each account's own time zone; it starts at 40, and a change applies at once and is written to the audit log. Under it, **Drafts by account** lists the accounts that drafted in the last 30 days: today's count, the 30-day total and the tokens used.
 
 **AI off for one account.** On the adviser's page, the **AI features** card has the box **AI off for this account** (Super Admin only; each change is written to the audit log). While it is ticked nothing of that account's is sent to the AI service: **Draft with AI** answers "AI features are switched off for this account. Contact iPro to turn them back on.", and the nightly Dashboard suggestion still appears, without its AI sentence. Untick it to turn AI back on, as the package allows.
 

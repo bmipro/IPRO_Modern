@@ -101,7 +101,10 @@ public class WebsiteTemplatesController : Controller
         }
 
         var token = AdminPreviewToken.Create(secret, agentUserId, templateId, useDefaults, TimeSpan.FromMinutes(10));
-        var baseUrl = (_configuration["App:PublicWebsiteBaseUrl"] ?? "https://ipro-prod-web.azurewebsites.net").TrimEnd('/');
+        // 683 (audit 2026-11-26, A03-08): the portal's own address, the one definition both apps share (WebAppUrlHelper, as
+        // BuilderImportsController). A setting of its own (App:PublicWebsiteBaseUrl), read nowhere else and documented nowhere,
+        // fell back to the production address when unset, so a preview made on staging went to production.
+        var baseUrl = WebAppUrlHelper.GetWebAppBaseUrl(_configuration);
         await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "WebsiteTemplatePreviewOnAgent", $"Generated a signed preview of template id {templateId} on agent id {agentUserId}");
         return Redirect($"{baseUrl}/PublicWebsite/PreviewTemplateForAdmin?token={Uri.EscapeDataString(token)}");
     }

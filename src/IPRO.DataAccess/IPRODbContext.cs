@@ -145,6 +145,7 @@ public class IPRODbContext : DbContext
     public DbSet<SeededItem> SeededItems => Set<SeededItem>();
     public DbSet<WebsiteStarterFormField> WebsiteStarterFormFields => Set<WebsiteStarterFormField>();
     public DbSet<WebsiteStarterFormFieldOption> WebsiteStarterFormFieldOptions => Set<WebsiteStarterFormFieldOption>();
+    public DbSet<PayPalSaleReversal> PayPalSaleReversals => Set<PayPalSaleReversal>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -1177,6 +1178,20 @@ public class IPRODbContext : DbContext
             e.Property(t => t.Description).HasMaxLength(500);
             e.Property(t => t.BusinessType).HasMaxLength(80);
             e.Property(t => t.PreviewImageUrl).HasMaxLength(500);
+        });
+
+        // Decision 44 (2026-12-06), 683 (B01-25): refunds, chargebacks and disputes PayPal reported on an adviser's
+        // payment. No foreign keys on purpose: the row must outlive a deleted adviser, billing or invoice.
+        modelBuilder.Entity<PayPalSaleReversal>(e =>
+        {
+            e.Property(r => r.Kind).HasMaxLength(20);
+            e.Property(r => r.PayPalReference).HasMaxLength(100);
+            e.Property(r => r.PayPalSaleId).HasMaxLength(100);
+            e.Property(r => r.Currency).HasMaxLength(3);
+            e.Property(r => r.ReviewedBy).HasMaxLength(100);
+            e.Property(r => r.Amount).HasPrecision(10, 2);
+            e.HasIndex(r => new { r.Kind, r.PayPalReference }).IsUnique();
+            e.HasIndex(r => r.OccurredAt);
         });
     }
 }

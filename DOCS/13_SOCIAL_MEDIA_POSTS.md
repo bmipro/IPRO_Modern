@@ -23,8 +23,8 @@ A place to draft and organize social media posts — this is a **composer and tr
 
 Turn something you have already written into a post without retyping it. Each button opens **New Post** with the topic and text filled in; nothing is posted.
 
-- **Newsletter editor:** **Share to Social** at the top uses the newsletter's subject as the topic and its text as the post. Each article listed in the newsletter has its own share button (it says **Share to Social** when you point at it), which uses that article's title and words.
-- **Page editor:** each content block has a share button beside its arrows (it says **Share to Social** when you point at it), which uses the block's heading and text.
+- **Newsletter editor:** **Share to Social** at the top uses the newsletter's subject as the topic and the opening of its text (about the first 500 characters) as the post. Each article listed in the newsletter has its own share button (it says **Share to Social** when you point at it), which uses that article's title and the opening of its words.
+- **Page editor:** each content block has a share button beside its arrows (it says **Share to Social** when you point at it), which uses the block's heading and the opening of its text.
 
 Shorten the text to fit the platforms you use (the counters show the limits), then copy and save it as usual.
 

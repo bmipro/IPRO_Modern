@@ -30,7 +30,7 @@ Further down the same **Edit** page, **Sidebar Buttons** adds a narrow column of
 
 ### Share to Social
 
-**Share to Social** at the top of the **Edit** page opens **Social Posts** with the newsletter's subject as the topic and its plain-text version as the starting text, ready for you to shorten and post (see the Social Posts guide). The share icon on an article card does the same with that article's title and text.
+**Share to Social** at the top of the **Edit** page opens **Social Posts** with the newsletter's subject as the topic and the opening of its plain-text version (about the first 500 characters) as the starting text, ready for you to shape and post (see the Social Posts guide). The share icon on an article card does the same with that article's title and the opening of its text.
 
 ## Edit, Duplicate, or Reuse a Newsletter
 

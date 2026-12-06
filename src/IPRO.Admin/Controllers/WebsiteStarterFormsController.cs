@@ -90,6 +90,11 @@ public class WebsiteStarterFormsController : Controller
 
         var isNew = model.Id == 0;
         int formId;
+        // 683 (audit 2026-11-26, A03-10): the whole save is one transaction. The fields were deleted and committed, then added
+        // back one SaveChanges at a time, so a restart or a database error part-way left the form with no fields or some of
+        // them, and advisers adopting it (and sign-up's meeting form) copied that. The form's row is locked first, so a second
+        // press of Save waits for the first instead of doubling the fields.
+        await using var transaction = await _db.Database.BeginTransactionAsync();
         if (isNew)
         {
             var form = new WebsiteStarterForm
@@ -110,6 +115,7 @@ public class WebsiteStarterFormsController : Controller
         }
         else
         {
+            await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT `Id` FROM `WebsiteStarterForms` WHERE `Id` = {model.Id} FOR UPDATE");
             var existing = await _db.WebsiteStarterForms.FirstOrDefaultAsync(f => f.Id == model.Id);
             if (existing == null) return NotFound();
 
@@ -133,6 +139,7 @@ public class WebsiteStarterFormsController : Controller
         }
 
         await SaveFieldsAsync(formId, model);
+        await transaction.CommitAsync();
 
         await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername,
             isNew ? "StarterFormCreate" : "StarterFormEdit",
@@ -192,9 +199,12 @@ public class WebsiteStarterFormsController : Controller
         return RedirectToAction(nameof(Index));
     }
 
+    // 683 (A03-10): the fields in one SaveChanges, then all their options in one more (an option needs its field's id),
+    // inside the caller's transaction. Each field and each field's options had their own SaveChanges.
     private async Task SaveFieldsAsync(int formId, StarterFormBuilderViewModel model)
     {
         var sortOrder = 0;
+        var added = new List<(WebsiteStarterFormField Field, List<string> Options)>();
         foreach (var fieldInput in model.Fields)
         {
             var fieldType = WebsiteFormFieldTypes.All.Contains(fieldInput.FieldType) ? fieldInput.FieldType : WebsiteFormFieldTypes.Text;
@@ -212,21 +222,26 @@ public class WebsiteStarterFormsController : Controller
                 SortOrder = sortOrder++
             };
             _db.WebsiteStarterFormFields.Add(field);
-            await _db.SaveChangesAsync();
 
-            if (!WebsiteFormFieldTypes.SupportsOptions(fieldType)) continue;
+            var validOptions = !WebsiteFormFieldTypes.SupportsOptions(fieldType)
+                ? new List<string>()
+                : (fieldInput.Options ?? new List<string>())
+                    .Select(o => o?.Trim() ?? string.Empty)
+                    .Where(o => !string.IsNullOrWhiteSpace(o))
+                    .ToList();
+            added.Add((field, validOptions));
+        }
+        await _db.SaveChangesAsync();
 
-            var validOptions = (fieldInput.Options ?? new List<string>())
-                .Select(o => o?.Trim() ?? string.Empty)
-                .Where(o => !string.IsNullOrWhiteSpace(o))
-                .ToList();
+        foreach (var (field, options) in added)
+        {
             var optionOrder = 0;
-            foreach (var optionText in validOptions)
+            foreach (var optionText in options)
             {
                 _db.WebsiteStarterFormFieldOptions.Add(new WebsiteStarterFormFieldOption { WebsiteStarterFormFieldId = field.Id, Text = optionText, SortOrder = optionOrder++ });
             }
-            await _db.SaveChangesAsync();
         }
+        await _db.SaveChangesAsync();
     }
 
     private bool ValidateBuilder(StarterFormBuilderViewModel model)

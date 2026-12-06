@@ -155,7 +155,7 @@
           <div id="previewNote" class="text-muted small">Select a client below to see their name filled in.</div>
         </div>
         <div class="card-body p-3">
-          <iframe id="letterPreview" title="Letter preview" style="width:100%;height:520px;border:1px solid #e2e8f0;border-radius:8px;"></iframe>
+          <iframe id="letterPreview" name="letterPreview" title="Letter preview" style="width:100%;height:520px;border:1px solid #e2e8f0;border-radius:8px;"></iframe>
           <button type="submit" class="btn btn-primary btn-lg w-100 mt-3"><i class="fas fa-paper-plane me-2"></i>Send Letter</button>
         </div>
       </div>
@@ -197,16 +197,33 @@
     return document.querySelector('.client-check:checked');
   }
 
+  // 683 (audit 2026-11-26, W05-22): the letter is posted to the preview frame (a small form made here, with the
+  // page's anti-forgery token), not put in the address: an address carried the whole letter into the server's
+  // logs and stopped working past about 8,000 characters.
+  var antiForgery = document.querySelector('input[name="__RequestVerificationToken"]');
   function refreshPreview() {
     var chosen = firstSelectedClient();
-    var params = new URLSearchParams({ body: bodyInput.value });
     if (chosen) {
-      params.set('sampleClientId', chosen.value);
       previewNote.textContent = 'Previewing as ' + chosen.dataset.name + '.';
     } else {
       previewNote.textContent = 'Select a client below to see their name filled in.';
     }
-    preview.src = '/portal/ELetters/PreviewLetter?' + params.toString();
+    var post = document.createElement('form');
+    post.method = 'post';
+    post.action = '/portal/ELetters/PreviewLetter';
+    post.target = 'letterPreview';
+    post.hidden = true;
+    [['body', bodyInput.value], ['sampleClientId', chosen ? chosen.value : '0'], ['__RequestVerificationToken', antiForgery ? antiForgery.value : '']]
+      .forEach(function (pair) {
+        var field = document.createElement('input');
+        field.type = 'hidden';
+        field.name = pair[0];
+        field.value = pair[1];
+        post.appendChild(field);
+      });
+    document.body.appendChild(post);
+    post.submit();
+    document.body.removeChild(post);
   }
 
   var debounceTimer;

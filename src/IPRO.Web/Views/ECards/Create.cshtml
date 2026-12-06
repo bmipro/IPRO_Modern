@@ -167,7 +167,7 @@
           @* 547: the whole card, drawn at a mail app's full width and scaled down to fit -- see fitPreview. *@
           <div id="previewArea">
             <div id="previewBox" class="preview-box">
-              <iframe id="cardPreview" title="Card preview" scrolling="no"></iframe>
+              <iframe id="cardPreview" name="cardPreview" title="Card preview" scrolling="no"></iframe>
             </div>
           </div>
           <button type="submit" class="btn btn-primary btn-lg w-100 mt-3"><i class="fas fa-paper-plane me-2"></i>Send E-Card</button>
@@ -207,14 +207,27 @@
 
   var subjectInput = document.querySelector('input[name="subject"]');
 
+  // 683 (audit 2026-11-26, W05-22): the card is posted to the preview frame (a small form made here, with the
+  // page's anti-forgery token), not put in the address: an address carried the whole message into the server's
+  // logs and stopped working past about 8,000 characters.
+  var antiForgery = document.querySelector('input[name="__RequestVerificationToken"]');
   function refreshPreview() {
     var checked = document.querySelector('.occasion-input:checked');
-    var params = new URLSearchParams({
-      occasion: checked ? checked.value : '',
-      subject: subjectInput ? subjectInput.value : '',
-      message: messageInput.value
-    });
-    preview.src = '/portal/ECards/PreviewCard?' + params.toString();
+    var post = document.createElement('form');
+    post.method = 'post';
+    post.action = '/portal/ECards/PreviewCard';
+    post.target = 'cardPreview';
+    post.hidden = true;
+    [['occasion', checked ? checked.value : ''], ['subject', subjectInput ? subjectInput.value : ''],
+     ['message', messageInput.value], ['__RequestVerificationToken', antiForgery ? antiForgery.value : '']]
+      .forEach(function (pair) {
+        var field = document.createElement('input');
+        field.type = 'hidden'; field.name = pair[0]; field.value = pair[1];
+        post.appendChild(field);
+      });
+    document.body.appendChild(post);
+    post.submit();
+    document.body.removeChild(post);
   }
 
   var debounceTimer;

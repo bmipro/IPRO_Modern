@@ -21,7 +21,8 @@ namespace IPRO.IntegrationTests;
 // "Opened" before anyone had looked. Opens are write-once, so his own opens at 4:20:30 and 4:20:36
 // (through Gmail's image servers) never showed. The owner: "I could delete the email without reading
 // it ... but the agent thinks it was read." A pixel load in the first minute after the send is no
-// longer an open; the reader's later load is. Clicks are not held back.
+// longer an open; the reader's later load is. 683 (audit 2026-11-26, W06-13): nor is a click in that first minute
+// (the link still opens its page).
 public class ArrivalCheck545Tests
 {
     private const string Key = "unit-test-signing-key-545";
@@ -50,13 +51,24 @@ public class ArrivalCheck545Tests
         Assert.Equal("open", opened.LastEvent);
     }
 
+    // 683 (audit 2026-11-26, W06-13): was A_click_is_recorded_whenever_it_comes. A click two seconds after the send is
+    // a mail gateway checking the link: the page opens, nothing is recorded. The same click later is recorded.
     [Fact]
-    public async Task A_click_is_recorded_whenever_it_comes()
+    public async Task A_click_on_arrival_opens_the_page_but_is_recorded_only_when_it_comes_later()
     {
         await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
         await using var db = testDb.CreateContext();
         var (recipientId, token) = await SeedCardAsync(db, sentSecondsAgo: 2);
         const string target = "https://www.example-adviser.test/";
+
+        Assert.IsType<RedirectResult>(await NewController(db).Click("ecard", token, target, EmailTrackingLinks.Sign("ecard", token, target, Key)));
+        db.ChangeTracker.Clear();
+        Assert.Null((await db.ECardRecipients.SingleAsync(r => r.Id == recipientId)).ClickedAt);
+
+        var row = await db.ECardRecipients.SingleAsync(r => r.Id == recipientId);
+        row.SentAt = DateTime.UtcNow.AddSeconds(-90);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
 
         Assert.IsType<RedirectResult>(await NewController(db).Click("ecard", token, target, EmailTrackingLinks.Sign("ecard", token, target, Key)));
         db.ChangeTracker.Clear();

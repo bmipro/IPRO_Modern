@@ -56,7 +56,6 @@ public class NewsletterController : Controller
 
         await LoadNewsletterContextAsync();
         await LoadTemplatePickerAsync();
-        ViewBag.AiAccess = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.AiDailyAssistant);
         return View(new NewsLetter());
     }
     // BOTH routes, deliberately. An attribute route REPLACES the conventional one, so an action
@@ -997,6 +996,8 @@ public class NewsletterController : Controller
         await LoadAgentTimeZoneAsync();
     }
 
+    // Everything the Create page needs beyond the newsletter itself, on every path that shows it (Create, a template,
+    // a refused post).
     private async Task LoadTemplatePickerAsync()
     {
         ViewBag.NewsletterTemplates = await _db.NewsLetterTemplates
@@ -1004,6 +1005,9 @@ public class NewsletterController : Controller
             .OrderBy(t => t.SortOrder)
             .ThenBy(t => t.Name)
             .ToListAsync();
+        // 683 (audit 2026-11-26, W05-24): set only by Create, so "Draft with AI" showed the upgrade prompt to an
+        // adviser whose plan includes it when the page came from a template or back from a refused post.
+        ViewBag.AiAccess = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.AiDailyAssistant);
     }
 
     private async Task LoadSendContextAsync()

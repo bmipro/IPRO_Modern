@@ -1,6 +1,8 @@
 @model BillingRule
 @{
     var isContactUs = Model.MonthlyPrice <= 0;
+    // 683 (audit 2026-11-26, W10-19 follow-up, TODO 735): prices keep their cents (PackagePriceText), as the home page
+    // and the market pages print them; this card rounded $49.95 to $50.
 }
 <div class="card border-0 shadow-sm package-context-card mb-3">
   <div class="card-body p-4">
@@ -19,7 +21,7 @@
     else
     {
         <div class="d-flex align-items-baseline gap-1">
-          <span class="fw-bold fs-4 package-price">$@Model.MonthlyPrice.ToString("N0")</span>
+          <span class="fw-bold fs-4 package-price">$@IPRO.Web.Infrastructure.PackagePriceText.Money(Model.MonthlyPrice)</span>
           <span class="text-muted small text-uppercase">/ mo</span>
         </div>
         @if (Model.SetupFee > 0)
@@ -29,11 +31,11 @@
                call as everywhere else: the ONE method that decides what PayPal charges. *@
             if (Model.IsSetupFeeWaivedOn(DateTime.UtcNow))
             {
-                <div class="text-muted small"><s>$@Model.SetupFee.ToString("N0")</s> setup fee waived@(Model.SetupFeeWaivedUntil.HasValue ? $" until {Model.SetupFeeWaivedUntil.Value:MMMM d}" : "")</div>
+                <div class="text-muted small"><s>$@IPRO.Web.Infrastructure.PackagePriceText.Money(Model.SetupFee)</s> setup fee waived@(Model.SetupFeeWaivedUntil.HasValue ? $" until {Model.SetupFeeWaivedUntil.Value:MMMM d}" : "")</div>
             }
             else
             {
-                <div class="text-muted small">+ $@Model.SetupFee.ToString("N0") one-time setup</div>
+                <div class="text-muted small">+ $@IPRO.Web.Infrastructure.PackagePriceText.Money(Model.SetupFee) one-time setup</div>
             }
         }
         @* Pre-tax, matching the pricing page and the signup picker. *@

@@ -520,7 +520,7 @@ If a lead says **Email notification for this lead is waiting**, nothing is wrong
 If a lead in **Website Leads** says **Email notification for this lead could not be delivered**:
 
 1. Answer the lead from **Website Leads** as usual: it is always saved, whatever happened to the email.
-2. Check the email address on your profile. Click your name at the bottom of the left menu to open **My Profile**, and look at **Email** under **Login Email**: lead notifications go to that address. If it is wrong, correct it and click **Save Profile** (changing it asks for your current password, and only the account owner can change it).
+2. Check the email address on your profile. Click your name at the bottom of the left menu to open **My Profile**, and look at **Email** under **Login Email**: lead notifications go to that address. If it is wrong, correct it and click **Save Profile** (changing it asks for your current password, only the account owner can change it, and it changes when you click the link iPro emails to the new address).
 3. Rest the mouse pointer on the note to see the reason.
 4. If the address is right and leads keep arriving without an email, open a ticket under **Support**.
 

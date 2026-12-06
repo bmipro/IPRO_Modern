@@ -78,12 +78,22 @@ public class AiUsageController : Controller
         return rows.Where(r => r.Date == today).Select(r => r.CallCount).FirstOrDefault();
     }
 
+    // 683 (audit 2026-11-26, A02-22): the most one top-up records. 2000 typed for 20.00 stayed in "Total funded" for good
+    // (nothing took it back), so the low-balance reminder came far too late. A larger real top-up is recorded with
+    // "Correct the total" below.
+    public const decimal MaxTopUpUsd = 1000m;
+
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> AddFunds(decimal amount)
     {
         if (amount <= 0)
         {
             TempData["Error"] = "Enter a positive amount to record.";
+            return RedirectToAction(nameof(Index));
+        }
+        if (amount > MaxTopUpUsd)
+        {
+            TempData["Error"] = $"One top-up can record at most ${MaxTopUpUsd:0.00}. Nothing was recorded. For a larger real top-up, use Correct the total.";
             return RedirectToAction(nameof(Index));
         }
 
@@ -94,11 +104,46 @@ public class AiUsageController : Controller
             _db.AiBillingSettings.Add(settings);
         }
 
+        var before = settings.TotalFundedUsd;
         settings.TotalFundedUsd += amount;
         settings.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
+        // 683 (A02-22): each change of the total leaves a line in the audit log, as the draft limit does.
+        if (_auditLog != null)
+            await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "AiFundsAdded",
+                $"AI credits top-up of ${amount:0.00} recorded; total funded ${before:0.00} -> ${settings.TotalFundedUsd:0.00}.");
 
         TempData["Success"] = $"Recorded ${amount:0.00} in AI credits. Total funded is now ${settings.TotalFundedUsd:0.00}.";
+        return RedirectToAction(nameof(Index));
+    }
+
+    // 683 (audit 2026-11-26, A02-22): a mistyped top-up could only be added to, never corrected. This sets the total funded
+    // to the amount typed (what the Anthropic console shows was ever added), with a line in the audit log.
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> SetTotalFunded(decimal total)
+    {
+        if (total < 0)
+        {
+            TempData["Error"] = "The total funded cannot be below zero.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        var settings = await _db.AiBillingSettings.FirstOrDefaultAsync(s => s.Id == 1);
+        if (settings == null)
+        {
+            settings = new AiBillingSettings { Id = 1, LowBalanceThresholdPercent = 20 };
+            _db.AiBillingSettings.Add(settings);
+        }
+
+        var before = settings.TotalFundedUsd;
+        settings.TotalFundedUsd = decimal.Round(total, 2);
+        settings.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        if (_auditLog != null)
+            await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "AiFundsCorrected",
+                $"AI credits total funded corrected from ${before:0.00} to ${settings.TotalFundedUsd:0.00}.");
+
+        TempData["Success"] = $"Total funded is now ${settings.TotalFundedUsd:0.00} (it was ${before:0.00}).";
         return RedirectToAction(nameof(Index));
     }
 

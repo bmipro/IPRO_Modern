@@ -74,8 +74,15 @@ public sealed class SignInLockNotices : ISignInLockNotices
         }
     }
 
+    // 683 (audit 2026-11-26, W12-15; TODO 735 (2)): the email was sent from a task nobody waited for, so a deploy, a recycle
+    // or a crash before it finished dropped it with no retry. It is now a Hangfire job (SignInLockNoticeJob), stored before
+    // the answer, as TwoStepNotices.Queue does; the answer still does not wait for the send. Where no job can be stored (no
+    // job client, an instance with no job server, or the store failed) it is sent in the background as before.
     public void Queue(SignInAccount account)
     {
+        var kind = account.Kind;
+        var id = account.Id;
+        if (TryEnqueue(jobs => Hangfire.BackgroundJobClientExtensions.Enqueue<SignInLockNoticeJob>(jobs, job => job.RunAsync(kind, id)))) return;
         _ = Task.Run(async () =>
         {
             try
@@ -103,6 +110,10 @@ public sealed class SignInLockNotices : ISignInLockNotices
 
     public void QueueCodeLock(TwoStepAccount account)
     {
+        // 683 (W12-15; TODO 735 (2)): a job, as Queue above.
+        var agentUserId = account.AgentUserId;
+        var teamMemberId = account.TeamMemberId;
+        if (TryEnqueue(jobs => Hangfire.BackgroundJobClientExtensions.Enqueue<SignInLockNoticeJob>(jobs, job => job.RunCodeLockAsync(agentUserId, teamMemberId)))) return;
         _ = Task.Run(async () =>
         {
             try
@@ -126,6 +137,37 @@ public sealed class SignInLockNotices : ISignInLockNotices
                 // As Queue above.
             }
         });
+    }
+
+    // 683 (audit 2026-11-26, W12-15; TODO 735 (2)): true when the email is stored as a job. As TwoStepNotices.TryEnqueue: an
+    // instance with Jobs:RecurringDisabled runs no job server, so a job stored there may wait for another instance or for
+    // nobody; it sends in the background instead.
+    private bool TryEnqueue(Action<Hangfire.IBackgroundJobClient> enqueue)
+    {
+        try
+        {
+            using var scope = _scopes.CreateScope();
+            var services = scope.ServiceProvider;
+            if (services.GetService<IConfiguration>()?.GetValue<bool>("Jobs:RecurringDisabled") == true) return false;
+            var jobs = services.GetService<Hangfire.IBackgroundJobClient>();
+            if (jobs == null) return false;
+            enqueue(jobs);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                using var scope = _scopes.CreateScope();
+                scope.ServiceProvider.GetService<ILogger<SignInLockNotices>>()?
+                    .LogWarning(ex, "A sign-in lock email could not be stored as a job; it is sent in the background");
+            }
+            catch
+            {
+                // Nothing to log with; the background send still goes.
+            }
+            return false;
+        }
     }
 
     // 683 (audit 2026-11-26, W12-09): a held letter that could not go (the provider failed, or this hour's slots
@@ -169,7 +211,18 @@ public sealed class SignInLockNotices : ISignInLockNotices
             if (held) RetryHeldLater(jobs, logger, account, pass);
             return null;
         }
-        var result = await email.SendDetailedAsync(message.To, message.ToName, message.Subject, message.Html);
+        EmailSendResult result;
+        try
+        {
+            result = await email.SendDetailedAsync(message.To, message.ToName, message.Subject, message.Html);
+        }
+        catch
+        {
+            // Review fix (batch 23): as SendAsync below: the provider could not be reached, so the day's one email is
+            // given back before the job fails, and Hangfire's retry can still send it while the lock lasts.
+            await TwoStepStore.ReleaseCodeLockNoticeAsync(db, account, now);
+            throw;
+        }
         if (result.Success)
         {
             logger.LogInformation("Two-step lock email sent to {Account}", TwoStepNotices.Describe(account));
@@ -265,8 +318,19 @@ public sealed class SignInLockNotices : ISignInLockNotices
             return null;
         }
 
-        var result = await email.SendDetailedAsync(message.To, message.ToName, message.Subject, message.Html,
-            customArgs: message.Tags, replyToEmail: message.ReplyTo, replyToName: message.ReplyToName);
+        EmailSendResult result;
+        try
+        {
+            result = await email.SendDetailedAsync(message.To, message.ToName, message.Subject, message.Html,
+                customArgs: message.Tags, replyToEmail: message.ReplyTo, replyToName: message.ReplyToName);
+        }
+        catch
+        {
+            // 683 (W12-15; TODO 735 (2)): the provider could not be reached. The day's one email is given back, so the job,
+            // tried again by Hangfire, can still send it while the lock lasts.
+            await SignInLockout.ReleaseNoticeAsync(db, account, now);
+            throw;
+        }
         if (result.Success)
         {
             logger.LogInformation("Sign-in lock email sent to {Kind} {Id}", account.Kind, account.Id);

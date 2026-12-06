@@ -127,6 +127,22 @@ public static class TwoStepLetters
         return letter with { To = oldEmail.Trim() };
     }
 
+    public const string ConfirmNewEmailSubject = "Confirm your new iPro login email";
+
+    // Decision 39 (2026-12-06): to the NEW address an adviser typed on their Profile; their login email changes only when
+    // they click `link` (within 24 hours). Nothing changes if it is ignored.
+    public static Letter ConfirmNewEmail(Person person, string newEmail, string link)
+    {
+        var letter = Make(person, ConfirmNewEmailSubject, new[]
+        {
+            $"You asked to change the login email of your iPro account to this address, {WebUtility.HtmlEncode(newEmail.Trim())}. To finish, click the button below within 24 hours. Until you do, your login email stays as it was.",
+            $"""<a href="{WebUtility.HtmlEncode(link)}" style="display:inline-block;padding:11px 18px;background:#193f82;color:white;text-decoration:none;border-radius:6px">Confirm my new login email</a>""",
+            "From then on, password resets and emailed sign-in codes come to this address.",
+            "If you did not ask for this, you can ignore this email: nothing changes."
+        });
+        return letter with { To = newEmail.Trim() };
+    }
+
     // "July 4, 2026 at 12:00 PM Eastern time"; on a machine without the Eastern zone, the UTC time, labelled UTC.
     public static string EasternTime(DateTime utc)
     {

@@ -906,6 +906,11 @@ public static class StartupSchemaRepair
             // 191 utf8mb4 chars fits the 767-byte index limit and is effectively full uniqueness here.
             await EnsureUniqueIndexAsync(db, "BillingRules", "UX_BillingRules_PackageName",
                 "ALTER TABLE `BillingRules` ADD UNIQUE INDEX `UX_BillingRules_PackageName` (`PackageName`(191))");
+            // 683 (audit 2026-11-26, W12-05): one website per adviser. Two overlapping first publishes each made an
+            // AgentWebsites row, and every FirstOrDefault(w => w.AgentUserId == id) could pick either one.
+            // WebsiteProvisioning re-reads on the duplicate-key error. Duplicates already there are not touched (each
+            // has its own pages): they are named on stderr and the index waits until they are resolved.
+            await EnsureAgentWebsitePerAdviserAsync(db);
         }
         finally
         {
@@ -2474,6 +2479,29 @@ public static class StartupSchemaRepair
         PRIMARY KEY (`Id`),
         UNIQUE KEY `IX_ContactEmailSuppressions_AgentUserId_EmailHash` (`AgentUserId`, `EmailHash`)
     ) CHARACTER SET=utf8mb4;");
+        // Decision 44 (2026-12-06), 683 (B01-25): refunds, chargebacks and disputes PayPal reported (PayPalSaleReversal).
+        await db.Database.ExecuteSqlRawAsync(@"
+    CREATE TABLE IF NOT EXISTS `PayPalSaleReversals` (
+        `Id` int NOT NULL AUTO_INCREMENT,
+        `Kind` varchar(20) CHARACTER SET utf8mb4 NOT NULL,
+        `PayPalReference` varchar(100) CHARACTER SET utf8mb4 NOT NULL,
+        `PayPalSaleId` varchar(100) CHARACTER SET utf8mb4 NOT NULL,
+        `AgentUserId` int NULL,
+        `BillingId` int NULL,
+        `InvoiceId` int NULL,
+        `Amount` decimal(10,2) NOT NULL,
+        `Currency` varchar(3) CHARACTER SET utf8mb4 NOT NULL,
+        `OccurredAt` datetime(6) NOT NULL,
+        `ReviewedAt` datetime(6) NULL,
+        `ReviewedBy` varchar(100) CHARACTER SET utf8mb4 NOT NULL,
+        `FundsReturnedAt` datetime(6) NULL,
+        PRIMARY KEY (`Id`),
+        UNIQUE KEY `IX_PayPalSaleReversals_Kind_PayPalReference` (`Kind`, `PayPalReference`),
+        KEY `IX_PayPalSaleReversals_OccurredAt` (`OccurredAt`)
+    ) CHARACTER SET=utf8mb4;");
+        // Review fix (batch 23): a table made before FundsReturnedAt existed (a local copy) gets the column too.
+        await EnsureTableColumnAsync(db, "PayPalSaleReversals", "FundsReturnedAt",
+            "ALTER TABLE `PayPalSaleReversals` ADD COLUMN `FundsReturnedAt` datetime(6) NULL");
     }
 
     public static async Task EnsurePollWebsiteVoteSchemaAsync(IPRODbContext db)
@@ -2619,6 +2647,35 @@ public static class StartupSchemaRepair
             "ALTER TABLE `AgentDomains` ADD INDEX `IX_AgentDomains_RootDomain` (`RootDomain`)");
         await EnsureUniqueIndexAsync(db, "AgentDomains", "IX_AgentDomains_WwwDomain",
             "ALTER TABLE `AgentDomains` ADD INDEX `IX_AgentDomains_WwwDomain` (`WwwDomain`)");
+    }
+
+    public static async Task EnsureAgentWebsitePerAdviserAsync(IPRODbContext db)
+    {
+        var ownsConnection = db.Database.GetDbConnection().State != System.Data.ConnectionState.Open;
+        if (ownsConnection) await db.Database.OpenConnectionAsync();
+        try
+        {
+            if (!await AdviserTableExistsAsync(db, "AgentWebsites")) return;
+            await using (var command = db.Database.GetDbConnection().CreateCommand())
+            {
+                command.CommandText =
+                    "SELECT COUNT(*) FROM (SELECT `AgentUserId` FROM `AgentWebsites` GROUP BY `AgentUserId` HAVING COUNT(*) > 1) d";
+                var advisers = Convert.ToInt32(await command.ExecuteScalarAsync());
+                if (advisers > 0)
+                {
+                    Console.Error.WriteLine(
+                        $"[SCHEMA] UNIQUE INDEX UX_AgentWebsites_AgentUserId NOT CREATED: {advisers} adviser(s) have more than " +
+                        "one website. The app runs without the one-site guarantee until they are resolved by hand.");
+                    return;
+                }
+            }
+            await EnsureUniqueIndexAsync(db, "AgentWebsites", "UX_AgentWebsites_AgentUserId",
+                "ALTER TABLE `AgentWebsites` ADD UNIQUE INDEX `UX_AgentWebsites_AgentUserId` (`AgentUserId`)");
+        }
+        finally
+        {
+            if (ownsConnection) await db.Database.CloseConnectionAsync();
+        }
     }
 
     // 683 (audit 2026-11-26), TODO 698: columns rows are found by with no index in production. Deleting a client

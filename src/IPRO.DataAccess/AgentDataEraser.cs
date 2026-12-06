@@ -221,6 +221,8 @@ public static class AgentDataEraser
     // eraseFinancialRecords: true is for QA/test agents only, where full shredding is the point.
     private static readonly (string Table, string Where)[] FinancialMap =
     {
+        // Batch 23 (decision 44): PayPal refunds, reversals and disputes recorded against an invoice are money records: kept with it.
+        ("PayPalSaleReversals",         "AgentUserId = @agentId"),
         ("InvoiceLineItems",            "InvoiceId IN (SELECT Id FROM Invoices WHERE AgentUserId = @agentId)"),
         ("Invoices",                    "AgentUserId = @agentId"),
         ("Billings",                    "AgentUserId = @agentId"),

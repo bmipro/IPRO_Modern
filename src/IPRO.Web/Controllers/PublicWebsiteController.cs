@@ -311,13 +311,23 @@ public class PublicWebsiteController : Controller
                         submissionType, NormalizeHost(Request.Host.Host), RateLimitVisitor.Key(HttpContext), ConfirmationsPerVisitorAddressADay);
                     return KeepForRetry(returnPath, LeadRetry(model, TryAgainTomorrowMessage));
                 }
-                var queuedAgain = known == null ? 0 : await QueueDidYouKnowArticleEmailsAsync(website, model.DidYouKnowBlockId, known);
-                if (queuedAgain > 0)
+                var askedAgain = known == null ? new DidYouKnowAsk(0, false) : await QueueDidYouKnowArticleEmailsAsync(website, model.DidYouKnowBlockId, known);
+                if (await SignUpWaitsForTheHourAsync(website.AgentUserId, submissionType)) return KeepForRetry(returnPath, LeadRetry(model, ConfirmationEmailLaterMessage));
+                if (askedAgain.Offered)
                 {
-                    return LocalRedirect(AddResult(returnPath, "submitted", submissionType.ToLowerInvariant(),
-                        "q", queuedAgain.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                    return LocalRedirect(AddResult(returnPath, "submitted", submissionType.ToLowerInvariant(), "q", DidYouKnowReply(askedAgain)));
                 }
             }
+            if (submissionType == WebsiteLeadTypes.Newsletter)
+            {
+                // Review fix (batch 23): a newsletter sign-up refused for the hour and sent again at once (inside these five
+                // minutes) read "check your email" here with no email. The confirmation is asked for again (the day's and
+                // the visitor's counts, and "one is already waiting", still apply), and the answer says whether it went.
+                var subscriber = await _db.Clients.FirstOrDefaultAsync(c => c.AgentUserId == website.AgentUserId && c.Email == model.Email);
+                if (subscriber != null && !(subscriber.IsNewsletterSubscribed && !subscriber.EmailOptOutAt.HasValue))
+                    await SendSignupConfirmationAsync(website.AgentUserId, subscriber, EmailSignupKinds.Newsletter, NormalizeHost(Request.Host.Host));
+            }
+            if (await SignUpWaitsForTheHourAsync(website.AgentUserId, submissionType)) return KeepForRetry(returnPath, LeadRetry(model, ConfirmationEmailLaterMessage));
             return LocalRedirect(AddResult(returnPath, "submitted", SubmittedResult(model, submissionType)));
         }
 
@@ -430,29 +440,43 @@ public class PublicWebsiteController : Controller
         };
         _db.WebsiteLeads.Add(lead);
 
+        await _db.SaveChangesAsync();
+        await NotifyAgentAsync(website, lead);
+        var confirmationSent = false;
+        if (newsletterNeedsConfirmation && client != null)
+        {
+            confirmationSent = await SendSignupConfirmationAsync(website.AgentUserId, client, EmailSignupKinds.Newsletter, lead.SourceDomain);
+        }
+
         if (client != null)
         {
+            // Review fix (batch 23): the history note is written once the send's result is known. It said "a confirmation
+            // email was sent" before the send was tried, also when the hour's allowance refused it.
+            var refusedTheEmail = IPRO.Business.Services.SignupConfirmations.MustGetNothing(client, EmailSignupKinds.Newsletter);
             var note = submissionType == WebsiteLeadTypes.Newsletter
                 ? newsletterNeedsConfirmation
-                    ? IPRO.Business.Services.SignupConfirmations.MustGetNothing(client, EmailSignupKinds.Newsletter)
+                    ? refusedTheEmail
                         ? $"Signed up for the newsletter at {lead.SourceDomain}{sourcePage}; no confirmation email was sent, because their address bounced or they reported an email as spam. They stay unsubscribed."   // 683 (EML-4)
-                        : $"Signed up for the newsletter at {lead.SourceDomain}{sourcePage}; a confirmation email was sent, and they are subscribed once they press its button."
+                        : confirmationSent
+                            ? $"Signed up for the newsletter at {lead.SourceDomain}{sourcePage}; a confirmation email was sent, and they are subscribed once they press its button."
+                            : _confirmationWaitsForTheHour
+                                ? $"Signed up for the newsletter at {lead.SourceDomain}{sourcePage}; no confirmation email was sent, because the website's confirmation emails for this hour were used up, and they were asked to try again in an hour. They stay unsubscribed."
+                                : $"Signed up for the newsletter at {lead.SourceDomain}{sourcePage}; no new confirmation email was sent (one went to them in the last day, or it could not be sent). They are subscribed once they press the button in a confirmation email."
                     : $"Subscribed through the website at {lead.SourceDomain}{sourcePage}."
                 : $"Website inquiry from {lead.SourceDomain}{sourcePage}." + (string.IsNullOrWhiteSpace(model.Message) ? string.Empty : $" Message: {model.Message}");
             // The confirmation email is their way back (678): when one was sent, the note says the opt-out lasts until they press it.
             if (newsletterOptOutStood)
-                note += newsletterNeedsConfirmation && !IPRO.Business.Services.SignupConfirmations.MustGetNothing(client, EmailSignupKinds.Newsletter)
+                note += newsletterNeedsConfirmation && !refusedTheEmail && confirmationSent
                     ? " This contact had opted out of email; the opt-out stays in place until they press the button in that email."
                     : " This contact had opted out of email; the opt-out stays in place.";
             _db.ClientComments.Add(new ClientComment { ClientId = client.Id, Comment = Truncate(note, 4000), CreatedAt = DateTime.UtcNow });
+            await _db.SaveChangesAsync();
         }
 
-        await _db.SaveChangesAsync();
-        await NotifyAgentAsync(website, lead);
-        if (newsletterNeedsConfirmation && client != null)
-        {
-            await SendSignupConfirmationAsync(website.AgentUserId, client, EmailSignupKinds.Newsletter, lead.SourceDomain);
-        }
+        // Decision 42 (2026-12-06): past the adviser's hourly allowance of confirmation emails the page no longer
+        // says "check your email": it says the email could not be sent and to try again in an hour.
+        if (submissionType == WebsiteLeadTypes.Newsletter && await SignUpWaitsForTheHourAsync(website.AgentUserId, submissionType))
+            return KeepForRetry(returnPath, LeadRetry(model, ConfirmationEmailLaterMessage));
 
         if (submissionType == WebsiteLeadTypes.LeadMagnet)
         {
@@ -465,11 +489,12 @@ public class PublicWebsiteController : Controller
 
         if (submissionType == WebsiteLeadTypes.DidYouKnow)
         {
-            // The count decides what the visitor is told. Promising "we're emailing you the articles"
-            // when zero were queued is a lie the page used to tell in five different situations.
-            var queuedCount = await QueueDidYouKnowArticleEmailsAsync(website, model.DidYouKnowBlockId, client);
-            return LocalRedirect(AddResult(returnPath, "submitted", submissionType.ToLowerInvariant(),
-                "q", queuedCount.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            // Promising "we're emailing you the articles" when the block has nothing to send is a lie the page used
+            // to tell (q=0 below). Decision 43 (2026-12-06): what the visitor is told no longer depends on this
+            // address's history (DidYouKnowReply).
+            var asked = await QueueDidYouKnowArticleEmailsAsync(website, model.DidYouKnowBlockId, client);
+            if (await SignUpWaitsForTheHourAsync(website.AgentUserId, submissionType)) return KeepForRetry(returnPath, LeadRetry(model, ConfirmationEmailLaterMessage));
+            return LocalRedirect(AddResult(returnPath, "submitted", submissionType.ToLowerInvariant(), "q", DidYouKnowReply(asked)));
         }
 
         return LocalRedirect(AddResult(returnPath, "submitted", SubmittedResult(model, submissionType)));
@@ -493,7 +518,17 @@ public class PublicWebsiteController : Controller
     // 2026-08-05 that cost a long debugging session in which neither the agent nor the logs could say
     // whether a submission had queued anything at all. The caller uses the count to decide what the
     // page actually claims.
-    private async Task<int> QueueDidYouKnowArticleEmailsAsync(AgentWebsite website, int? blockId, Client? client)
+    //
+    // Decision 43 (2026-12-06, EML-10): the reply to the visitor is the same for a new and a repeat address. The count
+    // differed (nothing new queued for an address that had the articles already, or had asked ten times that day),
+    // and the page then read "your details are with the adviser" instead of the usual sentence, which told anyone
+    // whether that address was already on the adviser's list. What is queued, held and sent is as it was; the page
+    // is told only whether the block has articles to give (Offered).
+    private readonly record struct DidYouKnowAsk(int Queued, bool Offered);
+
+    private static string DidYouKnowReply(DidYouKnowAsk ask) => ask.Offered ? "1" : "0";
+
+    private async Task<DidYouKnowAsk> QueueDidYouKnowArticleEmailsAsync(AgentWebsite website, int? blockId, Client? client)
     {
         if (!blockId.HasValue || client == null || string.IsNullOrWhiteSpace(client.Email))
         {
@@ -502,7 +537,7 @@ public class PublicWebsiteController : Controller
                 "A missing client usually means the package contact limit was reached.",
                 website.AgentUserId, blockId,
                 client == null ? "none" : string.IsNullOrWhiteSpace(client.Email) ? "no email" : "ok");
-            return 0;
+            return new DidYouKnowAsk(0, false);
         }
 
         // 683 (audit 2026-11-26, W07-11): only a block a visitor can see, on a published page, takes a sign-up.
@@ -517,7 +552,7 @@ public class PublicWebsiteController : Controller
             _logger.LogWarning(
                 "Did You Know queueing skipped: block {BlockId} not found on website {WebsiteId}, or is not a DidYouKnow block.",
                 blockId.Value, website.Id);
-            return 0;
+            return new DidYouKnowAsk(0, false);
         }
 
         var articleIds = WebsiteDidYouKnowSettings.FromJson(block.SettingsJson).ArticleIds;
@@ -527,7 +562,7 @@ public class PublicWebsiteController : Controller
                 "Did You Know block {BlockId} has NO articles selected, so nothing was queued for {Email}. " +
                 "The agent needs to pick articles on the block.",
                 block.Id, client.Email);
-            return 0;
+            return new DidYouKnowAsk(0, false);
         }
 
         var articles = await _db.Articles
@@ -545,7 +580,7 @@ public class PublicWebsiteController : Controller
             _logger.LogWarning(
                 "Did You Know block {BlockId} references {Count} article(s) but none are published/owned by agent {AgentId}, so nothing was queued.",
                 block.Id, articleIds.Count, website.AgentUserId);
-            return 0;
+            return new DidYouKnowAsk(0, false);
         }
 
         var now = DateTime.UtcNow;
@@ -575,14 +610,14 @@ public class PublicWebsiteController : Controller
         {
             // 678: what they asked for is already waiting for their click; the email goes again at most once a day.
             await SendSignupConfirmationAsync(website.AgentUserId, client, EmailSignupKinds.DidYouKnow, NormalizeHost(Request.Host.Host));
-            return heldBefore;
+            return new DidYouKnowAsk(heldBefore, true);
         }
         if (ordered.Count == 0 || capacity == 0)
         {
             _logger.LogWarning(
                 "Did You Know queueing capped for {Email}: {Requested} article(s) requested, {Recent} queued in the last 24h, duplicates removed. Nothing added.",
                 client.Email, articleIds.Count, recentCount);
-            return 0;
+            return new DidYouKnowAsk(0, true);
         }
         if (ordered.Count > capacity)
         {
@@ -614,7 +649,7 @@ public class PublicWebsiteController : Controller
         {
             await SendSignupConfirmationAsync(website.AgentUserId, client, EmailSignupKinds.DidYouKnow, NormalizeHost(Request.Host.Host));
         }
-        return ordered.Count + heldBefore;
+        return new DidYouKnowAsk(ordered.Count + heldBefore, true);
     }
 
     // 678 (audit D-1): an opt-out outlives the contact (624). A website form used to start a deleted person over with
@@ -641,6 +676,24 @@ public class PublicWebsiteController : Controller
     internal const int ConfirmationsPerVisitorAddressADay = 50;
 
     private string VisitorConfirmationsKey => "signup-confirmations-visitor:" + RateLimitVisitor.Key(HttpContext);
+
+    // Decision 42 (2026-12-06, EML-5): set when a sign-up confirmation was not issued because the adviser's
+    // SignupConfirmations.MaxPerAdviserPerHour were used up. The visitor read "check your email" for an email that never
+    // went; SubmitLead now answers with ConfirmationEmailLaterMessage. The limit stays and nothing is queued for later.
+    private bool _confirmationWaitsForTheHour;
+    private bool _confirmationSent;
+
+    // Review fix (batch 23): while the adviser's hour of confirmation emails is used up, every newsletter or Did You Know
+    // sign-up that sent no confirmation gets decision 42's sentence, whatever the address. An address already subscribed,
+    // confirmed, waiting, bounced or opted out answered "check your email" while a new one was refused, which told anyone
+    // who could use up the hour who was on the adviser's list.
+    private async Task<bool> SignUpWaitsForTheHourAsync(int agentUserId, string submissionType)
+    {
+        if (_confirmationSent) return false;
+        if (_confirmationWaitsForTheHour) return true;
+        return (submissionType == WebsiteLeadTypes.Newsletter || submissionType == WebsiteLeadTypes.DidYouKnow)
+            && await IPRO.Business.Services.SignupConfirmations.HourUsedUpAsync(_db, agentUserId, DateTime.UtcNow);
+    }
 
     private bool VisitorConfirmationsUsedUp() =>
         _cache.TryGetValue(VisitorConfirmationsKey, out int[]? caused) && caused != null
@@ -681,7 +734,8 @@ public class PublicWebsiteController : Controller
         return same == null ? null : await _db.Clients.FirstOrDefaultAsync(c => c.Id == same.Id);
     }
 
-    private async Task SendSignupConfirmationAsync(int agentUserId, Client client, string kind, string sourceDomain)
+    // True when the confirmation email went (Review fix, batch 23: the contact's history note says so only then).
+    private async Task<bool> SendSignupConfirmationAsync(int agentUserId, Client client, string kind, string sourceDomain)
     {
         string? token = null;
         var sent = false;
@@ -699,7 +753,7 @@ public class PublicWebsiteController : Controller
             if (System.Threading.Volatile.Read(ref sentToday[0]) >= ConfirmationsPerAddressADay)
             {
                 _logger.LogInformation("Sign-up confirmation ({Kind}) for client {ClientId} not sent: that address has had {Count} today.", kind, client.Id, ConfirmationsPerAddressADay);
-                return;
+                return false;
             }
             // 683 (W07-03): and a visitor address causes ConfirmationsPerVisitorAddressADay of them a day. SubmitLead
             // turns the sign-up down before it comes here; this is the same count for the ways round it (a repeat
@@ -712,18 +766,21 @@ public class PublicWebsiteController : Controller
             if (System.Threading.Volatile.Read(ref causedToday[0]) >= ConfirmationsPerVisitorAddressADay)
             {
                 _logger.LogWarning("Sign-up confirmation ({Kind}) for client {ClientId} not sent: visitor address {Visitor} has caused {Count} today.", kind, client.Id, RateLimitVisitor.Key(HttpContext), ConfirmationsPerVisitorAddressADay);
-                return;
+                return false;
             }
-            token = await IPRO.Business.Services.SignupConfirmations.RequestAsync(_db, client, kind, sourceDomain, DateTime.UtcNow);
+            var (issued, refusal) = await IPRO.Business.Services.SignupConfirmations.RequestWithReasonAsync(_db, client, kind, sourceDomain, DateTime.UtcNow);
+            token = issued;
             if (token == null)
             {
+                // Decision 42 (2026-12-06): the adviser's hourly allowance is used up; the visitor is told so (SubmitLead).
+                _confirmationWaitsForTheHour = refusal == IPRO.Business.Services.SignupConfirmations.Refusal.HourlyAllowanceUsed;
                 _logger.LogInformation("Sign-up confirmation ({Kind}) for client {ClientId} not sent: one is already waiting, the hourly allowance is used, or this contact gets none (a complaint, a bounce, or opted out).", kind, client.Id);
-                return;
+                return false;
             }
             System.Threading.Interlocked.Increment(ref sentToday[0]);
             System.Threading.Interlocked.Increment(ref causedToday[0]);
             var agent = await _db.AgentUsers.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentUserId);
-            if (agent == null) return;
+            if (agent == null) return false;
             var url = IPRO.Business.Services.SignupConfirmations.ConfirmUrl(IPRO.Utility.WebAppUrlHelper.GetWebAppBaseUrl(_configuration), token);
             var name = $"{client.FirstName} {client.LastName}".Trim();
             var result = await _email.SendDetailedAsync(client.Email, name.Length == 0 ? client.Email : name,
@@ -738,6 +795,7 @@ public class PublicWebsiteController : Controller
                 replyToEmail: AdviserSender.ReplyToEmail(agent),
                 replyToName: AdviserSender.ReplyToName(agent));
             sent = result.Success;
+            if (sent) _confirmationSent = true;
             if (!result.Success)
             {
                 _logger.LogWarning("Sign-up confirmation ({Kind}) for client {ClientId} was not sent: {Message}", kind, client.Id, result.Message);
@@ -763,6 +821,7 @@ public class PublicWebsiteController : Controller
                 }
             }
         }
+        return sent;
     }
 
     private async Task<string?> TryIssueLeadMagnetTokenAsync(AgentWebsite website, int? blockId)
@@ -1716,8 +1775,7 @@ public class PublicWebsiteController : Controller
 
             var ipAddress = GetRequestIpAddress();
             var monthScope = DateTime.UtcNow.ToString("yyyy-MM");
-            var visitorInput = $"{website.Id}|{monthScope}|{ipAddress}|{userAgent}";
-            var visitorHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(visitorInput)));
+            var visitorHash = VisitorHashFor(VisitorHashKey(_configuration), website.Id, monthScope, ipAddress, userAgent);
             var referrerHost = string.Empty;
             if (Uri.TryCreate(Request.Headers.Referer.ToString(), UriKind.Absolute, out var referrer) &&
                 !string.Equals(NormalizeHost(referrer.Host), NormalizeHost(Request.Host.Host), StringComparison.OrdinalIgnoreCase))
@@ -1760,6 +1818,27 @@ public class PublicWebsiteController : Controller
         {
             _logger.LogWarning(ex, "Public website analytics could not record a view for website {WebsiteId}.", website.Id);
         }
+    }
+
+    // 683 (audit 2026-11-26, W07-15): the visitor hash had no secret in it, so anyone with a copy of the database could
+    // try every IPv4 address (about four billion, minutes of work) with the row's month and browser and read the
+    // visitor's address back. It is now an HMAC keyed with a server secret that is not in the database. With no
+    // secret set (a local run, a test) it is the plain hash, as before. Its length (64 hex characters) is unchanged.
+    internal static string VisitorHashFor(string? key, int websiteId, string monthScope, string ipAddress, string userAgent)
+    {
+        var input = Encoding.UTF8.GetBytes($"{websiteId}|{monthScope}|{ipAddress}|{userAgent}");
+        return string.IsNullOrEmpty(key)
+            ? Convert.ToHexString(SHA256.HashData(input))
+            : Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes("ipro-visitor-hash|" + key), input));
+    }
+
+    // 683 (W07-15): Analytics__VisitorHashKey if one is ever set; otherwise the tracking-link signing secret production
+    // already carries (EmailTrackingLinks.SigningKey), so no new setting is needed. Changing it changes every
+    // visitor's hash from then on (each is counted again once in that month).
+    internal static string? VisitorHashKey(IConfiguration configuration)
+    {
+        var own = configuration["Analytics:VisitorHashKey"];
+        return string.IsNullOrWhiteSpace(own) ? IPRO.Business.Services.EmailTrackingLinks.SigningKey(configuration) : own;
     }
 
     private static bool IsLikelyBot(string userAgent)
@@ -2001,6 +2080,8 @@ public class PublicWebsiteController : Controller
     private const string FixAndSendMessage = "Nothing was sent yet. Please fix the following and send again:";
     // 683 (W07-03): the day's sign-up confirmations for this visitor address are used up.
     internal const string TryAgainTomorrowMessage = "Nothing was sent. Too many sign-ups have come from your internet connection today. Please try again tomorrow.";
+    // Decision 42 (2026-12-06): the adviser's confirmation emails for this hour are used up.
+    internal const string ConfirmationEmailLaterMessage = "We couldn't send your confirmation email right now. Please try again in an hour.";
 
     private IActionResult KeepForRetry(string returnPath, PublicFormRetry retry)
     {

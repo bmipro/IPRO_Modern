@@ -31,6 +31,74 @@
     var rewardAdvisers = ViewBag.ReferralAdvisers as Dictionary<int, IPRO.Entities.AgentUser> ?? new Dictionary<int, IPRO.Entities.AgentUser>();
     string AdviserName(int id) => rewardAdvisers.TryGetValue(id, out var a) ? $"{a.FirstName} {a.LastName}".Trim() : $"Adviser #{id}";
 }
+@{
+    // Decision 44 (2026-12-06): refunds, chargebacks and disputes PayPal reported on advisers' payments to iPro.
+    var payPalReturns = ViewBag.PayPalReturns as List<IPRO.Billing.PayPalSaleReversals.Entry> ?? new List<IPRO.Billing.PayPalSaleReversals.Entry>();
+}
+<h6 class="fw-bold mb-2" id="paypal-returns"><i class="fas fa-rotate-left me-1 text-danger"></i>Reported by PayPal: refunds, chargebacks and disputes (@payPalReturns.Count(e => e.NeedsAttention) need attention)</h6>
+<p class="text-muted small mb-2">
+  A refund or a chargeback comes off <a href="/Reports/Revenue">Revenue</a> on the day PayPal reports it, unless the refund
+  has a credit note here (marked with its PayPal refund id). Nothing is done to the adviser's account, subscription or email.
+  Mark a row reviewed once you have looked at it at PayPal. A chargeback you contested and won: press Funds returned, and it
+  goes back into revenue.
+</p>
+@if (payPalReturns.Count == 0)
+{
+  <p class="text-muted">None reported.</p>
+}
+else
+{
+  <div class="table-responsive mb-4">
+    <table class="table table-sm align-middle">
+      <thead class="table-light">
+        <tr><th>When (UTC)</th><th>Account</th><th>What</th><th class="text-end">Amount</th><th>Invoice</th><th>PayPal ids</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+      @foreach (var e in payPalReturns)
+      {
+        <tr class="@(e.NeedsAttention ? "table-warning" : "")">
+          <td class="small">@e.Row.OccurredAt.ToString("MMM d, yyyy HH:mm")</td>
+          <td>@e.Adviser</td>
+          <td>@e.What</td>
+          <td class="text-end">$@e.Row.Amount.ToString("N2") @e.Row.Currency</td>
+          <td>@if (e.Row.InvoiceId is int returnInvoiceId) { <a href="/Reports/Invoice/@returnInvoiceId">@e.InvoiceNumber</a> } else { <span class="text-muted">not found</span> }</td>
+          <td class="small text-muted">@e.Row.PayPalReference@(e.Row.PayPalSaleId.Length > 0 ? " on " + e.Row.PayPalSaleId : "")</td>
+          <td>
+            @if (e.CoveredByCreditNote)
+            {
+              <span class="badge bg-success">Covered by a credit note</span>
+            }
+            else if (e.Row.FundsReturnedAt != null)
+            {
+              <span class="badge bg-success">Won back @e.Row.FundsReturnedAt.Value.ToString("MMM d")</span>
+            }
+            else if (e.Row.ReviewedAt != null)
+            {
+              <span class="badge bg-secondary">Reviewed @e.Row.ReviewedAt.Value.ToString("MMM d")</span>
+            }
+            else
+            {
+              <form asp-action="MarkPayPalReturnReviewed" asp-route-id="@e.Row.Id" method="post" class="d-inline">
+                @Html.AntiForgeryToken()
+                <button type="submit" class="btn btn-sm btn-outline-dark">Mark reviewed</button>
+              </form>
+            }
+            @* Review fix (batch 23): a chargeback contested and won at PayPal goes back into revenue. *@
+            @if (e.Row.Kind == IPRO.Entities.PayPalSaleReversal.ReversalKind && e.Row.FundsReturnedAt == null)
+            {
+              <form asp-action="MarkPayPalFundsReturned" asp-route-id="@e.Row.Id" method="post" class="d-inline">
+                @Html.AntiForgeryToken()
+                <button type="submit" class="btn btn-sm btn-outline-success js-confirm-submit" data-confirm-message="PayPal returned this money to iPro (the chargeback was won)? It goes back into revenue.">Funds returned</button>
+              </form>
+            }
+          </td>
+        </tr>
+      }
+      </tbody>
+    </table>
+  </div>
+}
+
 <h6 class="fw-bold mb-2"><i class="fas fa-gift me-1 text-primary"></i>Referral rewards to refund (@rewards.Count)</h6>
 @if (rewards.Count == 0)
 {

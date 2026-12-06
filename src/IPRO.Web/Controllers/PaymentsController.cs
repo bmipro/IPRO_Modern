@@ -181,6 +181,13 @@ public class PaymentsController : Controller
         {
             TempData["Error"] = ex.Message;
         }
+        catch (Exception ex)
+        {
+            // 683 (audit 2026-11-26, W04-13): Stripe timing out, a dropped connection or an answer that is not JSON
+            // ended on the error page in the middle of connecting, with no way back. Logged, said, and back to Payments.
+            _logger.LogWarning(ex, "Stripe connection for agent {AgentId} could not be finished.", AgentId);
+            TempData["Error"] = "Stripe could not be reached to finish the connection. Please try again in a few minutes.";
+        }
         return RedirectToAction(nameof(Index));
     }
 

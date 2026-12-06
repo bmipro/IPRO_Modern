@@ -116,6 +116,10 @@ public class ECardDispatcher
                 // still requires the client to have opted back in; EmailConsentService owns that
                 // rule and this is not the place to second-guess it.
                 var client = await _db.Clients.FirstOrDefaultAsync(c => c.Id == recipient.ClientId);
+                // 683 (audit 2026-11-26, W06-10): a client this context already holds (an earlier card in the same pass)
+                // came back as it was then, so an unsubscribe made since went unseen. The row is read again from the
+                // database, consent and address both, as DripCampaignJob and PollDispatcher read it.
+                if (client != null && !await SendTimeClient.RefreshAsync(_db, client)) client = null;
                 // 683 (audit 2026-11-26, W06-15): the reason is what stopped it. IsSuppressed is also true for a client
                 // with no email address, so the "no longer has an email address" branch below it never ran, and a
                 // deleted, bounced or spam-reporting client was reported as unsubscribed. SkippedRecipientReasons.For

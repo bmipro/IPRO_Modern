@@ -85,6 +85,9 @@ public class ELetterDispatcher
                 // Unlike an e-card (one identical body for everyone), a letter's subject and body
                 // are merge-resolved per recipient, so both are rebuilt inside the loop.
                 var client = await _db.Clients.FirstOrDefaultAsync(c => c.Id == recipient.ClientId);
+                // 683 (audit 2026-11-26, W06-10): a client this context already holds (an earlier letter in the same pass)
+                // came back as it was then, so an unsubscribe made since went unseen. Read again (SendTimeClient).
+                if (client != null && !await SendTimeClient.RefreshAsync(_db, client)) client = null;
                 if (client == null)
                 {
                     recipient.Status = ELetterRecipientStatuses.Failed;

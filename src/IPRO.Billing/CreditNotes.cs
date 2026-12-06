@@ -17,10 +17,19 @@ public sealed record CreditNoteEntry(
     string Kind, int SourceId, string Number, DateTime IssuedAt, int AgentUserId, int? BillingId, string Package, string Description,
     decimal Net, decimal Tax, decimal Gross, decimal TaxRate, string TaxRegion, string Currency,
     string CreditsInvoice, string RefundedAgainst, string PayPalRefundId,
-    string BillToName, string BillToCompany, string BillToEmail, IReadOnlyList<string> BillToAddress, string AdviserTimeZone, bool AdviserDeleted)
+    string BillToName, string BillToCompany, string BillToEmail, IReadOnlyList<string> BillToAddress, string AdviserTimeZone, bool AdviserDeleted,
+    int? InvoiceId = null)
 {
     public string TaxLabel => CreditNotes.TaxLabel(TaxRegion, TaxRate, Tax);
-    public string KindLabel => Kind == CreditNotes.ReferralKind ? "Refer a Friend reward" : "Refund";
+    // Decision 44 (2026-12-06): money PayPal gave back with no credit note of iPro's own is a row of the ledger too.
+    public string KindLabel => Kind switch
+    {
+        CreditNotes.ReferralKind => "Refer a Friend reward",
+        CreditNotes.PayPalRefundKind => "Refunded at PayPal (no credit note)",
+        CreditNotes.PayPalReversalKind => "Chargeback at PayPal",
+        _ => "Refund"
+    };
+    public bool IsPayPalReturn => Kind is CreditNotes.PayPalRefundKind or CreditNotes.PayPalReversalKind;
 }
 
 // 600 (2026-10-24): credit notes for money iPro gives back. The owner, 2026-10-24: "Refunds don't reduce Revenue and get
@@ -33,6 +42,10 @@ public static class CreditNotes
 {
     public const string RefundKind = "refund";
     public const string ReferralKind = "referral";
+    // Decision 44 (2026-12-06): a refund or a chargeback PayPal reported (PayPalSaleReversals), netted in Revenue beside
+    // the credit notes when no credit note covers it. Not credit notes: they have no CN number and no print view.
+    public const string PayPalRefundKind = "paypal-refund";
+    public const string PayPalReversalKind = "paypal-reversal";
     // What PayPalBillingService's sale handler writes on the refund row for a payment taken after the end.
     public const string CapturedAfterEndMarker = "[captured-after-end net]";
     private const int ResolutionNoteLength = 500;   // SubscriptionChanges.RefundResolutionNote is varchar(500)
@@ -182,10 +195,7 @@ public static class CreditNotes
             var description = (c.RefundResolutionNote ?? string.Empty).Contains(CapturedAfterEndMarker, StringComparison.Ordinal)
                 ? $"Refund of a payment PayPal took after the subscription had ended ({subscription})"
                 : $"Refund on cancelling {subscription} ({(c.Period == BillingPeriod.Annually ? "annual" : "monthly")}): the unused part of the paid period";
-            var (billToName, billToCompany, billToEmail, billToAddress) = invoice != null && !string.IsNullOrWhiteSpace(invoice.BillToName)
-                ? (invoice.BillToName, invoice.BillToCompany, invoice.BillToEmail,
-                   AddressText.JoinCityAndProvinceLines((invoice.BillToAddress ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)))
-                : BillTo(agent, c.AgentUserId);
+            var (billToName, billToCompany, billToEmail, billToAddress) = BillToOf(invoice, agent, c.AgentUserId);
             entries.Add(new CreditNoteEntry(
                 RefundKind, c.Id, c.CreditNoteNumber, c.CreditNoteIssuedAt ?? c.RefundResolvedAt ?? c.CreatedAt, c.AgentUserId, c.BillingId, package, description,
                 c.RefundNetAmount, c.RefundTaxAmount, c.RefundGrossAmount, c.CreditNoteTaxRate, c.CreditNoteTaxRegion, string.IsNullOrWhiteSpace(c.Currency) ? "CAD" : c.Currency,
@@ -215,6 +225,14 @@ public static class CreditNotes
         }
         return entries;
     }
+
+    // The credited invoice's frozen bill-to when it has one, else the adviser's account as it is now. Decision 44: shared
+    // with the PayPal refund and chargeback rows (PayPalSaleReversals).
+    internal static (string Name, string Company, string Email, IReadOnlyList<string> Address) BillToOf(Invoice? invoice, AgentUser? agent, int agentUserId) =>
+        invoice != null && !string.IsNullOrWhiteSpace(invoice.BillToName)
+            ? (invoice.BillToName, invoice.BillToCompany, invoice.BillToEmail,
+               AddressText.JoinCityAndProvinceLines((invoice.BillToAddress ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)))
+            : BillTo(agent, agentUserId);
 
     // The adviser's account as invoices print it: street, "City, Province PostalCode", country -- a lone country
     // (the default) is no address.

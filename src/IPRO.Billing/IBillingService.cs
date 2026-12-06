@@ -32,7 +32,6 @@ public interface IBillingService
     Task<PayPalPlanSyncResult> SyncDailyTestPlanAsync(int billingRuleId);
     Task<BillingChangeResult> EmailPaidInvoiceAsync(int invoiceId, bool force = false);
     Task<List<IPRO.Entities.Invoice>> GetInvoicesAsync(int userId);
-    Task<IPRO.Entities.Invoice> GenerateInvoiceAsync(int userId, decimal amount, string description);
     Task<List<IPRO.Entities.BillingRule>> GetPackagesAsync();
     Task<IPRO.Entities.PromotionCode?> ValidatePromotionCodeAsync(string? code, int billingRuleId, int? agentId = null);
 }

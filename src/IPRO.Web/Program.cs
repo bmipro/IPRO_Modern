@@ -536,6 +536,7 @@ app.Use(async (context, next) =>
         || path.StartsWith("/Account/RemovePhoto", StringComparison.OrdinalIgnoreCase)
         || canChangePassword
         || canUseTwoStep
+        || IPRO.Web.Infrastructure.BillingGatePaths.IsOwnEmailChange(path)   // Review fix (batch 23): the link Profile sends must work for a lapsed adviser
         || IPRO.Web.Infrastructure.BillingGatePaths.IsOwnDataWithdrawal(path);   // 683 (audit 2026-11-26, W09-10)
     // 626: the Terms give 30 days after cancelling to "reactivate or export" and say data is never held as
     // leverage in a billing dispute. Export sat behind the same gate as everything else, so it needed the

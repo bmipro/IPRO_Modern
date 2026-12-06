@@ -83,7 +83,7 @@ public class FrontDoorTruth496Tests
         Assert.DoesNotContain("SetupFeeWaivedUntil.HasValue", partial);
 
         // The rule itself, for the record: a dated waiver that has passed is not a waiver.
-        var lapsed = new BillingRule { SetupFee = 200m, SetupFeeWaived = true, SetupFeeWaivedUntil = DateTime.UtcNow.AddDays(-1) };
+        var lapsed = new BillingRule { SetupFee = 200m, SetupFeeWaived = true, SetupFeeWaivedUntil = DateTime.UtcNow.AddDays(-2) };   // decision 45: a whole day before Vancouver's today
         Assert.False(lapsed.IsSetupFeeWaivedOn(DateTime.UtcNow));
         Assert.Equal(200m, lapsed.EffectiveSetupFee(DateTime.UtcNow));
     }

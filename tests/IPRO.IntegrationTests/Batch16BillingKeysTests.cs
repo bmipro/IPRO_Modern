@@ -85,7 +85,8 @@ public class Batch16BillingKeysTests : IDisposable
         var source = File.ReadAllText(RepoFile(@"src\IPRO.Billing\PayPalBillingService.cs"));
         Assert.DoesNotContain("could not be started: {ex.Message}", source);
         Assert.DoesNotContain("PayPal checkout could not be started", source);
-        // Both doors (the subscription and the one-time order) say the fixed sentence, as the setup fee already did.
+        // The subscription door says the fixed sentence, as the setup fee already did. (683 B01-21: the one-time order
+        // door for plan changes was removed, so one is left.)
         var at = 0;
         var count = 0;
         while ((at = source.IndexOf("BillingChangeResult.Failed(\"" + FixedPayPalSentence + "\")", at, StringComparison.Ordinal)) >= 0)
@@ -93,7 +94,7 @@ public class Batch16BillingKeysTests : IDisposable
             count++;
             at++;
         }
-        Assert.Equal(2, count);
+        Assert.Equal(1, count);
     }
 
     // ------------------------------------------------------------------ TODO 707 (5) --

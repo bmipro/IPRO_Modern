@@ -38,6 +38,46 @@
 }
 
 @{
+    // Decision 44 (2026-12-06): money PayPal gave back on an adviser's payment, and disputes opened (SuperAdmin only).
+    var payPalReturns = ViewBag.PayPalReturnsNeedingAttention as List<IPRO.Billing.PayPalSaleReversals.Entry> ?? new List<IPRO.Billing.PayPalSaleReversals.Entry>();
+}
+@if (payPalReturns.Count > 0)
+{
+  <div class="card border-0 shadow-sm mb-4 border-start border-4 border-danger">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+      <div>
+        <i class="fas fa-rotate-left me-2 text-danger"></i><strong>Needs attention: PayPal refunds, chargebacks and disputes</strong>
+        <span class="badge bg-danger ms-2">@payPalReturns.Count</span>
+        <span class="text-muted small ms-2">Refunds and chargebacks are taken out of revenue; a dispute is listed but not taken out until PayPal moves the money. Nothing was changed for the adviser.</span>
+      </div>
+      <a class="btn btn-sm btn-outline-dark" href="/Refunds#paypal-returns">Review on Refunds</a>
+    </div>
+    <div class="table-responsive">
+      <table class="table table-sm mb-0 align-middle">
+        <thead class="table-light">
+          <tr><th>Account</th><th>What PayPal reported</th><th class="text-end">Amount</th><th>Invoice</th><th>When</th></tr>
+        </thead>
+        <tbody>
+        @foreach (var e in payPalReturns.Take(10))
+        {
+          <tr>
+            <td>
+              @if (e.Row.AgentUserId is int returnAgentId) { <a href="/Agents/Details/@returnAgentId">@e.Adviser</a> }
+              else { @e.Adviser }
+            </td>
+            <td>@e.What</td>
+            <td class="text-end">$@e.Row.Amount.ToString("N2") @e.Row.Currency</td>
+            <td>@(e.InvoiceNumber.Length > 0 ? e.InvoiceNumber : "not found")</td>
+            <td class="text-muted small">@e.Row.OccurredAt.ToString("MMM d, yyyy") (UTC)</td>
+          </tr>
+        }
+        </tbody>
+      </table>
+    </div>
+  </div>
+}
+
+@{
     // 453: support requests come before everything else on this page.
     var openTickets = ViewData["OpenTickets"] as System.Collections.Generic.List<IPRO.Entities.SupportTicket> ?? new System.Collections.Generic.List<IPRO.Entities.SupportTicket>();
     var openTicketCount = ViewData["OpenTicketCount"] is int oc ? oc : 0;

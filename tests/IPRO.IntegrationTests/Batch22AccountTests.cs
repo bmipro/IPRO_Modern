@@ -53,6 +53,9 @@ public class Batch22AccountTests
         await adviser.SignInWithPasswordAsync("d35p");
 
         Assert.IsType<RedirectToActionResult>(await adviser.AccountAsync(c => c.Profile(TwoStep593.ProfileForm("d35p-second@example.com", Lock583.Password, null))));
+        // Decision 39 (batch 23): the notice goes when the change takes effect, through the link emailed to the new address.
+        Assert.DoesNotContain(adviser.Notices.Queued, n => n.Notice == TwoStepNotice.EmailChanged);
+        Assert.IsType<RedirectToActionResult>(await Batch23AccountTests.ConfirmLinkAsync(adviser));
         Assert.Equal("d35p-second@example.com", await TwoStep593.AgentEmailAsync(testDb, agentId));
         Assert.Contains(adviser.Notices.Queued, n => n.Notice == TwoStepNotice.EmailChanged && n.Detail == "d35p-first@example.com");
 

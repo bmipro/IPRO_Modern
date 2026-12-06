@@ -104,13 +104,22 @@ public class ReportsController : Controller
         ViewBag.CreditNoteCount = creditNotes.Count;
         ViewBag.NetTotal = paid.Sum(i => i.Total) + creditNotesTotal;
         ViewBag.LedgerRows = rows;
+        // Decision 44 (2026-12-06): an invoice PayPal refunded or reversed money on says so beside "Paid"; the money
+        // itself comes off as its own negative row (PayPalSaleReversals.LedgerEntriesAsync, read with the credit notes).
+        var markedInvoices = await PayPalSaleReversals.InvoiceMarksAsync(_uow.Context, invoices.Select(i => i.Id).ToList());
+        ViewBag.PayPalInvoiceMarks = invoices
+            .Where(i => markedInvoices.ContainsKey(i.Id))
+            .GroupBy(i => i.InvoiceNumber)
+            .ToDictionary(g => g.Key, g => markedInvoices[g.First().Id]);
         // Grouped on the region label the invoice was issued under -- this is the remittance view.
         // 600: a credit note carries its invoice's region, so the tax it gave back comes off the same line.
         ViewBag.TaxByRegion = paid
             .Where(i => i.TaxAmount > 0)
             .Select(i => (Region: i.TaxRegion ?? string.Empty, Taxable: i.SubTotal, Collected: i.TaxAmount, Credited: 0m))
             .Concat(creditNotes
-                .Where(c => c.Tax > 0)
+                // Review fix (batch 23): a refund or chargeback PayPal reported with no credit note of iPro's own does not
+                // lower the tax to remit: the tax is adjusted only with a credit note. Revenue still nets it.
+                .Where(c => c.Tax > 0 && !c.IsPayPalReturn)
                 .Select(c => (Region: c.TaxRegion ?? string.Empty, Taxable: -c.Net, Collected: 0m, Credited: -c.Tax)))
             .GroupBy(l => l.Region)
             .Select(g => new RevenueTaxRegion(g.Key, g.Sum(l => l.Taxable), g.Sum(l => l.Collected), g.Sum(l => l.Credited), g.Sum(l => l.Collected + l.Credited)))
@@ -151,7 +160,16 @@ public class ReportsController : Controller
         return View(note);
     }
 
-    private static string CreditNoteUrl(CreditNoteEntry note) => $"/Reports/CreditNote/{note.SourceId}?kind={note.Kind}";
+    // Decision 44: a PayPal refund or chargeback has no credit note to print; its row opens the invoice it was made
+    // against, or the Refunds page where it is listed.
+    private static string CreditNoteUrl(CreditNoteEntry note) => note.IsPayPalReturn
+        ? (note.InvoiceId is int invoiceId ? $"/Reports/Invoice/{invoiceId}" : "/Refunds")
+        : $"/Reports/CreditNote/{note.SourceId}?kind={note.Kind}";
+
+    // The CSV's Type column: a PayPal refund or chargeback is not a credit note.
+    private static string LedgerType(RevenueLedgerRow row) => row.IsCreditNote && row.CreditKind.Contains("PayPal", StringComparison.Ordinal)
+        ? (row.CreditKind.StartsWith("Chargeback", StringComparison.Ordinal) ? "PayPal chargeback" : "PayPal refund")
+        : row.Type;
 
     // 600: the columns and their order are as they were; Type and CreditsInvoice are added at the end. A credit note's
     // SubTotal, TaxAmount and Total are negative, so summing a column nets it; its Paid is "yes" (the refund was made)
@@ -181,7 +199,7 @@ public class ReportsController : Controller
                 Csv(r.BillToEmail), r.AgentUserId.ToString(CultureInfo.InvariantCulture), Csv(account), Csv(r.Package),
                 Amount(r.SubTotal), Csv(r.TaxRegion), (r.TaxRate * 100).ToString("0.###", CultureInfo.InvariantCulture),
                 Amount(r.Tax), Amount(r.Total), Csv(r.Currency),
-                r.Paid ? "yes" : "no", Csv(r.PayPalReference), r.Type, Csv(r.CreditsInvoice)));
+                r.Paid ? "yes" : "no", Csv(r.PayPalReference), LedgerType(r), Csv(r.CreditsInvoice)));
         }
 
         var name = $"ipro-invoices-{fromDate:yyyyMMdd}-{toDate:yyyyMMdd}.csv";
@@ -231,6 +249,10 @@ public class ReportsController : Controller
         var creditNotes = (await CreditNotes.ListAsync(_uow.Context, wideFrom, wideEnd))
             .Where(c => DatedInside(c.IssuedAt, c.AdviserTimeZone))
             .ToList();
+        // Decision 44 (2026-12-06), 683 (B01-25): money PayPal gave back (a refund, a chargeback) that no credit note
+        // covers, dated the day PayPal reported it. Before, a refunded or charged-back payment stayed in revenue.
+        creditNotes.AddRange((await PayPalSaleReversals.LedgerEntriesAsync(_uow.Context, wideFrom, wideEnd))
+            .Where(c => DatedInside(c.IssuedAt, c.AdviserTimeZone)));
         // 2026-08-26: QA harness charges are not revenue. The daily test packages
         // (IsHiddenTestPackage: 7/8/9) bill through PayPal's SANDBOX, so their invoices are real
         // rows recording money that never moved -- ~$500 of them from the BobyMot lifecycle run
@@ -296,29 +318,42 @@ public class ReportsController : Controller
         return View();
     }
 
+    // 683 (audit 2026-11-26, A02-20): the tiles count every subscription, and the table lists the newest
+    // SubscriptionsShown, which the page now says. Every billing, adviser, invoice and change was loaded whole and
+    // tracked to show 50 rows; the counts are the database's now, and only the shown rows' advisers, invoices and
+    // changes are read.
+    public const int SubscriptionsShown = 50;
+
     public async Task<IActionResult> Subscriptions()
     {
-        var billings = (await _uow.Billings.GetAllAsync()).ToList();
-        var agents = (await _uow.AgentUsers.GetAllAsync()).ToDictionary(a => a.Id);
-        var packages = (await _uow.BillingRules.GetAllAsync()).ToDictionary(p => p.Id);
-        var invoices = (await _uow.Invoices.GetAllAsync()).ToList();
-        var changes = (await _uow.SubscriptionChanges.GetAllAsync()).ToList();
-        ViewBag.Active    = billings.Count(b => b.Status == BillingStatus.Active);
-        ViewBag.Cancelled = billings.Count(b => b.Status == BillingStatus.Cancelled);
-        ViewBag.Pending   = billings.Count(b => b.Status == BillingStatus.Pending);
-        ViewBag.Failed    = billings.Count(b => b.Status == BillingStatus.Failed);
-        ViewBag.FailedPayments = invoices.Count(i => !i.IsPaid && i.PayPalTransactionId.StartsWith("PAYPAL_FAILED:"));
-        ViewBag.OpenInvoices = invoices.Count(i => !i.IsPaid);
-        ViewBag.Agents = agents;
-        ViewBag.Packages = packages;
-        ViewBag.InvoicesByBilling = invoices
+        var db = _uow.Context;
+        var counts = await db.Billings.AsNoTracking().GroupBy(b => b.Status)
+            .Select(g => new { Status = g.Key, Count = g.Count() }).ToListAsync();
+        int CountOf(BillingStatus status) => counts.Where(c => c.Status == status).Sum(c => c.Count);
+        ViewBag.Active    = CountOf(BillingStatus.Active);
+        ViewBag.Cancelled = CountOf(BillingStatus.Cancelled);
+        ViewBag.Pending   = CountOf(BillingStatus.Pending);
+        ViewBag.Failed    = CountOf(BillingStatus.Failed);
+        ViewBag.FailedPayments = await db.Invoices.AsNoTracking().CountAsync(i => !i.IsPaid && i.PayPalTransactionId.StartsWith("PAYPAL_FAILED:"));
+        ViewBag.OpenInvoices = await db.Invoices.AsNoTracking().CountAsync(i => !i.IsPaid);
+
+        var shown = await db.Billings.AsNoTracking()
+            .OrderByDescending(b => b.CreatedAt).ThenByDescending(b => b.Id)
+            .Take(SubscriptionsShown)
+            .ToListAsync();
+        var billingIds = shown.Select(b => b.Id).ToList();
+        var agentIds = shown.Select(b => b.AgentUserId).Distinct().ToList();
+        ViewBag.Agents = await db.AgentUsers.AsNoTracking().Where(a => agentIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id);
+        ViewBag.Packages = await db.BillingRules.AsNoTracking().ToDictionaryAsync(p => p.Id);
+        ViewBag.InvoicesByBilling = (await db.Invoices.AsNoTracking().Where(i => billingIds.Contains(i.BillingId)).ToListAsync())
             .GroupBy(i => i.BillingId)
             .ToDictionary(g => g.Key, g => g.OrderByDescending(i => i.IssuedAt).ToList());
-        ViewBag.ChangesByBilling = changes
-            .Where(c => c.BillingId.HasValue)
+        ViewBag.ChangesByBilling = (await db.SubscriptionChanges.AsNoTracking()
+                .Where(c => c.BillingId != null && billingIds.Contains(c.BillingId.Value)).ToListAsync())
             .GroupBy(c => c.BillingId!.Value)
             .ToDictionary(g => g.Key, g => g.OrderByDescending(c => c.CreatedAt).ToList());
-        ViewBag.Billings  = billings.OrderByDescending(b => b.CreatedAt).Take(50);
+        ViewBag.Billings = shown;
+        ViewBag.BillingTotal = counts.Sum(c => c.Count);
         return View();
     }
 }

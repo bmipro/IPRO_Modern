@@ -290,7 +290,8 @@ public class ECardsController : Controller
         return Json(new { sends = answer });
     }
 
-    [HttpGet]
+    // 683 (audit 2026-11-26, W05-22): posted, not read from the address (logs; 8 KB request line).
+    [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> PreviewCard(string occasion, string subject, string message)
     {
         var agent = await _db.AgentUsers.FirstOrDefaultAsync(a => a.Id == AgentId);

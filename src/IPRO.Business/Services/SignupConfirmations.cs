@@ -67,9 +67,19 @@ public static class SignupConfirmations
     // as spam, an address that bounces, and (for Did You Know) anyone opted out at all, whose click could not even
     // do anything. A complaint or a bounce gets no confirmation; an opted-out contact gets none for Did You Know.
     // Someone who simply unsubscribed still gets the newsletter's, once a day: it is their own way back (678).
-    public static async Task<string?> RequestAsync(IPRODbContext db, Client client, string kind, string sourceDomain, DateTime now)
+    public static async Task<string?> RequestAsync(IPRODbContext db, Client client, string kind, string sourceDomain, DateTime now) =>
+        (await RequestWithReasonAsync(db, client, kind, sourceDomain, now)).Token;
+
+    // Decision 42 (2026-12-06): why no confirmation was issued. Past the adviser's hourly allowance the visitor is told
+    // the email could not be sent and to try again in an hour; the other reasons keep the page's usual answer.
+    public enum Refusal { None, MustGetNothing, AlreadyWaiting, HourlyAllowanceUsed }
+
+    public static async Task<(string? Token, Refusal Refusal)> RequestWithReasonAsync(IPRODbContext db, Client client, string kind, string sourceDomain, DateTime now)
     {
-        if (MustGetNothing(client, kind)) return null;
+        // Review fix (batch 23): the hour is asked first, for every address. A bounced or opted-out address answered as
+        // usual while a new one was refused, which told anyone who could use up the hour who was on the adviser's list.
+        if (MustGetNothing(client, kind))
+            return (null, await HourUsedUpAsync(db, client.AgentUserId, now) ? Refusal.HourlyAllowanceUsed : Refusal.MustGetNothing);
 
         // 683 (audit 2026-11-26, EML-8): two posts at the same moment each found no waiting confirmation and each sent
         // one. The adviser's row is locked first, so the checks below and the new row are made one request at a time
@@ -80,9 +90,9 @@ public static class SignupConfirmations
         try
         {
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT `Id` FROM `AgentUsers` WHERE `Id` = {client.AgentUserId} FOR UPDATE");
-            var token = await IssueAsync(db, client, kind, sourceDomain, now);
+            var issued = await IssueAsync(db, client, kind, sourceDomain, now);
             if (ownTransaction != null) await ownTransaction.CommitAsync();
-            return token;
+            return issued;
         }
         finally
         {
@@ -90,17 +100,17 @@ public static class SignupConfirmations
         }
     }
 
-    private static async Task<string?> IssueAsync(IPRODbContext db, Client client, string kind, string sourceDomain, DateTime now)
+    private static async Task<(string? Token, Refusal Refusal)> IssueAsync(IPRODbContext db, Client client, string kind, string sourceDomain, DateTime now)
     {
         var dayAgo = now.AddDays(-1);
         // 683 (EML-3): "one is already waiting" means one sent to the address the contact has now. An unpressed
         // email in the inbox of an address they no longer have must not keep the new address from being asked.
         var address = AddressKey(client.Email);
+        // Review fix (batch 23): the hour before "one is already waiting", for the same reason as above.
+        if (await HourUsedUpAsync(db, client.AgentUserId, now))
+            return (null, Refusal.HourlyAllowanceUsed);
         if (await db.EmailSignupConfirmations.AnyAsync(c => c.ClientId == client.Id && c.Kind == kind && c.CreatedAt > dayAgo && c.ConfirmedAt == null && c.SentToHash == address))
-            return null;
-        var hourAgo = now.AddHours(-1);
-        if (await db.EmailSignupConfirmations.CountAsync(c => c.AgentUserId == client.AgentUserId && c.CreatedAt > hourAgo) >= MaxPerAdviserPerHour)
-            return null;
+            return (null, Refusal.AlreadyWaiting);
 
         var token = NewToken();
         db.EmailSignupConfirmations.Add(new EmailSignupConfirmation
@@ -115,7 +125,14 @@ public static class SignupConfirmations
             ExpiresAt = now.AddDays(LinkDays)
         });
         await db.SaveChangesAsync();
-        return token;
+        return (token, Refusal.None);
+    }
+
+    // Decision 42 (2026-12-06): true when the adviser's MaxPerAdviserPerHour confirmations of the last hour are used up.
+    public static async Task<bool> HourUsedUpAsync(IPRODbContext db, int agentUserId, DateTime now)
+    {
+        var hourAgo = now.AddHours(-1);
+        return await db.EmailSignupConfirmations.CountAsync(c => c.AgentUserId == agentUserId && c.CreatedAt > hourAgo) >= MaxPerAdviserPerHour;
     }
 
     // 683 (audit 2026-11-26, EML-5): the email of a confirmation that could not be sent. Its row stayed, so for a day

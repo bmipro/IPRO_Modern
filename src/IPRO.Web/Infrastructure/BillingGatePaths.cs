@@ -23,6 +23,11 @@ public static class BillingGatePaths
     public static bool IsOwnDataWithdrawal(string? path) =>
         path != null && path.Equals("/GoogleCalendar/Disconnect", StringComparison.OrdinalIgnoreCase);
 
+    // Review fix (batch 23): Profile (open to a lapsed adviser) sends the email-change link; its page and its
+    // confirm post must be open too, or the change can never be finished while the account is gated.
+    public static bool IsOwnEmailChange(string? path) =>
+        path != null && path.StartsWith("/Account/ConfirmEmailChange", StringComparison.OrdinalIgnoreCase);
+
     // 683 (W10-02): where the gate sends a session it limits. The owner goes to Billing, where the account is
     // renewed. A team member may not open Billing, so they go to the one portal page left open to them that has
     // the menu, Change Password and Logout, and are told why.

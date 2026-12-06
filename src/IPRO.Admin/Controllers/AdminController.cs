@@ -6,7 +6,6 @@ using IPRO.Entities;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -38,8 +37,12 @@ public class AdminController : Controller
     [HttpGet] public IActionResult Index() => Redirect("/");
 
     // 617: someone already signed in has no use for the sign-in page, and a form from it would be refused.
+    // 683 (audit 2026-11-26, A01-13): every page needs a sign-in unless it says otherwise (Program.cs's FallbackPolicy);
+    // the sign-in page is one of the few that cannot.
+    [AllowAnonymous]
     [HttpGet] public IActionResult Login() => User?.Identity?.IsAuthenticated == true ? Redirect("/") : View();
 
+    [AllowAnonymous]
     [EnableRateLimiting(EndpointRateLimits.SignIn)]
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Login(string username, string password)
@@ -58,6 +61,9 @@ public class AdminController : Controller
         var attempt = await SignInLockout.TryAsync(_uow.Context, SignInDoor.Admin, normalizedUsername, candidates, DateTime.UtcNow);
         SignInLockout.LogLocks(_logger, attempt, SignInDoor.Admin, IPRO.Utility.RateLimitVisitor.Key(HttpContext));
         var verified = attempt.Succeeded;
+        // 683 (audit 2026-11-26, A01-10): each sign-in line says which address it came from. Only a lock wrote the address
+        // (to the log, not the audit screen), so an unexpected successful sign-in to an admin account left no trail.
+        var fromAddress = $" From address {IPRO.Utility.RateLimitVisitor.Key(HttpContext)}.";
 
         if (!verified)
         {
@@ -66,10 +72,10 @@ public class AdminController : Controller
             // never logs it, for that reason).
             var shownName = user != null ? $"'{user.Username}'" : "a name that is no admin account";
             await _auditLog.LogAsync(user?.Id ?? 0, user?.Username ?? "unknown", "LoginFailed",
-                $"Failed login attempt for username {shownName}.{(attempt.Locked ? " Sign-in for this name is locked." : string.Empty)}");
+                $"Failed login attempt for username {shownName}.{(attempt.Locked ? " Sign-in for this name is locked." : string.Empty)}{fromAddress}");
             if (attempt.LockedNow.Count > 0 || attempt.UnknownNameLockedNow)
                 await _auditLog.LogAsync(user?.Id ?? 0, user?.Username ?? "unknown", "SignInLocked",
-                    $"Sign-in for {shownName} locked for 15 minutes after 5 wrong passwords in a row.");
+                    $"Sign-in for {shownName} locked for 15 minutes after 5 wrong passwords in a row.{fromAddress}");
             // Every refusal answers 1.5 seconds after the request began, however little it took to decide.
             await SignInLockout.PadAsync(started);
             ModelState.AddModelError("", attempt.Locked ? LockedMessage : "Invalid credentials.");
@@ -81,7 +87,7 @@ public class AdminController : Controller
         // a reset or a deactivation made meanwhile (AgentService.UpdateAsync was changed the same way in 593).
         user!.LastLoginAt = DateTime.UtcNow;
         await _uow.SaveChangesAsync();
-        await _auditLog.LogAsync(user.Id, user.Username, "LoginSucceeded", $"Successful login for '{user.Username}'.");
+        await _auditLog.LogAsync(user.Id, user.Username, "LoginSucceeded", $"Successful login for '{user.Username}'.{fromAddress}");
 
         await SignInAdminAsync(user, new AuthenticationProperties { IsPersistent = false, ExpiresUtc = DateTimeOffset.UtcNow.AddHours(4) }, DateTime.UtcNow);
 
@@ -198,7 +204,10 @@ public class AdminController : Controller
 
     // 678 (audit 2026-11-24 A-4): signing out is the menu's button (a POST with the antiforgery token). A plain GET
     // signed out anyone sent to this address and wrote "signed out" in the audit log as if they had chosen to.
-    [HttpPost, ValidateAntiForgeryToken]
+    // 683 (audit 2026-11-26; TODO 735 item 3): an already signed-out request goes to the sign-in page (AlreadySignedOut runs
+    // before the token check); it answered 400. Anonymous (A01-13) so the sign-in rule does not send it round by the sign-in page.
+    [AllowAnonymous]
+    [HttpPost, ValidateAntiForgeryToken, IPRO.Admin.Infrastructure.AlreadySignedOut(nameof(Login))]
     public async Task<IActionResult> Logout()
     {
         var username = User.Identity?.Name;
@@ -212,20 +221,11 @@ public class AdminController : Controller
         return RedirectToAction(nameof(Login));
     }
 
+    [AllowAnonymous]
     [HttpGet, ActionName("Logout")]
     public IActionResult LogoutPage() =>
         User.Identity?.IsAuthenticated == true ? RedirectToAction("Index", "AdminDashboard") : RedirectToAction(nameof(Login));
+    // 683 (audit 2026-11-26, A01-29): the Error action that stood here is gone. Every error ends at ErrorController's
+    // page (UseExceptionHandler("/error/500")), so it never had an error to show and its Super Admin details never appeared.
     public IActionResult AccessDenied() => View();
-    public IActionResult Error()
-    {
-        if (User.HasClaim("Role", AdminRoles.SuperAdmin))
-        {
-            var exceptionFeature = HttpContext.Features.Get<IExceptionHandlerPathFeature>();
-            ViewBag.ExceptionPath = exceptionFeature?.Path;
-            ViewBag.ExceptionType = exceptionFeature?.Error.GetType().FullName;
-            ViewBag.ExceptionMessage = exceptionFeature?.Error.Message;
-        }
-
-        return View();
-    }
 }

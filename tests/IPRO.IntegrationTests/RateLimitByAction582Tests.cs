@@ -334,7 +334,6 @@ public class RateLimitByAction582Tests : IClassFixture<RateLimitByAction582Tests
     {
         ["AdminController.Logout"] = "signs the visitor out; nothing to guess",
         ["AdminController.AccessDenied"] = "a page",
-        ["AdminController.Error"] = "the error page",
         ["ErrorController.Status"] = "the error page",
     };
 
@@ -470,6 +469,7 @@ public class RateLimitByAction582Tests : IClassFixture<RateLimitByAction582Tests
             new("PollVoteController.Vote", WebLimits.PollVote),
             new("PollVoteController.WebsiteVote", WebLimits.PollVote),
             new("PollVoteController.Open", WebLimits.PollVote),   // 685 part B: a vote through the poll's share link (the POST)
+            new("ClientDocumentController.Seen", WebLimits.PollVote),   // 683 (W02-21; review fix, batch 23): the invoice page's script noting it was opened
             new("WebsiteController.RetryDomain", WebLimits.DomainRetry),
             new("WebsiteController.AddDomain", WebLimits.DomainRetry),      // 592: each can ask Azure
             new("WebsiteController.RemoveDomain", WebLimits.DomainRetry),

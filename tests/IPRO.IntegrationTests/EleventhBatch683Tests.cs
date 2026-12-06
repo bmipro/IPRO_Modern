@@ -236,16 +236,16 @@ public class EleventhBatch683Tests
             .Where(q => q.Status == DidYouKnowQueueStatuses.AwaitingConfirmation).OrderBy(q => q.ArticleId).Select(q => q.ArticleId).ToListAsync();
 
         // The first block: two articles, held for the person's click.
-        Assert.Equal("/tips?submitted=didyouknow&q=2", await AskAsync(saving.Id));
+        // Decision 43 (2026-12-06, EML-10): "q" says only whether the block has articles to give (1), never a count.
+        Assert.Equal("/tips?submitted=didyouknow&q=1", await AskAsync(saving.Id));
         Assert.Equal(new[] { articles[0].Id, articles[1].Id }.OrderBy(id => id).ToArray(), (await HeldAsync()).ToArray());
 
-        // The second block a moment later: its article is held too, and the page is told three are waiting.
-        // (Before: "/tips?submitted=didyouknow", and nothing queued.)
-        Assert.Equal("/tips?submitted=didyouknow&q=3", await AskAsync(insurance.Id));
+        // The second block a moment later: its article is held too. (Before: "/tips?submitted=didyouknow", and nothing queued.)
+        Assert.Equal("/tips?submitted=didyouknow&q=1", await AskAsync(insurance.Id));
         Assert.Equal(articles.Select(a => a.Id).OrderBy(id => id).ToArray(), (await HeldAsync()).ToArray());
 
         // The same block once more: nothing is queued twice.
-        Assert.Equal("/tips?submitted=didyouknow&q=3", await AskAsync(insurance.Id));
+        Assert.Equal("/tips?submitted=didyouknow&q=1", await AskAsync(insurance.Id));
         Assert.Equal(3, await db.DidYouKnowEmailQueueItems.CountAsync());
 
         // One lead, one contact, and one confirmation email for the three requests.
