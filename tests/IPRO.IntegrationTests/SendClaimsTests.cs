@@ -210,14 +210,13 @@ public class SendClaimsTests
         // A comes back to life mid-loop. It must be told to stop.
         Assert.False(await SendClaims.HeartbeatNewsletterSendAsync(db, send.Id, runnerA.Value, t1.AddMinutes(1)));
         Assert.True(await SendClaims.HeartbeatNewsletterSendAsync(db, send.Id, runnerB.Value, t1.AddMinutes(1)));
-
-        // ...and it must not be able to release B's claim and re-arm the sweep against a live send.
-        Assert.False(await SendClaims.ReleaseNewsletterSendAsync(db, send.Id, runnerA.Value));
         Assert.NotNull((await ReloadAsync(db, send.Id)).ClaimedAt);
     }
 
+    // 683 (audit 2026-11-26, D02-18): SendClaims.Release*Async are gone (no dispatcher called them). A finished send
+    // clears its claim in the dispatcher's own terminal UPDATE; written here the way the dispatchers write it.
     [Fact]
-    public async Task Releasing_clears_the_claim_so_a_finished_send_is_never_swept()
+    public async Task A_finished_send_with_its_claim_cleared_is_never_swept()
     {
         await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
         await using var db = testDb.CreateContext();
@@ -226,9 +225,10 @@ public class SendClaimsTests
         var send = await SeedNewsletterSendAsync(db, NewsLetterSendStatus.Scheduled, t0.AddMinutes(-1));
         var held = await SendClaims.TryClaimNewsletterSendAsync(db, send.Id, t0);
 
-        await db.NewsLetterSends.Where(s => s.Id == send.Id)
-            .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, NewsLetterSendStatus.Sent));
-        Assert.True(await SendClaims.ReleaseNewsletterSendAsync(db, send.Id, held!.Value));
+        Assert.Equal(1, await db.NewsLetterSends.Where(s => s.Id == send.Id && s.ClaimAttempts == held!.Value)
+            .ExecuteUpdateAsync(u => u
+                .SetProperty(s => s.Status, NewsLetterSendStatus.Sent)
+                .SetProperty(s => s.ClaimedAt, (DateTime?)null)));
 
         var muchLater = t0.AddDays(1);
         Assert.Empty(await SendClaims.DueNewsletterSends(db, muchLater).ToListAsync());
@@ -287,7 +287,7 @@ public class SendClaimsTests
     // Same walk for the other three senders, so a sender whose claim was wired up differently shows
     // up here rather than in production.
     [Fact]
-    public async Task Every_sender_claims_sweeps_and_releases_the_same_way()
+    public async Task Every_sender_claims_and_sweeps_the_same_way()
     {
         await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
         await using var db = testDb.CreateContext();
@@ -311,17 +311,14 @@ public class SendClaimsTests
         Assert.Equal(0, await SendClaims.TryClaimECardAsync(db, card.Id, t0));
         Assert.Null(await SendClaims.TryClaimECardAsync(db, card.Id, t0));
         Assert.Equal(1, await SendClaims.TryClaimECardAsync(db, card.Id, t1));
-        Assert.True(await SendClaims.ReleaseECardAsync(db, card.Id, 1));
 
         Assert.Equal(0, await SendClaims.TryClaimELetterAsync(db, letter.Id, t0));
         Assert.Null(await SendClaims.TryClaimELetterAsync(db, letter.Id, t0));
         Assert.Equal(1, await SendClaims.TryClaimELetterAsync(db, letter.Id, t1));
-        Assert.True(await SendClaims.ReleaseELetterAsync(db, letter.Id, 1));
 
         Assert.Equal(0, await SendClaims.TryClaimPollSendAsync(db, poll.Id, t0));
         Assert.Null(await SendClaims.TryClaimPollSendAsync(db, poll.Id, t0));
         Assert.Equal(1, await SendClaims.TryClaimPollSendAsync(db, poll.Id, t1));
-        Assert.True(await SendClaims.ReleasePollSendAsync(db, poll.Id, 1));
     }
 
     // A retired poll send must not strand its survey on Sending -- PollsController gates Edit and

@@ -36,7 +36,6 @@
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Tools" Version="[8.0.32]" />
     <PackageVersion Include="Pomelo.EntityFrameworkCore.MySql" Version="[8.0.3]" />
     <PackageVersion Include="SendGrid" Version="[9.28.1]" />
-    <PackageVersion Include="PayPalCheckoutSdk" Version="[1.0.4]" />
     <PackageVersion Include="Markdig" Version="[0.37.0]" />
     <!-- 593: the QR code on the two-step sign-in set-up page (an authenticator app reads it). QRCoder is
          MIT-licensed and fully managed; only its code generator is used, and the page draws the SVG itself. -->
@@ -51,7 +50,8 @@
          (DOCS/SECURITY_AUDIT_2026-07-24.md). DEP-AngleSharp CLOSED 2026-08-20: HtmlSanitizer
          9.2.995 depends on AngleSharp 1.7.1, which carries the sanitizer-bypass fix the old
          exact-pinned [0.17.1] lacked. The "no compatible upgrade exists" deferral is obsolete. -->
-    <!-- Newtonsoft.Json arrives only transitively (PayPalCheckoutSdk 1.0.4 asks for 11.0.1), and
+    <!-- Newtonsoft.Json arrives only transitively (Hangfire.Core 1.8.23 asks for 11.0.1, as PayPalCheckoutSdk 1.0.4
+         did until 683 O01-08 removed that unused SDK: this pin is still needed for Hangfire), and
          before this pin a transitive package listing showed IPRO.Business,
          IPRO.DataAccess and IPRO.Utility resolving the vulnerable 11.0.1 while IPRO.Web and
          IPRO.Admin happened to float to 13.0.2 because something else in their graph asked higher.

@@ -142,7 +142,7 @@ public static class SendClaims
     // can see all four predicates agree.
     //
     // Returns the ClaimAttempts value this run now HOLDS, or null if the claim was refused. Callers
-    // must keep that number and hand it to Heartbeat* and Release*: it is the ownership token. A run
+    // must keep that number and hand it to Heartbeat* and its own terminal write: it is the ownership token. A run
     // whose claim is later stolen by the sweep will find its number stale, and can stop instead of
     // mailing the same people the new owner is already mailing.
     //
@@ -436,43 +436,15 @@ public static class SendClaims
     }
 
     // ---------------------------------------------------------------------------------------
-    // Release. THE RULE IS: every path that writes a TERMINAL STATUS also clears ClaimedAt. An
-    // exception deliberately does NOT -- it leaves the claim set so the sweep can recover the send,
-    // bounded by ClaimAttempts. That is the same reasoning DidYouKnowEmailDispatchJob states.
+    // Release. THE RULE IS: every path that writes a TERMINAL STATUS also clears ClaimedAt, in the same UPDATE and
+    // guarded by the ClaimAttempts this run holds (each dispatcher writes it itself: the finish, pause and cancel
+    // writes in NewsLetterDispatcher, ECardDispatcher, ELetterDispatcher and PollDispatcher). An
+    // exception deliberately does NOT: it leaves the claim set so the sweep can recover the send, bounded by
+    // ClaimAttempts. Clearing it there would leave Status = Sending with ClaimedAt = NULL, which matches neither arm
+    // of the Due predicates nor RetireExhaustedAsync: a row no job would ever see again.
     //
-    // An earlier version of this comment said "call it on every terminal path INCLUDING the
-    // exception handler", which is precisely wrong and would have been followed: it produces
-    // Status = Sending with ClaimedAt = NULL, which matches neither arm of the Due predicates nor
-    // RetireExhaustedAsync. The row becomes permanently invisible -- never resumed, never retired,
-    // never reported. For polls it drags the parent survey to Sending with it and locks the agent
-    // out of editing their own poll. That is a worse failure than the one this file fixes.
-    //
-    // heldAttempts is the ownership guard. If the sweep handed this send to another runner while we
-    // were mailing, our ClaimAttempts is stale and the WHERE matches nothing -- so a robbed runner
-    // cannot clear the NEW owner's claim and re-arm the sweep against a live send. Returns whether
-    // the release actually applied, so a caller can tell it was robbed.
-    //
-    // Compared on ClaimAttempts rather than on the ClaimedAt we wrote: .NET ticks are 100ns and
-    // MySQL datetime(6) is microseconds, so a round-tripped timestamp never compares equal and the
-    // guard would silently no-op every time.
-    //
-    // Deliberately does NOT touch Status: the caller has just decided what the outcome was, and this
-    // must not second-guess it.
+    // 683 (audit 2026-11-26, D02-18): the four Release*Async helpers that stood here were called by tests only. The
+    // dispatchers never used them, so a change to the release rule could be made and tested here while production
+    // kept its own copies. They are gone; the rule is tested where it runs (the dispatchers' own tests).
     // ---------------------------------------------------------------------------------------
-
-    public static async Task<bool> ReleaseNewsletterSendAsync(IPRODbContext db, int id, int heldAttempts, CancellationToken ct = default) =>
-        await db.NewsLetterSends.Where(s => s.Id == id && s.ClaimAttempts == heldAttempts)
-            .ExecuteUpdateAsync(u => u.SetProperty(s => s.ClaimedAt, (DateTime?)null), ct) == 1;
-
-    public static async Task<bool> ReleaseECardAsync(IPRODbContext db, int id, int heldAttempts, CancellationToken ct = default) =>
-        await db.ECards.Where(c => c.Id == id && c.ClaimAttempts == heldAttempts)
-            .ExecuteUpdateAsync(u => u.SetProperty(c => c.ClaimedAt, (DateTime?)null), ct) == 1;
-
-    public static async Task<bool> ReleaseELetterAsync(IPRODbContext db, int id, int heldAttempts, CancellationToken ct = default) =>
-        await db.ELetters.Where(l => l.Id == id && l.ClaimAttempts == heldAttempts)
-            .ExecuteUpdateAsync(u => u.SetProperty(l => l.ClaimedAt, (DateTime?)null), ct) == 1;
-
-    public static async Task<bool> ReleasePollSendAsync(IPRODbContext db, int id, int heldAttempts, CancellationToken ct = default) =>
-        await db.PollSends.Where(s => s.Id == id && s.ClaimAttempts == heldAttempts)
-            .ExecuteUpdateAsync(u => u.SetProperty(s => s.ClaimedAt, (DateTime?)null), ct) == 1;
 }

@@ -121,6 +121,12 @@ A bought certificate now lasts at most 200 days (the industry limit since 2026-0
   Azure; the password is made for the upload and kept nowhere. It is uploaded as `ipro-free-address-<UTC time>` and
   bound to `*.247advisers.com` (SNI); Azure starts serving it within minutes. The job removes its own uploads once they
   have expired. The bought certificate is never touched: remove it in the portal after it expires, if wanted.
+- If a renewal uploaded its certificate and Azure then would not bind it, the next run binds that certificate
+  (only one named `ipro-free-address-<UTC time>`, issued for exactly `*.247advisers.com` and good for more than 30
+  days) in place of ordering another; if Azure still refuses, it logs a warning and orders a new one as before. This
+  happens only when the certificate bound today is one of the job's own. After a re-binding **by hand** to the bought
+  certificate the job does not bring a held one back, but while the switch is `On` its next run still orders a new
+  certificate and binds it: set `FreeAddressCertificate__Mode` to `Off` first if the hand binding must stay.
 - The app setting `FreeAddressCertificate__Mode` on `ipro-prod-web`: `Off` (or missing: nothing happens), `Test` (the
   whole path against Let's Encrypt's test service, including an upload and its removal, switching nothing), `On`. Only
   `ipro-prod-web` itself acts on it (`WEBSITE_SITE_NAME`), so a copy of production's settings elsewhere does nothing.
@@ -189,6 +195,9 @@ on the maintenance machine, and the two unbound Let's Encrypt certificate resour
 ```bash
 powershell -File C:\Users\admin\lego\Renew-Certs.ps1
 ```
+
+Since batch 25 (O01-10) the script stops with exit code 3 when run like this, because it would bind over the
+certificate that renews itself. `-Preflight` still runs; the last-resort renewal needs `-ReplaceManagedCertificate`.
 
 Sequence per domain: preflight, request the certificate via lego, upload the resulting PFX to the
 right App Service, bind it SNI, then re-read the live certificate to confirm the new expiry.

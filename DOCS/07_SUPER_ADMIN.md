@@ -16,7 +16,7 @@ After 5 wrong passwords in a row an admin name is locked for 15 minutes, even wi
 2. **New Admin** creates an account with a username, full name, temporary password, and role.
 3. Two roles exist:
    - **Super Admin** — full access, including Packages, Tax Rates, Company Details, PayPal Setup, Email Setup, Website Templates, Newsletter Templates, and Admin Users itself.
-   - **Support** — day-to-day operations: Agents, Domains, Starter Content, Website Leads, and the Agent Stats, Subscriptions and Visitors reports. Billing/platform configuration screens, and **Revenue** with its invoices, credit notes and CSV export (since 2026-12-06), are not accessible and return "Access Denied."
+   - **Support** — day-to-day operations: Agents, Domains, Starter Content, Website Leads, and the Agent Stats and Visitors reports. Billing/platform configuration screens, **Revenue** with its invoices, credit notes and CSV export (since 2026-12-06), and the **Subscriptions** report (since 2026-12-07), are not accessible and return "Access Denied." On an agent's details screen a Support account sees the plan's name and status, without amounts, invoices or PayPal IDs.
 4. **Edit** an account to change its full name, role, or active status. An admin cannot deactivate their own account.
 5. **Reset Password** sets a new password for an account; share it with that admin securely.
 6. **Change my password** (under **System**, for every admin, Support included) changes your own password: type the current one, then the new one twice (at least 12 characters). Every other sign-in of your account ends; this one stays. Five wrong current passwords lock the name for 15 minutes, as at sign-in. Written to the audit log as **AdminUserPasswordChanged**.
@@ -142,6 +142,8 @@ The agent details screen shows:
 - Retry history
 
 Use **Email Invoice** to resend a paid invoice to the agent's current email address.
+
+These billing panels are for the **Super Admin** role (since 2026-12-07). A Support account opens the same screen and reads the package name and its status (for example Active or Cancelled) only: no amounts, no invoices, no PayPal IDs, no billing entries in the activity log, and no **Email Invoice** button.
 
 ## Create a Package
 
@@ -784,6 +786,10 @@ Use the reporting screens to review:
 - Agent statistics
 - Revenue by period
 - Subscription status
+
+### Subscriptions
+
+**Subscriptions** (prices, invoices and PayPal IDs of each subscription) is for the **Super Admin** role (since 2026-12-07), as Revenue is. A Support account does not see it in the menu, and gets the Access Denied page at its address.
 
 ### Revenue
 

@@ -41,15 +41,26 @@ public class BuilderBetaJob
         await _db.WebsiteBuilderSessions.Where(s => s.ExpiresAt < now.AddDays(-1)).ExecuteDeleteAsync();
     }
 
+    // 683 (audit 2026-11-26, W09-14): https anywhere; plain http only to this computer (a developer's own builder).
+    public static bool SendsKeySafely(Uri builderAddress) =>
+        builderAddress.Scheme == Uri.UriSchemeHttps || (builderAddress.Scheme == Uri.UriSchemeHttp && builderAddress.IsLoopback);
+
     private async Task EraseAsync(DateTime now)
     {
         var owed = await _db.BuilderTenantErasures.OrderBy(e => e.Id).Take(50).ToListAsync();
         if (owed.Count == 0) return;
         var baseUrl = _configuration["Builder:BaseUrl"]?.Trim().TrimEnd('/');
         var key = _configuration["Builder:ServiceKey"] ?? string.Empty;
-        if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out _) || key.Length < 32)
+        if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var builderAddress) || key.Length < 32)
         {
             _logger.LogWarning("{Count} builder erasure(s) are waiting: Builder:BaseUrl or Builder:ServiceKey is not set", owed.Count);
+            return;
+        }
+        // 683 (audit 2026-11-26, W09-14): the shared key goes over https, or to this computer only, the rule
+        // WebsiteBuilderController.BuilderBaseUrl holds the portal to. The job read the setting itself and took any address.
+        if (!SendsKeySafely(builderAddress))
+        {
+            _logger.LogWarning("{Count} builder erasure(s) are waiting: Builder:BaseUrl must begin https:// (http:// only for a builder on this computer)", owed.Count);
             return;
         }
 

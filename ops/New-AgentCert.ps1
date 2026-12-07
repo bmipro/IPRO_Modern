@@ -16,24 +16,41 @@
 # agent's registrar is (ouritems.ca is on GoDaddy; iproadvisers.com is on cPanel).
 #
 # USAGE
-#   powershell -File New-AgentCert.ps1 -Domain www.ouritems.ca
-#   powershell -File New-AgentCert.ps1 -Domain www.example.com -WebApp ipro-prod-web -ResourceGroup ipro-production
+#   powershell -File New-AgentCert.ps1 -Domain www.example.com -Email certificates@example.com
+#   powershell -File New-AgentCert.ps1 -Domain www.example.com -Email certificates@example.com -WebApp ipro-prod-web -ResourceGroup ipro-production
 #
 # WHAT IT NEEDS FROM YOU
 # One DNS TXT record, published at the agent's registrar while the script waits. It prints exactly
 # what to create and then polls public DNS until it appears.
+#
+# -Email is the Let's Encrypt account address. 683 (audit 2026-11-26, O01-13): it used to default to a
+# person's own mailbox, in a public repository. Give it with -Email, or set IPRO_ACME_EMAIL on this
+# PC once; use a role address (for example certificates@example.com), never a personal one.
 
 param(
     [Parameter(Mandatory = $true)][string]$Domain,
     [string]$WebApp = "ipro-prod-web",
     [string]$ResourceGroup = "ipro-production",
-    [string]$Email = "bahman.motamed@gmail.com",
+    [string]$Email = $env:IPRO_ACME_EMAIL,
     [int]$DnsWaitMinutes = 30
 )
 
 $ErrorActionPreference = "Continue"
 $LegoDir = "C:\Users\admin\lego"
 $Domain = $Domain.Trim().Trim('.').ToLowerInvariant()
+$Email = ([string]$Email).Trim()
+
+# 683 (audit 2026-11-26, O01-12): -Domain and -Email are pasted into a cmd.exe line further down. A value
+# with a quote and an ampersand in it ran as a command. Both must look like what they are before
+# anything else happens: a host name (letters, digits, hyphens, dots) and a plain email address.
+if ($Domain -notmatch '^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z]{2,63}|xn--[a-z0-9-]{1,59})$') {
+    Write-Output "FAIL  -Domain must be a host name such as www.example.com. Nothing was requested."
+    exit 1
+}
+if ($Email -notmatch '^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$') {
+    Write-Output "FAIL  give the Let's Encrypt account address with -Email (or set IPRO_ACME_EMAIL). Nothing was requested."
+    exit 1
+}
 
 function Step { param([string]$T) Write-Output "`n=== $T ===" }
 
@@ -49,8 +66,12 @@ try {
 
 # The hostname must already be bound in Azure. Issuing a certificate for a hostname App Service does
 # not serve would produce a valid cert that can never be attached to anything.
+# 683 (audit 2026-11-26, O01-12): the WHOLE name must be bound. The old test looked for the name anywhere in
+# the list, so example.com passed while only www.example.com was bound, and a certificate was issued
+# for a name the app does not serve.
 $bound = az webapp config hostname list --webapp-name $WebApp --resource-group $ResourceGroup --query "[].name" -o tsv 2>$null
-if ($bound -match [regex]::Escape($Domain)) {
+$boundNames = @($bound | ForEach-Object { ([string]$_).Trim().ToLowerInvariant() } | Where-Object { $_ })
+if ($boundNames -contains $Domain) {
     "  ok    $Domain is bound to $WebApp"
 } else {
     "  FAIL  $Domain is NOT bound to $WebApp/$ResourceGroup."
@@ -75,6 +96,10 @@ Step "Requesting certificate for $Domain"
 
 $logPath = Join-Path $LegoDir ("agentcert-" + ($Domain -replace '[^a-z0-9]', '-') + ".log")
 Remove-Item $logPath -ErrorAction SilentlyContinue
+
+# 683 (audit 2026-11-26, O01-11): when this request began. A certificate file left by an earlier run must
+# not pass for a new one further down.
+$requestStarted = Get-Date
 
 $env:MANUAL_PROPAGATION_TIMEOUT = ($DnsWaitMinutes * 60).ToString()
 $env:MANUAL_POLLING_INTERVAL = "15"
@@ -164,6 +189,14 @@ if (-not (Test-Path $pfx)) {
     Write-Output "`n  FAIL  no certificate produced. See $logPath"
     exit 1
 }
+# 683 (audit 2026-11-26, O01-11): the file must have been written by THIS run. When the request failed, the
+# file of an earlier run was uploaded, bound and reported as SUCCESS, and the certificate still
+# ended on its old date.
+if ((Get-Item $pfx).LastWriteTime -lt $requestStarted) {
+    Write-Output "`n  FAIL  $pfx is from an earlier run ($((Get-Item $pfx).LastWriteTime)): no new certificate was issued. See $logPath"
+    Write-Output "        Nothing was uploaded or bound."
+    exit 1
+}
 
 Step "Uploading to Azure"
 $thumb = az webapp config ssl upload --certificate-file $pfx --certificate-password $pfxPassword `
@@ -186,10 +219,12 @@ try {
     "  subject : $($cert.Subject)"
     "  issuer  : $($cert.Issuer)"
     "  expires : $($cert.NotAfter)"
-    if ($cert.Subject -match [regex]::Escape($Domain)) {
-        "`n  SUCCESS - https://$Domain now serves its own certificate."
+    # 683 (O01-11): success means the name serves the certificate uploaded just now (the same
+    # thumbprint), not merely one with the right name on it: the old one has the right name too.
+    if ($cert.Thumbprint -eq ([string]$thumb).Trim()) {
+        "`n  SUCCESS - https://$Domain now serves the new certificate (to $($cert.NotAfter))."
     } else {
-        "`n  WARNING - still serving a certificate for something else; give Azure a minute and re-check."
+        "`n  WARNING - the name does not serve the new certificate yet (served $($cert.Thumbprint), uploaded $thumb); give Azure a minute and re-check."
     }
     $ssl.Dispose(); $client.Dispose()
 } catch {
@@ -199,3 +234,4 @@ try {
 Write-Output ""
 Write-Output "REMEMBER: Let's Encrypt certificates last 90 days and this one does NOT auto-renew."
 Write-Output "Add $Domain to the `$Domains list in Check-CertExpiry.ps1 so the watchdog covers it."
+Write-Output "When its alert names $Domain, renew it by running this script again for $Domain."

@@ -410,6 +410,14 @@ Once DNS is ready, IPRO uses Azure App Service automation to:
 
 Super Admin monitors this under **Domains**. Azure service-principal settings and permissions must remain valid.
 
+While this automation is switched off (`AzureDomainAutomation__Enabled` is not `true`, or a setting is missing), a
+domain that is not connected yet stays at "DNS is ready" and waits: it is not marked connected or secured until the
+automation is back on and has set it up. Domains already connected stay as they are, and a binding already made is
+never taken back. The adviser reads "Waiting for iPro to finish connecting this domain."; such a check is not counted
+as a failed try, so the five-minute job keeps looking and connects the domain once the automation is on. Super Admin's
+app has no automation settings of its own, so a **Recheck** there can leave the same sentence on a domain that is
+mid-set-up; the portal's next automatic check replaces it.
+
 ### Step 2 is asynchronous, and that is the only subtlety
 
 All four steps succeed automatically. Verified live on three agent domains:

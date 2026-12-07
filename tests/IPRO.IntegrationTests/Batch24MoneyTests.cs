@@ -63,8 +63,9 @@ public class Batch24MoneyTests
                 $"ReportsController.{name} shows the company's books and must need the Super Admin role");
         }
 
-        // The two reports with no invoice and no revenue figure stay open to every admin (the class's own rule).
-        foreach (var name in new[] { "Agents", "Subscriptions" })
+        // Agent Stats (no money) stays open to every admin (the class's own rule). Decision 52 (2026-12-07) closed
+        // Subscriptions too: Batch25MoneyTests.
+        foreach (var name in new[] { "Agents" })
             Assert.Empty(Assert.Single(actions, m => m.Name == name).GetCustomAttributes<AuthorizeAttribute>());
         Assert.Equal("AdminAccess", Assert.Single(typeof(ReportsController).GetCustomAttributes<AuthorizeAttribute>()).Policy);
 

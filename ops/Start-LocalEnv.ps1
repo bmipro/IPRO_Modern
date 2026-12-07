@@ -1,7 +1,11 @@
 # Start-LocalEnv.ps1 -- brings up the local development environment.
 #
 # Prereqs (one-time, already done 2026-08-07, see DOCS/16_LOCAL_DEV.md):
-#   - Portable MySQL 8.0.44 in C:\Users\admin\ipro-local\  (matches prod 8.0.21 major version)
+#   - Portable MySQL 8.0.44 in C:\Users\admin\ipro-local\
+#     683 (audit 2026-11-26, O01-20): this line said "matches prod 8.0.21 major version". It no longer
+#     does: production runs MySQL 8.4.9 since 2026-11-19 (staging runs 8.4 too), the local server is
+#     8.0.44 and the tests name 8.0.36. Something 8.4 treats differently (a new reserved word, a
+#     stricter foreign key) passes here and shows first on staging: check a schema change there.
 #   - Azurite installed globally via npm (blob storage emulator)
 #   - src/IPRO.Web/appsettings.Development.json + src/IPRO.Admin/appsettings.Development.json
 #     (gitignored; template in DOCS/16_LOCAL_DEV.md)

@@ -30,6 +30,11 @@
 
 .EXAMPLE
     ./ops/Test-RoutingInvariants.ps1 -AgentHost bobtest.247advisers.com
+
+.EXAMPLE
+    The same command with -AgentUser <test adviser> added runs the sign-in leg. The password is asked
+    for at a prompt (or read from IPRO_ROUTING_AGENT_PASSWORD); it is never typed on the command line.
+    If you set that variable, remove it afterwards: Remove-Item Env:IPRO_ROUTING_AGENT_PASSWORD
 #>
 [CmdletBinding()]
 param(
@@ -43,9 +48,23 @@ param(
     # public site while the login redirect still pointed at a bare /Dashboard -- so signing in on
     # your own domain landed you on "Website not published yet". Every check in this file passed at
     # the time, because none of them logged in.
-    [string] $AgentUser,
-    [string] $AgentPassword
+    #
+    # 683 (audit 2026-11-26, O01-21): the password is no longer a parameter. Typed as -AgentPassword it
+    # stayed in PowerShell's history file (ConsoleHost_history.txt) and on the process command line,
+    # in clear text. It is now read from the IPRO_ROUTING_AGENT_PASSWORD environment variable, or,
+    # when that is not set, asked for at a prompt that does not show or keep it. Use a test adviser.
+    [string] $AgentUser
 )
+
+$AgentPassword = $null
+$typed = $null
+if ($AgentUser) {
+    $AgentPassword = $env:IPRO_ROUTING_AGENT_PASSWORD
+    if (-not $AgentPassword) {
+        $typed = Read-Host -AsSecureString -Prompt ("Password for {0} (not shown, not kept)" -f $AgentUser)
+        $AgentPassword = (New-Object System.Net.NetworkCredential('', $typed)).Password
+    }
+}
 
 $ErrorActionPreference = 'Stop'
 $script:Failures = 0
@@ -241,6 +260,11 @@ if ($AgentUser -and $AgentPassword) {
         $fields.Add([System.Collections.Generic.KeyValuePair[string,string]]::new('__RequestVerificationToken', $token))
 
         $post = $c.PostAsync($loginUrl, (New-Object System.Net.Http.FormUrlEncodedContent($fields))).GetAwaiter().GetResult()
+        # 683 (O01-21): the password has done its work. It is let go here, so that "not kept" is true
+        # for the rest of the run (and for the session, when the script is dot-sourced).
+        $fields.Clear()
+        $AgentPassword = $null
+        if ($typed) { $typed.Dispose(); $typed = $null }
         $dest = if ($post.Headers.Location) { $post.Headers.Location.ToString() } else { '' }
 
         Assert-Check "sign-in redirects into /portal, not a bare path" `
@@ -259,10 +283,15 @@ if ($AgentUser -and $AgentPassword) {
                 ("got {0} '{1}'" -f [int]$page.StatusCode, $t)
         }
     }
-    finally { $c.Dispose(); $h.Dispose() }
+    finally {
+        $c.Dispose(); $h.Dispose()
+        # Also when the sign-in threw before the lines above ran.
+        $AgentPassword = $null
+        if ($typed) { $typed.Dispose(); $typed = $null }
+    }
 }
 else {
-    Write-Host "Agent host: sign-in check SKIPPED (pass -AgentUser and -AgentPassword to run it)" -ForegroundColor Yellow
+    Write-Host "Agent host: sign-in check SKIPPED (pass -AgentUser to run it; the password is asked for, or read from IPRO_ROUTING_AGENT_PASSWORD)" -ForegroundColor Yellow
     Write-Host "  This is the leg that would have caught the 2026-08-08 login regression." -ForegroundColor DarkGray
 }
 

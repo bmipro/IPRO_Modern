@@ -71,8 +71,37 @@ public static class KeyRingVault
             return;
         }
         dataProtection.ProtectKeysWithAzureKeyVault(keyUri, vault);
+        // Decision 53 (2026-12-07): registered before the lock step, so a refused ring stops the start first.
+        dataProtection.Services.AddHostedService<KeyRingRefusalService>();
         dataProtection.Services.AddHostedService<KeyRingLockService>();
     }
+}
+
+// Decision 53 (2026-12-07; audit 2026-11-26, KEY-6). With Key Vault set, the portal's key folder lost and an unlocked
+// key in the storage copy, MirroredKeyRepository takes nothing and refuses the read. Data Protection only logs a ring
+// it cannot read at start-up, and the portal would come up answering an error on every sign-in and form; the owner
+// chose a portal that does not start, with the reason in the log. This step reads the ring once as the host starts
+// (only when nothing has read it yet) and stops the start on that one refusal. Anything else (storage out of reach,
+// a vault that does not answer) is left exactly as it was: logged elsewhere, tried again, never fatal here.
+public sealed class KeyRingRefusalService : IHostedService
+{
+    private readonly IOptions<KeyManagementOptions> _options;
+
+    public KeyRingRefusalService(IOptions<KeyManagementOptions> options) => _options = options;
+
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        if (_options.Value.XmlRepository is not MirroredKeyRepository ring) return Task.CompletedTask;
+        // Under the ring's own lock (review, batch 25): a read still under way on another thread is waited for.
+        if (ring.RefusalAfterRead() is { } refused)
+        {
+            Console.Error.WriteLine("[KeyRing] REFUSED, the portal does not start: " + refused.Message);
+            throw refused;
+        }
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 // The steps Data Protection takes when it locks a new key (the element marked requiresEncryption is replaced by an
@@ -88,6 +117,29 @@ public static class KeyRingLocking
     public static bool HoldsPlainSecret(XElement element) => element.DescendantsAndSelf().Any(MarkedSecret);
 
     public static bool HoldsLockedSecret(XElement element) => element.DescendantsAndSelf(EncryptedSecret).Any();
+
+    // The decryptor Azure's Key Vault encryptor names on what it locks (the type's full name; the attribute holds the
+    // assembly-qualified name, which begins with it). ProtectKeysWithAzureKeyVault and Lock below both write it.
+    public const string VaultDecryptorType = "Azure.Extensions.AspNetCore.DataProtection.Keys.AzureKeyVaultXmlDecryptor";
+
+    // Decision 53 (2026-12-07): a key element that is NOT locked with Key Vault. Locked means all of: no secret marked
+    // plain, no master key written in plain XML (a key written by hand need not carry the mark), at least one locked
+    // secret, and every locked secret names the Key Vault decryptor. "Any encryptedSecret" was not enough: Data
+    // Protection opens whatever decryptor the element names, and one of its own (NullXmlDecryptor) needs no key at
+    // all, so a planted key could be dressed as locked.
+    public static bool IsUnlockedKey(XElement key)
+    {
+        if (HoldsPlainSecret(key)) return true;
+        if (key.Descendants().Any(e => e.Name.LocalName == "masterKey")) return true;
+        var locked = key.DescendantsAndSelf(EncryptedSecret).ToList();
+        return locked.Count == 0 || locked.Any(secret => !NamesVaultDecryptor(secret));
+    }
+
+    private static bool NamesVaultDecryptor(XElement encryptedSecret)
+    {
+        var named = ((string?)encryptedSecret.Attribute(DecryptorType) ?? string.Empty).Split(',')[0].Trim();
+        return string.Equals(named, VaultDecryptorType, StringComparison.Ordinal);
+    }
 
     public static XElement Lock(XElement element, IXmlEncryptor encryptor)
     {

@@ -26,7 +26,10 @@ $connections = (az webapp config connection-string list --name $App --resource-g
 
 $rows = @()
 foreach ($s in $settings) { $rows += [pscustomobject]@{ Name = $s.name; Kind = "setting"; Length = ([string]$s.value).Length } }
-foreach ($c in $connections) { $rows += [pscustomobject]@{ Name = $c.name; Kind = "connection string"; Length = ([string]$c.value.value).Length } }
+# 683 (audit 2026-11-26, O01-14): the Azure CLI gives a connection string's "value" as the text itself, not
+# as an object with its own "value". Reading value.value gave nothing, so every row said length 0 and
+# -Expect called a string that was set EMPTY.
+foreach ($c in $connections) { $rows += [pscustomobject]@{ Name = $c.name; Kind = "connection string"; Length = ([string]$c.value).Length } }
 $rows | Sort-Object Name | Format-Table -AutoSize | Out-String -Width 160 | Write-Host
 
 $names = $rows | ForEach-Object { $_.Name }

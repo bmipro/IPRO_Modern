@@ -7,9 +7,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IPRO.Web.Controllers;
 
-// Unlike IPRO.Admin's equivalent, this never surfaces exception details - every authenticated
-// Web user is a paying agent or client, not IPRO staff, so there's no elevated role to gate
-// diagnostics behind here.
+// 683 (audit 2026-11-26, W10-22): the Error action and its view are gone. Nothing sent anyone to /Home/Error:
+// every error is shown by ErrorController (/error/{code}), which never shows exception details either.
 [AllowAnonymous]
 public class HomeController : Controller
 {
@@ -100,8 +99,6 @@ public class HomeController : Controller
             .ThenBy(p => p.PackageName)
             .ToList();
     }
-
-    public IActionResult Error() => View();
 
     // Public legal pages. Attribute-routed to bare /terms and /privacy rather than the
     // conventional /Home/Terms, because these get linked from email footers, the signup form

@@ -9,13 +9,21 @@ of that week's new-breakage findings to exactly that gap.
 | Piece | Location / port | Notes |
 |---|---|---|
 | MySQL 8.0.44 (Windows service `IPROLocalMySQL`, automatic start; needs the Visual C++ 2015-2022 x64 runtime) | `C:\Users\admin\ipro-local\`, `127.0.0.1:3306` | Bound to loopback only. The section "After a reboot" below is from before it became a service. |
-| Database | `ipro_crm`, user `ipro_local` / `ipro-local-dev-2026` | Local-only credentials; root has empty password but is loopback-bound. |
+| Database | `ipro_crm`, user `ipro_local`, with a password you choose | Local-only. The password is kept only in `appsettings.Development.json` (git-ignored) and is not written in this public guide (683, O02-13). Root has an empty password but is loopback-bound. |
 | Azurite (blob emulator) | `127.0.0.1:10000` | Preinstalled global npm package. Data under `ipro-local\azurite`. |
 | IPRO.Web | `http://localhost:5100` | |
 | IPRO.Admin | `http://localhost:5200` | |
 
 Start everything: `powershell -ExecutionPolicy Bypass -File ops\Start-LocalEnv.ps1`, then the two
 `dotnet run` commands it prints.
+
+**The local database is MySQL 8.0.44; staging and production run MySQL 8.4** (production 8.4.9 since
+2026-11-19). The test suite runs against the local 8.0 as well (683, audit 2026-11-26, O01-20). Something 8.4
+treats differently, such as a new reserved word or a stricter foreign key, passes here and shows first on
+staging, so a schema change is checked on staging before it is released.
+
+**Passwords here are your own.** This guide is public, so it prints none. Do not reuse a password from this
+PC's local set-up for a staging or production account.
 
 **IPRO.Web will not listen until Azurite does.** Two start-up steps create blob containers, and with
 nothing on 127.0.0.1:10000 each retries a closed port for the better part of a minute. Until 2026-09-18
@@ -89,7 +97,7 @@ bug (TODO items 417/420). **Every bug fixed from now on should land with a test 
 
 | What | Value |
 |---|---|
-| Agent portal (`:5100`) | `LocalTester` / `LocalDev-Agent-2026!` |
+| Agent portal (`:5100`) | `LocalTester`, with the password chosen when the account was made (not written here: 683, O02-13). Forgotten: SuperAdmin (`:5200`) -> the adviser -> **Reset Password** |
 | SuperAdmin (`:5200`) | `superadmin` / password in `appsettings.Development.json` |
 
 `LocalTester` has a **simulated** Active Silver subscription — a `billings` row inserted directly

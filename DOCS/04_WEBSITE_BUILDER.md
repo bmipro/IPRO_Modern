@@ -628,4 +628,5 @@ Good to know:
 - The builder offers your own pictures, the shared starter banners and a few pictures made for the builder. A new picture you upload counts against your storage.
 - The builder is made for a computer. On a phone, use the page editor.
 - A draft you do not open for 90 days is deleted. Your website is not affected.
+- **iPro does not keep copies it has no use for.** The copy of your pages that a **Preview** stores in iPro is deleted as soon as the preview closes (after its hour, or when you make a new one). The copy of something you sent that was dropped or withdrawn is deleted 90 days later; the line saying who sent it and when stays. What is on your website, what is still waiting, and your draft in the builder are not touched.
 - A website with more than 60 pages (hidden pages count too), a page with more than 40 sections, or more than 40 MB of pictures cannot be opened in the builder; the builder says why and what to change in the page editor first.

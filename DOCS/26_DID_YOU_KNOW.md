@@ -34,9 +34,13 @@ and the button **Email Me the Article(s)** sends it.
 ## What Happens After a Submission
 
 1. The visitor becomes a contact in **Clients** (or their existing record is updated) and a lead appears in **Website Leads**; you get the usual new-lead notification.
-2. One email per article is queued. The first goes out about a minute later, the rest a few minutes apart, so a set of four to six articles lands over roughly 15 to 40 minutes rather than all at once.
-3. Each email carries one article's full content under the heading "Did You Know?". Its subject is your business name followed by the article title (for example **Global Business Solution: Planning for Retirement**), left as it is when the title already names your business. Replies come to your email address, and the email ends with an unsubscribe link.
-4. Consent is re-checked at send time. A visitor who unsubscribes in between receives nothing further, and anything still queued for them is dropped.
+2. **The visitor confirms first.** One email goes to the address they typed, with the button **Yes, send me the articles**. It opens a short page with the same button, and pressing it there is the confirmation. Nothing else is sent until then. Anyone can type anyone's address into a form; only the owner of the address can press that button.
+3. When they press the button, one email per article is queued. The first goes out about a minute later, the rest a few minutes apart, so a set of four to six articles lands over roughly 15 to 40 minutes rather than all at once.
+4. Someone who has already confirmed with you, at the email address they have now, and has not opted out since, is not asked again: their articles are queued straight away, the same way.
+5. Each email carries one article's full content under the heading "Did You Know?". Its subject is your business name followed by the article title (for example **Global Business Solution: Planning for Retirement**), left as it is when the title already names your business. Replies come to your email address, and the email ends with an unsubscribe link.
+6. Consent is re-checked at send time. A visitor who unsubscribes in between receives nothing further, and anything still queued for them is dropped.
+
+If you test the block yourself with a new address, look for the confirmation email first: no article arrives until its button is pressed.
 
 ## Track Delivery
 
@@ -51,4 +55,14 @@ Open **Email Activity** and pick the **Did You Know** tab. There is one row per 
 
 ## A Note on Addresses
 
-The visitor's email is not verified before the articles are sent. The limits above are the safeguard against someone typing in a third party's address.
+The visitor's email address is confirmed before any article is sent: the articles wait for the button in the confirmation email. This is called double opt-in.
+
+- The confirmation link works for **7 days**. Articles nobody confirmed within 7 days are dropped; the visitor can ask again on your website.
+- At most one confirmation email is sent to the same person a day. Asking again the same day sends nothing more; the articles they asked for keep waiting for the button.
+- A confirmation belongs to the address it was sent to. If a contact's email address changes, the new address confirms for itself.
+- A contact who has opted out of your email, or whose address bounced or reported an email as spam, gets no confirmation email and no articles.
+- A website sends a limited number of confirmation emails an hour. Past that, the visitor reads that the confirmation email could not be sent and to try again in an hour.
+- If the confirmation email could not be sent, the visitor is told so, and their next request sends a new one.
+- Articles waiting for someone who presses the button of a **newsletter** confirmation instead go out too.
+
+The limits above still apply on top of this.

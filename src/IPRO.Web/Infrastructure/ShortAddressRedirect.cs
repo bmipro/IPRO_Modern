@@ -66,7 +66,8 @@ public static class ShortAddressRedirect
         var temporaryRoot = (configuration["App:TemporarySiteRootDomain"] ?? "247advisers.com").Trim().Trim('.').ToLowerInvariant();
         if (host == temporaryRoot || host.EndsWith("." + temporaryRoot, StringComparison.Ordinal)) return false;
 
-        if (Uri.TryCreate(configuration["App:BaseUrl"], UriKind.Absolute, out var baseUri) &&
+        // 683 (audit 2026-11-26, W12-12): through WebAppUrlHelper, which knows the placeholder value and the second key.
+        if (Uri.TryCreate(IPRO.Utility.WebAppUrlHelper.GetWebAppBaseUrl(configuration), UriKind.Absolute, out var baseUri) &&
             string.Equals(host, baseUri.Host, StringComparison.OrdinalIgnoreCase)) return false;
 
         foreach (var platform in (configuration["App:PlatformDomains"] ?? string.Empty)

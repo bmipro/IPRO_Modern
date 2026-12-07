@@ -75,6 +75,7 @@ Total on 2026-09-10: about 35 minutes including the data check.
 - **Files** (`iprostorageprod`): blob soft delete and container soft delete (30 days) and blob versioning, all enabled by the owner on 2026-09-10. A file the app deletes can be undeleted in the Azure portal within 30 days.
 - **Application level** (472, 2026-09-10): deleting a client moves it to a 30-day recycle bin the agent restores themselves (`ClientRecycleBin`); every other delete in the portal is still immediate. The nightly `client-recycle-bin-purge` job removes expired snapshots and only then their files.
 - **Nightly logical dump** (474, 2026-09-11): the `database-dump` job writes a gzipped SQL dump of the whole database (every table's CREATE TABLE and rows; Hangfire's own tables excluded) to the **private** `db-backups` container at 06:15 UTC and removes dumps older than 30 days. It is written in-process (`DatabaseDump`) because Linux App Service has no mysqldump. SuperAdmin → **Backups** lists the files and can take a dump on demand. A file we own, independent of Azure's backups.
+- **A dump and a schema change wait for each other** (683 batch 24, TODO 737). Since batch 24 (683, D01-13) the dump reads every table inside one read-only transaction, so the file shows the database as it stood at one moment (`DatabaseDump`, `START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY`). MySQL keeps a metadata lock on each table the dump has already read until the dump ends. A start-up schema change (an `ALTER TABLE` from a release or a restart) on such a table waits for the dump; a start-up repair step that is still waiting after 15 seconds (an index build: up to 120 seconds in all) gives up, is logged, and is made at the next start (`StartupGuard`). The other way round, a table whose structure changes before the dump reaches it makes MySQL refuse the read: that dump fails and the job's retry takes it again. So: no release and no restart while a dump runs (06:15 UTC nightly), and do not press **Run a dump now** on SuperAdmin's Backups page during a release.
 
 ### Runbook: restore from a nightly dump
 
@@ -227,28 +228,98 @@ protecting the site meanwhile. Re-enable once the account is back.
 
 ## Release (shipping a change to production)
 
-There is no staging environment — every push to `main` deploys straight to production via GitHub Actions. The discipline below exists to compensate for that.
+Rewritten 2026-12-07 (683, audit 2026-11-26, O02-17 and O01-04). This section used to say "there is no staging
+environment, every push to `main` deploys straight to production". That stopped being true on 2026-10-17 (585).
 
-1. **Build both apps locally before committing**, to catch compile errors before they ever reach CI:
-   ```
-   dotnet build src/IPRO.Web/IPRO.Web.csproj -c Release
-   dotnet build src/IPRO.Admin/IPRO.Admin.csproj -c Release
-   ```
-2. **Review what's staged** (`git status` after `git add`) — confirm only the intended files are included, and double-check anything that could contain a secret before it's committed.
-3. **Commit** with a message describing *why*, not just *what* changed.
-4. **Push to `origin/main`** — this triggers two independent GitHub Actions workflows, one per app ("Build and deploy ASP.Net Core app to Azure Web App - ipro-prod-web" / "... - ipro-prod-admin").
-5. **Poll until both complete**: `gh run list --limit 2 --json status,conclusion,workflowName`. Don't consider a change shipped until both show `"conclusion":"success"`.
-6. **If a schema change was involved**, confirm the new container actually started cleanly rather than assuming success from a green CI run alone — CI success only means the build/publish step worked, not that the app started without crashing on the new schema:
+**A push to `main` deploys STAGING only.** Production changes only when the owner starts a release by hand and
+approves it. A green run after a push means staging has the commit and nothing more: production still serves
+the previous release until the steps below are done.
+
+What a push to `main` starts (`.github/workflows/`):
+
+- `staging.yml` builds the commit and deploys it to the two staging apps (`ipro-staging-web`,
+  `ipro-staging-admin`), then waits until each one answers `/health/version` with that commit. Staging has its
+  own database and storage, sends email only to test addresses and takes only PayPal sandbox money.
+- `tests.yml` ("Tests") runs the whole test suite on GitHub for that commit. Staging does not wait for it; a
+  production release does.
+
+### The release, step by step
+
+1. **Before the push:** the full test run on the work PC passed, `git status` shows only the intended files, and
+   nothing staged could hold a secret. Commit with a message that says why.
+2. **Push to `origin/main`, once.** Do not push again while the staging deploy is running.
+3. **Staging:** wait for the "Deploy main to STAGING" run to finish, then read the commit staging serves from
+   `/health/version` on the staging portal. That full 40-character SHA is the one to release. Check the change
+   on staging (a screen, on desktop and phone width, for a UI change).
+4. **Tests:** wait until the "Tests" run for that commit has passed on GitHub.
+5. **The owner releases the portal:** GitHub -> Actions -> "Build and deploy ASP.Net Core app to Azure Web App -
+   ipro-prod-web" -> **Run workflow** -> paste the full SHA. The run refuses the commit unless ALL of these hold:
+   - it is a full 40-character SHA;
+   - the commit is on `main`;
+   - the staging portal is serving exactly that commit at that moment;
+   - the commit has a passed "Tests" run on GitHub (a commit from before the Tests workflow existed is let
+     through with a warning).
+
+   Then the deploy job waits for **the owner's approval in the "production" environment**. Without the approval
+   nothing is deployed.
+6. **The owner releases SuperAdmin** the same way with the same SHA: "... - ipro-prod-admin" (its staging check
+   reads the staging SuperAdmin app). The two workflows share one queue, so the second waits for the first.
+7. **Check both production hosts:** `https://app.iproadvisers.com/health/version` and
+   `https://admin.iproadvisers.com/health/version` must both answer the released SHA. Each workflow checks its
+   own host before it reports success; reading both by hand is the check that neither run was skipped.
+   `/health` only says the app is up, never which build.
+8. **If a schema change was involved**, confirm the new container started cleanly; a green run means the new
+   build answers, not that every start-up step succeeded:
    ```
    az webapp log download --name ipro-prod-web --resource-group ipro-production --log-file weblogs.zip
    ```
-   then check the day's `..._docker.log` for `"Site started."` with no `ContainerTimeout`/crash-loop entries in between, and the day's `..._containerStream.log` for any unhandled exception at startup.
-7. **For a UI change**, verify it live if at all possible (screenshot, or ask the user to confirm) rather than only trusting a clean build — a Razor view can compile fine and still render wrong.
-8. **Update the roadmap doc** to move the item from "not done" to done, in the same commit that ships it (not as an afterthought later).
+   then check the day's `..._docker.log` for `"Site started."` with no `ContainerTimeout` or crash-loop entries in
+   between, and the day's `..._containerStream.log` for an unhandled exception at start-up.
+9. **Write it down:** the released SHA, the time and the SHA it replaced (the way back, below) go in the release
+   notes the same day. The to-do list and the hand-overs live in the private notes repository (`DOCS/README.md`).
+
+A run that was refused (step 5) is started again with **Run workflow** and the right SHA once the cause is fixed.
+
+**Production PayPal is live** (real money since the launch in September 2026). Anything that moves money is tried on staging, never
+on production.
+
+### The way back after a bad release (O01-04)
+
+Know this before it is needed. **Starting "Run workflow" with the previous release's SHA is refused while staging
+serves the newer commit**: the guard in step 5 asks that staging serve exactly the SHA being released, and after a
+bad release staging serves the bad one. The workflows have no switch that skips this check. Two ways satisfy it:
+
+1. **Put staging back on the previous release, then release it** (no new commit):
+   1. GitHub -> Actions -> "Deploy main to STAGING" -> open the run that deployed the PREVIOUS release's commit ->
+      **Re-run all jobs**. A re-run builds the commit of the original run, so staging serves the previous SHA
+      again when it finishes (ten to fifteen minutes). GitHub allows a re-run for 30 days after the run first ran.
+   2. Read `/health/version` on the staging portal: it must answer the previous release's full SHA.
+   3. The owner runs the portal workflow, then the SuperAdmin workflow, with that SHA, and approves each (steps
+      5 and 6). The commit is on `main` and already has its passed "Tests" run, so the other checks hold.
+   4. Check `/health/version` on both production hosts (step 7).
+2. **Revert on `main`** (always possible, slower): `git revert` the bad commit, push, wait for the staging deploy
+   AND a passed "Tests" run of the new commit, then release the new commit's SHA (steps 3 to 7). The "Tests" run is
+   the long part.
+
+Limits, said plainly:
+
+- Way 1 had not been rehearsed on this repository when this was written (2026-12-07). The first use is the
+  rehearsal; do it once on a quiet day.
+- Going back changes the CODE only. A start-up schema change the bad release made stays in the database. Releases
+  add columns and tables and do not remove them, so the previous build normally runs on the newer schema; when a
+  release says otherwise, its notes name the oldest commit that may still be released. Check that before choosing
+  the SHA.
+- After the way back, staging and `main` disagree (way 1) until the next push. Fix forward from there.
 
 ## Known gaps (honest, not yet addressed)
 
-- **No staging/pre-prod slot.** Every deploy goes directly to the live app. An Azure App Service deployment slot (swap-based) would let a change be verified before it's user-facing — not set up today.
-- **No automated rollback procedure.** Today, undoing a bad deploy means reverting the commit and pushing again (which redeploys via the same pipeline), or re-running a previous successful GitHub Actions workflow run from the Actions tab. Neither is scripted or documented step-by-step yet.
-- **No automated smoke tests post-deploy.** Verification today is manual (log check + visual check per the steps above), not a scripted health check that runs automatically after every deploy.
-- ~~**Database point-in-time restore has never actually been tested** in this project~~ Rehearsed 2026-09-10 (runbook above) — the 35-day automated backup exists, but the restore *procedure* itself is unverified.
+- **No one-click way back.** The way back above is by hand, takes two approvals, and its first variant is not yet
+  rehearsed. The release workflows have no "skip the staging check" input (audit finding O01-04).
+- **No automated smoke test after a deploy.** Each workflow checks that the released commit answers
+  `/health/version`; nothing opens a page. The browser suite in `e2e/` is run by hand against the host named in
+  `IPRO_BASE_URL` (audit finding O01-18).
+- **The local test database is MySQL 8.0** while staging and production run 8.4 (audit finding O01-20): a
+  difference between the two shows first on staging.
+- **Geo-redundant database backup is off** (see Database above).
+- ~~**Database point-in-time restore has never actually been tested** in this project~~ Rehearsed 2026-09-10
+  (runbook above).

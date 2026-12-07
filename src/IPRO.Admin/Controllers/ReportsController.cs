@@ -13,8 +13,9 @@ namespace IPRO.Admin.Controllers;
 // Decision 47 (2026-12-06), 683 (audit 2026-11-26, A02-19): the company's books are for the Super Admin role. Revenue
 // (with its tax by region), every invoice and credit note, and the CSV export needed only a signed-in admin, so a
 // Support account could download the whole ledger with customers' names, emails and PayPal ids. Those actions carry
-// the SuperAdmin policy; another admin account gets the not-allowed page (/Admin/AccessDenied). Agent Stats and
-// Subscriptions (counts, statuses, no invoice and no revenue figure) stay open to every admin.
+// the SuperAdmin policy; another admin account gets the not-allowed page (/Admin/AccessDenied).
+// Decision 52 (2026-12-07): Subscriptions lists prices, invoices and PayPal ids, so it carries the same policy.
+// Agent Stats (sign-up counts, no money) stays open to every admin.
 [Authorize(Policy = "AdminAccess")]
 public class ReportsController : Controller
 {
@@ -334,6 +335,9 @@ public class ReportsController : Controller
     // changes are read.
     public const int SubscriptionsShown = 50;
 
+    // Decision 52 (2026-12-07): each row has the price, the invoices and the PayPal ids of an adviser's subscription,
+    // which a Support account could still read after decision 47 closed Revenue. Super Admin only, as Revenue is.
+    [Authorize(Policy = "SuperAdmin")]
     public async Task<IActionResult> Subscriptions()
     {
         var db = _uow.Context;

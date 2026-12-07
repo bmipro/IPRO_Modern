@@ -1,6 +1,6 @@
 # IPRO Modern — Playwright E2E Smoke Tests
 
-End-to-end browser tests, separate from the .NET solution. Runs against production by default (`https://ipro-prod-web.azurewebsites.net`) — pass `IPRO_BASE_URL` to target a different environment.
+End-to-end browser tests, separate from the .NET solution. They run against the site named in `IPRO_BASE_URL` and stop with a message when it is not set: there is no default, so nothing runs against production unless you name it (683, O01-18). No workflow runs them; they are run by hand.
 
 ## Setup (one time)
 
@@ -12,9 +12,10 @@ npx playwright install chromium
 
 ## Run the read-only smoke tests
 
-These need no credentials and are safe to run anytime:
+These need no credentials and change nothing on the site:
 
 ```powershell
+$env:IPRO_BASE_URL = "http://localhost:5100"   # or the staging address
 npm test
 ```
 

@@ -50,18 +50,54 @@ public static class StartupGuard
     // 230 seconds Azure gives a container to start.
     public const int IndexBuildTimeoutSeconds = 120;
 
-    // Runs one ALTER with the longer limit and puts the limit back, whatever happens.
-    public static async Task WithIndexBuildTimeoutAsync(IPRODbContext db, Func<Task> alter)
+    // 683 (audit 2026-11-26, D02-13; TODO 737 (9)): the longer limit is per ALTER, and nothing bounded the sum: two
+    // slow builds of 100 seconds each on top of a 34-54 second start pass Azure's 230 seconds, the container is
+    // killed in the middle of the ALTER and the next start does the same. So all the index builds of one start
+    // share ONE allowance of IndexBuildTimeoutSeconds. Each build may use what is left of it; once 15 seconds or
+    // fewer are left, a build keeps the ordinary 15-second limit, as before the longer limit existed.
+    public sealed class IndexBuildBudget
+    {
+        private readonly int _seconds;
+        private long _spentTicks;
+
+        public IndexBuildBudget(int seconds) => _seconds = seconds;
+
+        // Whole seconds left. The time spent is added up exactly and rounded down here, so many short builds do add up.
+        public int RemainingSeconds =>
+            Math.Max(0, _seconds - (int)Math.Min(int.MaxValue, TimeSpan.FromTicks(System.Threading.Interlocked.Read(ref _spentTicks)).TotalSeconds));
+
+        public void Spend(TimeSpan elapsed)
+        {
+            if (elapsed > TimeSpan.Zero) System.Threading.Interlocked.Add(ref _spentTicks, elapsed.Ticks);
+        }
+    }
+
+    // The one allowance of this process: StartupSchemaRepair.EnsureUniqueIndexAsync draws on it.
+    public static IndexBuildBudget StartupIndexBuilds { get; } = new(IndexBuildTimeoutSeconds);
+
+    // Runs one ALTER with the longer limit and puts the limit back, whatever happens. This form gives the build an
+    // allowance of its own; the start-up repair uses the form below with StartupIndexBuilds.
+    public static Task WithIndexBuildTimeoutAsync(IPRODbContext db, Func<Task> alter) =>
+        WithIndexBuildTimeoutAsync(db, alter, new IndexBuildBudget(IndexBuildTimeoutSeconds));
+
+    // The same, drawing on a shared allowance: the limit is raised to what is left of it (never above
+    // IndexBuildTimeoutSeconds), the time the ALTER took is taken off it, and with RepairTimeoutSeconds or fewer left
+    // the limit is not touched at all.
+    public static async Task WithIndexBuildTimeoutAsync(IPRODbContext db, Func<Task> alter, IndexBuildBudget budget)
     {
         var before = db.Database.GetCommandTimeout();
-        if (before == null || before.Value < IndexBuildTimeoutSeconds) db.Database.SetCommandTimeout(IndexBuildTimeoutSeconds);
+        var allowed = Math.Min(IndexBuildTimeoutSeconds, budget.RemainingSeconds);
+        var raised = allowed > RepairTimeoutSeconds && (before == null || before.Value < allowed);
+        if (raised) db.Database.SetCommandTimeout(allowed);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             await alter();
         }
         finally
         {
-            db.Database.SetCommandTimeout(before);
+            budget.Spend(clock.Elapsed);
+            if (raised) db.Database.SetCommandTimeout(before);
         }
     }
 

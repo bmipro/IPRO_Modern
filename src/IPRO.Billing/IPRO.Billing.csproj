@@ -6,7 +6,6 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <PackageReference Include="PayPalCheckoutSdk" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\IPRO.Entities\IPRO.Entities.csproj" />

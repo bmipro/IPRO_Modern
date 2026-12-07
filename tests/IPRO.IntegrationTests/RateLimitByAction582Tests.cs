@@ -327,7 +327,6 @@ public class RateLimitByAction582Tests : IClassFixture<RateLimitByAction582Tests
         ["AccountController.AccessDenied"] = "a page",
         ["ErrorController.Status"] = "the error page",
         ["HomeController.Index"] = "a page; a post shows it and records a visit, as a GET does",
-        ["HomeController.Error"] = "the error page",
         ["PublicWebsiteController.Index"] = "a customer's public page; a post shows it and records a view, as a GET does",
         ["PublicWebsiteController.Page"] = "a customer's public page; a post shows it and records a view, as a GET does",
     };

@@ -81,12 +81,12 @@ Implementation: `RunAdminRecoveryResetAsync` in `src/IPRO.Admin/Program.cs`, cal
 
 ## A Recent Change Is Not Visible
 
-1. Confirm the commit was pushed to `main`.
-2. Open GitHub Actions.
-3. Confirm the correct Web or Admin workflow completed successfully.
-4. Wait for Azure restart to finish.
-5. Refresh with `Ctrl+F5` or use a private browser window.
-6. Confirm the URL points to the correct Azure app.
+1. Confirm the commit was pushed to `main`. A push deploys STAGING only (683, O02-17).
+2. Production has the change only after the owner's release: GitHub Actions, **Run workflow** on the portal's
+   release workflow and then SuperAdmin's, each with his approval (`DOCS/14_BACKUP_AND_RELEASE_CHECKLIST.md`, "Release").
+3. Read `/health/version` on the host you are looking at: it answers the commit that host serves.
+4. Refresh with `Ctrl+F5` or use a private browser window.
+5. Confirm the URL points to the correct Azure app.
 
 ## HTTP 500 or Application Error
 
@@ -1393,7 +1393,8 @@ successful login. This is precisely the gap that let the original slug bug survi
 owner's report contained the word *logged in*, and every verification dropped it.
 
 **Prevention.**
-- `ops/Test-RoutingInvariants.ps1` now takes `-AgentUser` / `-AgentPassword`, performs a real login on
+- `ops/Test-RoutingInvariants.ps1` now takes `-AgentUser` (since 683, O01-21, there is no `-AgentPassword`: the
+  password is asked for at a prompt or read from `IPRO_ROUTING_AGENT_PASSWORD`, never typed on the command line), performs a real login on
   the agent host, and asserts the redirect goes to `/portal/...` and the page it lands on is the
   portal. Without credentials it prints a visible SKIP naming this regression, instead of quietly
   reporting a healthy 15/15.

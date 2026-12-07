@@ -111,52 +111,57 @@ Profile and the accent swatches shipped silently bouncing to `/Billing` because 
 
 ---
 
-## 6. Deploys are serialized; PayPal is sandbox in production
+## 6. A push deploys staging; production is the owner's release; PayPal is live in production
 
-- **A green deploy does not mean the new code is serving — now enforced, not remembered.**
-  `WEBSITE_RUN_FROM_PACKAGE=1` means the worker serves an already-mounted package, so a deploy can
-  succeed and leave production on the previous build. Observed three times on 2026-08-08; `/health`
-  returned `Healthy` throughout, because the app was up, just not new. Basic tier has no deployment
-  slots, so a swap (which restarts by definition) is not available.
+Rewritten 2026-12-07 (683, audit 2026-11-26, O02-11 and O02-17). This rule used to say that a push to `main`
+deploys production and that production runs PayPal in sandbox. Neither is true any more.
 
-  Both workflows now stamp the commit into the build (`-p:SourceRevisionId`), restart the app, and
-  **poll `/health/version` until it returns that exact commit**, failing the job after 5 minutes if
-  it never does. So a green run again means what it appears to mean.
+- **A push to `main` deploys STAGING only** (`staging.yml`, since 585, 2026-10-17). A green run after a push says
+  staging has the commit. Production still serves the previous release.
+- **Production is released by the owner, by hand, one commit at a time.** GitHub -> Actions -> the portal's
+  release workflow (`main_ipro-prod-web.yml`) -> Run workflow, with the full 40-character SHA that staging is
+  serving; then the same for SuperAdmin (`main_ipro-prod-admin.yml`). Each run refuses the commit unless it is a
+  full SHA, it is on `main`, its staging app is serving exactly that commit, and the commit's "Tests" run on
+  GitHub (`tests.yml`) has passed. Then the deploy job waits for the owner's approval in the `production`
+  environment. The steps, and the way back after a bad release, are in
+  `DOCS/14_BACKUP_AND_RELEASE_CHECKLIST.md`, "Release".
+- **These guards are the approval gate. Do not loosen them.** No `push:` trigger on the two release workflows, no
+  release without `environment: production`, no release of a commit staging is not serving. `Batch25OpsTests`
+  pins them.
+- **A green run does not by itself mean the new code is serving, so the workflows check it.**
+  `WEBSITE_RUN_FROM_PACKAGE=1` means the worker serves an already-mounted package, so a deploy can succeed and
+  leave the app on the previous build. Observed three times on 2026-08-08; `/health` returned `Healthy`
+  throughout, because the app was up, just not new. Basic tier has no deployment slots, so a swap (which
+  restarts by definition) is not available.
 
-  `/health` still answers liveness only. To ask "which build is live?", use `/health/version` —
-  never `/health`. Under the `health` prefix deliberately, so it inherits never-shadowed routing.
-- Both workflows share the GitHub Actions concurrency group `deploy-ipro-production`. Don't remove
-  it: parallel deploys against one database interleave schema repair.
-- **A green run for one app says nothing about the other — the sibling run can be CANCELLED before
-  it starts.** GitHub keeps at most **one pending run per concurrency group**, and a newer pending
-  run cancels the older one. Because admin and web are separate workflows in the *same* group, they
-  evict each other. `cancel-in-progress: false` does not prevent this — that setting only protects
-  runs that are already *running*, not ones that are *queued*.
+  Every deploy workflow stamps the commit into the build (`-p:SourceRevisionId`), waits for the app to answer
+  `/health/version` with that exact commit, restarts it once only while the OLD build still answers (never an
+  app that is in the middle of starting: 445, 653), and fails the job if the commit never answers.
+  `DeployWorkflowTests` pins this.
 
-  Observed 2026-08-24: `b19be7a` was pushed while `3730be1`'s deploys were still in flight. Both new
-  runs queued in the same second; the admin run took the pending slot and **the web run was
-  cancelled before it ever started**. Admin advanced, web stayed on the previous commit. Nothing
-  reported a failure — a cancelled run is not a red X, and the other app's run was green.
+  `/health` still answers liveness only. To ask "which build is live?", use `/health/version`, never `/health`.
+  Under the `health` prefix deliberately, so it inherits never-shadowed routing.
+- **After a release, read `/health/version` on BOTH production hosts**, `app.iproadvisers.com` and
+  `admin.iproadvisers.com`, for the released SHA. Checking one, or reading the workflow list, is not sufficient:
+  a green run for one app says nothing about the other.
+- The two release workflows share the GitHub Actions concurrency group `deploy-ipro-production`. Don't remove
+  it: both apps run schema repair against the same database at start-up, and parallel deploys interleave it.
+- **The sibling run can be CANCELLED before it starts.** GitHub keeps at most **one pending run per concurrency
+  group**, and a newer pending run cancels the older one. `cancel-in-progress: false` does not prevent this: it
+  only protects a run that is already *running*, not one that is *queued*. Observed 2026-08-24, when a push still
+  deployed production: a second push arrived while the first deploys were in flight, the admin run took the
+  pending slot and the web run was cancelled before it ever started. Nothing reported a failure; a cancelled
+  run is not a red X.
 
-  This is the same shape as the `RUN_FROM_PACKAGE` trap above, through a different door: the
-  pipeline is green and production is not what you think. The 2026-08-08 fix guarantees a green run
-  is honest *about the app it belongs to*; it cannot speak for the app whose run never ran.
-
-  **Therefore:**
-  1. After any push to `main`, check `/health/version` on **both** `app.iproadvisers.com` and
-     `admin.iproadvisers.com` for the pushed SHA. Checking one, or reading the workflow list, is not
-     sufficient.
-  2. If the two hosts disagree, look for a cancelled run and re-run it — it then queues normally:
-     `gh run list --limit 6 --json databaseId,status,conclusion,headSha,workflowName`
-     then `gh run rerun <databaseId>`.
-  3. **Do not push to `main` again while a deploy is in flight (~12 min).** Batch documentation
-     commits together with the code commit they describe, or wait. A push into an in-flight deploy
-     is precisely what triggers the eviction — and it is a self-inflicted wound, not a platform bug.
-
-  A single push when nothing is in flight is safe: one run starts, the other pends, and both fit.
-- Production currently runs PayPal in **sandbox** (`PayPal__IsSandbox=true`). Anything that creates
-  real plans or charges must check this flag, and QA-only packages must set `IsHiddenTestPackage`.
-- Webhooks cannot reach localhost, so subscription *activation* can only be verified on production.
+  **Therefore:** start the portal's release, then SuperAdmin's (it waits its turn), and do not start a third
+  release run while one is waiting. If the two hosts disagree afterwards, look for a cancelled run
+  (`gh run list --limit 6 --json databaseId,status,conclusion,headSha,workflowName`) and start that release
+  again.
+- **Production PayPal is LIVE: real cards, real money** (since the launch in September 2026). Nothing that
+  creates a plan, a subscription or a charge is tried on production. Tests that move money run on staging, which
+  takes only PayPal sandbox money, or locally. QA-only packages must set `IsHiddenTestPackage`.
+- Webhooks cannot reach localhost, so anything that depends on a PayPal webhook (subscription *activation*)
+  cannot be verified locally: verify it on staging with the sandbox, never with real money on production.
 
 ---
 
@@ -330,7 +335,8 @@ grep -rn 'Redirect("/[A-Z]' src/IPRO.Web/
 grep -rnE '"/(Clients|Dashboard|Newsletter|Website|Forms)' src/IPRO.Business src/IPRO.Email
 
 # 6. live behaviour, signed in, on an AGENT host -- not just curl, not just signed out
-./ops/Test-RoutingInvariants.ps1 -AgentHost <agent>.247advisers.com -AgentUser <u> -AgentPassword <p>
+#    (the password is asked for at a prompt, or read from IPRO_ROUTING_AGENT_PASSWORD; never typed on the line)
+./ops/Test-RoutingInvariants.ps1 -AgentHost <agent>.247advisers.com -AgentUser <u>
 ```
 
 **Two rules that follow from it:**

@@ -41,7 +41,8 @@ namespace IPRO.IntegrationTests;
 //           only: a progressive JPEG is held at its full size, so it keeps the cap)
 //   A03-17  the template screens loaded every adviser, website and package as tracked rows
 //   L01-19  a send's audience was stored without being checked
-//   U01-17  IsAdminDomain was true for any host that began "admin."
+//   U01-17  IsAdminDomain was true for any host that began "admin." (batch 25 deleted the class, and its test here,
+//           with nothing using it: Batch25BuilderTests)
 //   U01-19, L01-25  the Utility and Business projects referenced Hangfire and used none of it
 public class Batch24BuilderTests
 {
@@ -495,21 +496,6 @@ public class Batch24BuilderTests
         Assert.Equal(3, await db.NewsLetterSends.AsNoTracking().CountAsync());
     }
 
-    // ---------------------------------------------------------------- U01-17
-
-    [Fact]
-    public void Only_the_configured_admin_host_is_the_admin_host()
-    {
-        var resolver = new DomainTenantResolver("Admin.Example.Test");
-        Assert.True(resolver.IsAdminDomain(Request("admin.example.test")));
-        Assert.True(resolver.IsAdminDomain(Request("ADMIN.example.test")));
-        Assert.False(resolver.IsAdminDomain(Request("admin.someadviser.example")));
-        Assert.False(resolver.IsAdminDomain(Request("www.someadviser.example")));
-        Assert.Null(resolver.GetCurrentDomain(Request("admin.example.test")));
-        Assert.Equal("admin.someadviser.example", resolver.GetCurrentDomain(Request("admin.someadviser.example")));
-        Assert.False(new DomainTenantResolver(string.Empty).IsAdminDomain(Request("admin.someadviser.example")));
-    }
-
     // ---------------------------------------------------------------- U01-19, L01-25
 
     [Theory]
@@ -579,13 +565,6 @@ public class Batch24BuilderTests
         db.Add(agent);
         await db.SaveChangesAsync();
         return agent.Id;
-    }
-
-    private static HttpContext Request(string host)
-    {
-        var context = new DefaultHttpContext();
-        context.Request.Host = new HostString(host);
-        return context;
     }
 
     // A real JPEG of one grey, made from an 8-bit bitmap (a byte a pixel).

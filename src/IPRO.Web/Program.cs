@@ -222,6 +222,8 @@ if (keyFolder != null && !string.IsNullOrWhiteSpace(keyCopyName) && !string.IsNu
             keyFolder,
             // 683 (audit 2026-11-26, KEY-3): with a time limit, so storage that does not answer cannot hold the start for minutes.
             new IPRO.Web.Infrastructure.BlobKeyCopyStore(IPRO.Web.Infrastructure.KeyRingCopy.CopyContainer(keyCopyStorage), keyCopyName),
+            // Decision 53 (2026-12-07): with Key Vault set, an empty folder is not filled from a copy holding an unlocked key.
+            keyVaultKey != null,
             loggers,
             sharedKeyFolder));
 }
@@ -667,7 +669,7 @@ if (recurringJobsDisabled)
 }
 else
 {
-app.Logger.LogInformation("This instance owns the recurring schedule: Hangfire server active, {Count} recurring jobs registered.", 30);
+app.Logger.LogInformation("This instance owns the recurring schedule: Hangfire server active, {Count} recurring jobs registered.", 31);
 RecurringJob.AddOrUpdate<NewsLetterDispatchJob>("dispatch-newsletters", job => job.RunAsync(), Cron.Minutely);
 RecurringJob.AddOrUpdate<PollDispatchJob>("dispatch-polls", job => job.RunAsync(), Cron.Minutely);
 RecurringJob.AddOrUpdate<DidYouKnowEmailDispatchJob>("dispatch-did-you-know-emails", job => job.RunAsync(), Cron.Minutely);
@@ -709,6 +711,9 @@ RecurringJob.AddOrUpdate<PageViewRetentionJob>("page-view-retention", job => job
 // Decision 48 (2026-12-06, W07-15): blocked spam attempts (their IP addresses) older than 90 days are removed, a little
 // at a time. 08:15 UTC is 3:15 a.m. Eastern, after the database dump of 06:15.
 RecurringJob.AddOrUpdate<WebsiteSpamAttemptPurgeJob>("website-spam-attempt-purge", job => job.RunAsync(), "15 8 * * *");
+// Decision 50 (2026-12-07, W09-06): the stored copy of a builder package dropped or withdrawn over 90 days ago, and of
+// a closed look, is emptied, a little at a time; the row that says who and when stays. 08:30 UTC is 3:30 a.m. Eastern.
+RecurringJob.AddOrUpdate<BuilderImportCopyPurgeJob>("builder-import-copy-purge", job => job.RunAsync(), "30 8 * * *");
 // 474 (2026-09-11): a gzipped SQL dump of the whole database to the private db-backups container,
 // 30-day retention. 06:15 UTC is 02:15 Eastern, the quietest hour.
 RecurringJob.AddOrUpdate<DatabaseDumpJob>("database-dump", job => job.RunAsync(), "15 6 * * *");

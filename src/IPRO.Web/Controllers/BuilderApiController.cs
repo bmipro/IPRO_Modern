@@ -140,6 +140,9 @@ public class BuilderApiController : Controller
 
         var full = await _db.AgentWebsites.AsNoTracking().Include(w => w.AgentUser).Include(w => w.Template).FirstAsync(w => w.Id == site.Id);
         var handover = await SiteHandoverService.BuildAsync(_db, blob, full, allowed, AgentStorage.LimitBytes(capacity.LimitValue), ReadStarterBannerAsync);
+        // 683 (audit 2026-11-26, W09-17): storage not answering is "try again in a minute" (503, as when there is no
+        // storage at all), not a 422 that reads as something to change in the page editor first.
+        if (handover.StorageDidNotAnswer) return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = "iPro's file storage did not answer. Try again in a minute." });
         if (!handover.CanHandOver)
         {
             _logger.LogInformation("Builder hand-over refused for agent {AgentId}: {Count} reason(s)", agentId, handover.Blockers.Count);

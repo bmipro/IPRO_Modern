@@ -215,9 +215,14 @@
         <a class="nav-link @(ViewContext.RouteData.Values["controller"]?.ToString() == "Reports" && ViewContext.RouteData.Values["action"]?.ToString() == "Agents" ? "active" : "")" href="/Reports/Agents">
             <i class="fas fa-chart-column"></i>Agent Stats
         </a>
+        @* Decision 52 (2026-12-07): Subscriptions (prices, invoices, PayPal ids) is for the Super Admin role, as
+           Revenue is; another admin account does not see the menu item. *@
+        @if (User.HasClaim("Role", IPRO.Entities.AdminRoles.SuperAdmin))
+        {
         <a class="nav-link @(ViewContext.RouteData.Values["controller"]?.ToString() == "Reports" && ViewContext.RouteData.Values["action"]?.ToString() == "Subscriptions" ? "active" : "")" href="/Reports/Subscriptions">
             <i class="fas fa-credit-card"></i>Subscriptions
         </a>
+        }
         <a class="nav-link @(ViewContext.RouteData.Values["controller"]?.ToString() == "Visitors" ? "active" : "")" href="/Reports/Visitors">
             <i class="fas fa-chart-line"></i>Visitors
         </a>

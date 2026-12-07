@@ -593,8 +593,8 @@ public class AuditBatch1678Tests
         Assert.Contains(rows, r => r.Email == "kept-678@example.test" && r.RecipientName == "Kept");
         Assert.False(await db.WebsiteLeads.AnyAsync(l => l.Email == "forget-678@example.test"));
         Assert.Contains("ClientService", Read(@"src\IPRO.Business\Services\ClientService.cs"));
-        // 683 (L01-18, batch 24): the service's own delete (no caller, no owner check, no bin) now refuses to run.
-        Assert.Contains("throw Unused(nameof(DeleteAsync), \"ClientRecycleBin.DeleteToBinAsync\");", Read(@"src\IPRO.Business\Services\ClientService.cs"));
+        // 683 (L01-18, batch 25): the service's own delete (no caller, no owner check, no bin) is gone.
+        Assert.DoesNotContain("EraseAsync(", Read(@"src\IPRO.Business\Services\ClientService.cs"));
     }
 
     [Fact]

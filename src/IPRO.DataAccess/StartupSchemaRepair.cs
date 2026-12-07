@@ -2710,7 +2710,8 @@ public static class StartupSchemaRepair
         }
     }
 
-    public static async Task EnsureUniqueIndexAsync(IPRODbContext db, string tableName, string indexName, string alterSql)
+    public static async Task EnsureUniqueIndexAsync(IPRODbContext db, string tableName, string indexName, string alterSql,
+        StartupGuard.IndexBuildBudget? indexBuildBudget = null)
     {
         var ownsConnection = db.Database.GetDbConnection().State != System.Data.ConnectionState.Open;
         if (ownsConnection) await db.Database.OpenConnectionAsync();
@@ -2741,7 +2742,11 @@ public static class StartupSchemaRepair
 
             try
             {
-                await db.Database.ExecuteSqlRawAsync(alterSql);
+                // 683 (audit 2026-11-26, D02-13; TODO 737 (9)): an index build scans the table; it gets StartupGuard's
+                // longer limit, not the 15 seconds meant for a step waiting behind a lock. All the builds of one
+                // start share one allowance of two minutes; when it is used up, a build has its 15 seconds again.
+                await StartupGuard.WithIndexBuildTimeoutAsync(db, () => db.Database.ExecuteSqlRawAsync(alterSql),
+                    indexBuildBudget ?? StartupGuard.StartupIndexBuilds);
             }
             catch (MySqlConnector.MySqlException ex)
                 when (ex.ErrorCode == MySqlConnector.MySqlErrorCode.NoSuchTable)

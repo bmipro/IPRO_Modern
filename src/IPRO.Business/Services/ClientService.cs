@@ -14,33 +14,16 @@ public class ClientService : IClientService
         _uow = uow;
     }
 
-    // 683 (audit 2026-11-26, L01-18, D01-20, DAT-9): five methods nothing calls. Each did its work without the rules
-    // the Clients pages apply: Create and Import with no duplicate check, contact limit or kept opt-out; Update by
-    // overwriting the whole row; Search across no limit; Delete by id alone, for any adviser's client, with no
-    // recycle bin. They stay on the interface (other code implements it) but refuse to run, and say where the
-    // real path is, so a later change cannot bring those bugs back by calling one.
-    private static NotSupportedException Unused(string method, string use) =>
-        new($"ClientService.{method} is not in use: it skips the rules the Clients pages apply. Use {use}.");
+    // 683 (audit 2026-11-26, L01-18, D01-20, DAT-9): Create, Update, Delete, Search and Import are gone from this
+    // service and its interface (TODO 737 (12)). Nothing called them, and each did its work without the rules the
+    // Clients pages apply (duplicate check, contact limit, kept opt-out, the adviser's own client, the recycle bin).
+    // The real paths: ClientsController.Create and Edit, ClientRecycleBin.DeleteToBinAsync, IContactImporter.
 
     public Task<IEnumerable<Client>> GetByAgentAsync(int agentId) =>
         _uow.Clients.FindAsync(c => c.AgentUserId == agentId);
 
     public Task<Client?> GetByIdAsync(int id) =>
         _uow.Clients.GetByIdAsync(id);
-
-    public Task<Client> CreateAsync(Client client) =>
-        throw Unused(nameof(CreateAsync), "ClientsController.Create");
-
-    public Task UpdateAsync(Client client) =>
-        throw Unused(nameof(UpdateAsync), "ClientsController.Edit");
-
-    // Deleting a client is ClientRecycleBin.DeleteToBinAsync (the adviser's own client, into the bin, in one
-    // transaction); ClientDataEraser.EraseAsync is the erasure under it.
-    public Task<IReadOnlyList<string>> DeleteAsync(int id) =>
-        throw Unused(nameof(DeleteAsync), "ClientRecycleBin.DeleteToBinAsync");
-
-    public Task<IEnumerable<Client>> SearchAsync(int agentId, string query) =>
-        throw Unused(nameof(SearchAsync), "the Clients list's own search");
 
     // EmailOptOutAt is part of the test, not just the newsletter flag: this feeds the subscriber
     // count the agent is shown before sending, and it must match the audience NewsLetterDispatcher
@@ -61,7 +44,4 @@ public class ClientService : IClientService
 
     public Task<IEnumerable<ClientComment>> GetCommentsAsync(int clientId) =>
         _uow.ClientComments.FindAsync(cc => cc.ClientId == clientId);
-
-    public Task<int> ImportClientsAsync(int agentId, IEnumerable<Client> clients) =>
-        throw Unused(nameof(ImportClientsAsync), "IContactImporter");
 }

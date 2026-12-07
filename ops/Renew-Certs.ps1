@@ -1,5 +1,14 @@
 # Renew-Certs.ps1 -- renew the Let's Encrypt certs and push them to Azure App Service.
 #
+# RETIRED 2026-09-23 (TODO 505). app.iproadvisers.com and admin.iproadvisers.com carry App Service
+# managed certificates since that day, and Azure renews those by itself. Running this script would
+# bind a 90-day Let's Encrypt certificate over the self-renewing one.
+# 683 (audit 2026-11-26, O01-10): nothing in the script said so, and the desktop alert still sent the
+# operator here. It now stops before it requests anything, unless -ReplaceManagedCertificate is
+# given (the fallback for the day a managed certificate cannot be issued at all; read
+# DOCS/20_CERTIFICATES.md, "When a managed certificate does not renew", first). -Preflight still
+# runs without the switch: it changes nothing.
+#
 # WHAT THIS REPLACES
 # Renewal used to be: run run_app.ps1, watch for a TXT value, paste it into cPanel, wait, then
 # separately upload the PFX to Azure and bind it -- remembering which app lives in which resource
@@ -23,11 +32,29 @@ param(
     [string]$Domain,
     [int]$WithinDays = 30,
     [switch]$Force,
-    [switch]$Preflight
+    [switch]$Preflight,
+    [switch]$ReplaceManagedCertificate
 )
 
 $ErrorActionPreference = "Continue"
 $LegoDir = "C:\Users\admin\lego"
+
+# 683 (O01-10): retired. Without the switch nothing is requested, uploaded or bound.
+if (-not $Preflight -and -not $ReplaceManagedCertificate) {
+    Write-Output "Renew-Certs.ps1 is RETIRED (2026-09-23): nothing was requested or changed."
+    Write-Output ""
+    Write-Output "app.iproadvisers.com and admin.iproadvisers.com carry App Service managed certificates,"
+    Write-Output "which Azure renews by itself. This script would bind a 90-day Let's Encrypt certificate"
+    Write-Output "over the self-renewing one."
+    Write-Output ""
+    Write-Output "If a certificate is close to its end, check the zone's CAA record (digicert.com must be"
+    Write-Output "allowed) and the certificate's binding: DOCS/20_CERTIFICATES.md, 'When a managed"
+    Write-Output "certificate does not renew'."
+    Write-Output ""
+    Write-Output "Only if a managed certificate cannot be issued at all, run it again with"
+    Write-Output "-ReplaceManagedCertificate."
+    exit 3
+}
 
 $Targets = @(
     @{

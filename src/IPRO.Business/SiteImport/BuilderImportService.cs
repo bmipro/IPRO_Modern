@@ -753,11 +753,26 @@ public static class BuilderImportService
             import.ClosedAt = DateTime.UtcNow;
             import.PreviewKey = string.Empty;
             import.PreviewKeyExpiresAt = null;
+            // Decision 50 (2026-12-07; 683, audit 2026-11-26, W09-06): a closed look's stored copy goes at once.
+            // Every "See it on my site" used to leave a whole copy of the site in this table for good, and nothing
+            // reads a closed look again. The row itself (who, when, what it was) stays.
+            ClearStoredCopy(import);
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
         }
         foreach (var url in freed.Count == 0 ? freed : await BlobReferences.UnreferencedAsync(db, freed)) await blob.DeleteAsync(url);
         return true;
+    }
+
+    // Decision 50 (2026-12-07): what "the stored copy" of a look or a package is: its template.json and its list of
+    // pictures, set back to the values of a row that holds none. Only for a row that is closed (ReleaseImagesAsync
+    // has already dealt with its pictures); a waiting package and one on the site need both.
+    public const string NoTemplate = "";
+    public const string NoImages = "[]";
+    public static void ClearStoredCopy(WebsiteBuilderImport import)
+    {
+        import.TemplateJson = NoTemplate;
+        import.AssetMapJson = NoImages;
     }
 
     // 585: the looks whose hour is over, dropped (a job runs this; a new look or a send drops the old

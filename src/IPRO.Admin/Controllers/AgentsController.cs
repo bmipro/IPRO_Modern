@@ -100,7 +100,13 @@ public class AgentsController : Controller
         ViewBag.StartedAgainPages = startedAgain == null
             ? 0
             : await LoadDetailsPanelAsync(() => SiteStartAgainService.PagesKeptAsync(_db, startedAgain.Id), "Start again", warnings);
-        var activeSubscription = await LoadDetailsPanelAsync(
+        // Decision 52 (2026-12-07): an adviser's amounts, invoices and PayPal ids are for the Super Admin role, as
+        // Revenue is (decision 47). For another admin account none of them is read: the page gets the plan's name and
+        // status only (PlanSummaryAsync), and the view leaves the money panels out.
+        var showsMoney = IsSuperAdmin;
+        if (!showsMoney)
+            ViewBag.PlanSummary = await LoadDetailsPanelAsync(() => PlanSummaryAsync(_db, id), "Subscription details", warnings);
+        var activeSubscription = !showsMoney ? null : await LoadDetailsPanelAsync(
             () => _uow.Billings.FirstOrDefaultAsync(b => b.AgentUserId == id && b.Status == BillingStatus.Active),
             "Subscription details",
             warnings);
@@ -128,23 +134,23 @@ public class AgentsController : Controller
                 async () => (NextCharge?)await NextCharge.ForAsync(_db, activeSubscription, DateTime.UtcNow),
                 "Next charge",
                 warnings);
-        ViewBag.Billings = await LoadDetailsPanelAsync(
+        ViewBag.Billings = !showsMoney ? new List<IPRO.Entities.Billing>() : await LoadDetailsPanelAsync(
             async () => (await _uow.Billings.FindAsync(b => b.AgentUserId == id)).OrderByDescending(b => b.CreatedAt).ToList(),
             "Billing history",
             warnings) ?? new List<IPRO.Entities.Billing>();
-        ViewBag.SubscriptionChanges = await LoadDetailsPanelAsync(
+        ViewBag.SubscriptionChanges = !showsMoney ? new List<SubscriptionChange>() : await LoadDetailsPanelAsync(
             async () => (await _uow.SubscriptionChanges.FindAsync(c => c.AgentUserId == id)).OrderByDescending(c => c.CreatedAt).ToList(),
             "Subscription changes",
             warnings) ?? new List<SubscriptionChange>();
-        ViewBag.Invoices = await LoadDetailsPanelAsync(
+        ViewBag.Invoices = !showsMoney ? Enumerable.Empty<Invoice>() : await LoadDetailsPanelAsync(
             async () => (await _uow.Invoices.FindAsync(i => i.AgentUserId == id)).OrderByDescending(i => i.IssuedAt).Take(10),
             "Invoices",
             warnings) ?? Enumerable.Empty<Invoice>();
-        ViewBag.OpenInvoices = await LoadDetailsPanelAsync(
+        ViewBag.OpenInvoices = !showsMoney ? new List<Invoice>() : await LoadDetailsPanelAsync(
             async () => (await _uow.Invoices.FindAsync(i => i.AgentUserId == id && !i.IsPaid)).OrderByDescending(i => i.IssuedAt).ToList(),
             "Open invoices",
             warnings) ?? new List<Invoice>();
-        ViewBag.FailedPaymentInvoices = await LoadDetailsPanelAsync(
+        ViewBag.FailedPaymentInvoices = !showsMoney ? new List<Invoice>() : await LoadDetailsPanelAsync(
             async () => (await _uow.Invoices.FindAsync(i =>
                     i.AgentUserId == id &&
                     !i.IsPaid &&
@@ -171,11 +177,17 @@ public class AgentsController : Controller
             () => _uow.Clients.CountAsync(c => c.AgentUserId == id),
             "Client count",
             warnings);
+        // Decision 52: the billing entries (invoice numbers, amounts, PayPal ids in their text) are left out of the
+        // activity log for an admin account that is not a Super Admin.
         ViewBag.Logs = await LoadDetailsPanelAsync(
-            async () => (await _uow.OperateLogs.FindAsync(l => l.AgentUserId == id)).OrderByDescending(l => l.CreatedAt).Take(20),
+            async () => (showsMoney
+                    ? await _uow.OperateLogs.FindAsync(l => l.AgentUserId == id)
+                    : await _uow.OperateLogs.FindAsync(l => l.AgentUserId == id
+                        && !(l.Module == "Billing" || l.Action.Contains("Invoice") || l.Action.Contains("Billing"))))
+                .OrderByDescending(l => l.CreatedAt).Take(20),
             "Activity log",
             warnings) ?? Enumerable.Empty<OperateLog>();
-        ViewBag.BillingLogs = await LoadDetailsPanelAsync(
+        ViewBag.BillingLogs = !showsMoney ? new List<OperateLog>() : await LoadDetailsPanelAsync(
             async () => (await _uow.OperateLogs.FindAsync(l =>
                     l.AgentUserId == id &&
                     (l.Module == "Billing" || l.Action.Contains("Invoice") || l.Action.Contains("Billing"))))
@@ -1238,7 +1250,8 @@ public class AgentsController : Controller
         return RedirectToAction(nameof(Details), new { id });
     }
 
-    [HttpPost, ValidateAntiForgeryToken]
+    // Decision 52 (2026-12-07): the invoices on this page are shown to the Super Admin role only, so sending one is too.
+    [HttpPost, ValidateAntiForgeryToken, Authorize(Policy = "SuperAdmin")]
     public async Task<IActionResult> EmailInvoice(int id, int invoiceId)
     {
         var invoice = await _uow.Invoices.GetByIdAsync(invoiceId);
@@ -1375,6 +1388,28 @@ public class AgentsController : Controller
     {
         await _uow.OperateLogs.AddAsync(new OperateLog { AgentUserId = agentId, Action = action, Module = "Agents", Description = desc, CreatedAt = DateTime.UtcNow });
         await _uow.SaveChangesAsync();
+    }
+
+    // Decision 52 (2026-12-07): what an admin account that is not a Super Admin reads about an adviser's plan: the
+    // name and the status of the subscription that bills them, or of their newest one when none is active. No amount,
+    // no PayPal id and no invoice is read for it.
+    public sealed record PlanSummary(string PackageName, BillingStatus Status);
+
+    public static async Task<PlanSummary?> PlanSummaryAsync(IPRODbContext db, int agentId)
+    {
+        var plan = await db.Billings.AsNoTracking()
+            .Where(b => b.AgentUserId == agentId && b.Status == BillingStatus.Active)
+            .OrderByDescending(b => b.CreatedAt).ThenByDescending(b => b.Id)
+            .Select(b => new { b.BillingRuleId, b.Status })
+            .FirstOrDefaultAsync();
+        plan ??= await db.Billings.AsNoTracking()
+            .Where(b => b.AgentUserId == agentId)
+            .OrderByDescending(b => b.CreatedAt).ThenByDescending(b => b.Id)
+            .Select(b => new { b.BillingRuleId, b.Status })
+            .FirstOrDefaultAsync();
+        if (plan == null) return null;
+        var name = await db.BillingRules.AsNoTracking().Where(r => r.Id == plan.BillingRuleId).Select(r => r.PackageName).FirstOrDefaultAsync();
+        return new PlanSummary(string.IsNullOrWhiteSpace(name) ? $"Package {plan.BillingRuleId}" : name, plan.Status);
     }
 
     // 683 (audit 2026-11-26, A01-21): every "InvoiceEmail" / "InvoiceEmailFailed" entry of these invoices.

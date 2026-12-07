@@ -60,6 +60,16 @@ public class DomainCheckService : IDomainCheckService
     internal static Func<string, CancellationToken, Task<IPAddress[]>> ResolveHook =
         (host, cancellationToken) => Dns.GetHostAddressesAsync(host, cancellationToken);
 
+    // Decision 51 test seam (the same pattern): what http://<host> answers to the binding probe, as the text of its
+    // first bytes. Null (always, outside tests) = the real fetch.
+    internal static Func<string, CancellationToken, Task<string>>? ProbeHook;
+
+    // Decision 51 (2026-12-07): what is recorded, and what the adviser reads (DomainErrorTranslator and DomainSetupGuide
+    // show it as it is), when a check could not see for itself that the domain is connected: this app has no domain
+    // automation to ask. True wherever it is written: in the portal while automation is off, and in SuperAdmin, whose
+    // app has no automation settings even while the portal's automation is on. No promise of minutes.
+    public const string WaitingForAutomation = "Waiting for iPro to finish connecting this domain.";
+
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IAzureDomainAutomationService _azureDomains;
     private readonly ILogger<DomainCheckService> _logger;
@@ -148,6 +158,12 @@ public class DomainCheckService : IDomainCheckService
             domain.AutoRetryExhausted = false;
             domain.NextRetryAt = null;
             domain.LastFailedAt = null;
+        }
+        else if (string.Equals(domain.LastError, WaitingForAutomation, StringComparison.Ordinal))
+        {
+            // Decision 51 (review, batch 25): a check that only waits for iPro's own automation is not a failed try.
+            // Counted, the tries ran out after about four days and the job never looked again, so a domain was not
+            // connected when automation came back on. The count and the next look stay as they were.
         }
         else
         {
@@ -699,9 +715,17 @@ public class DomainCheckService : IDomainCheckService
             // no longer covers the body, so the ten seconds are counted here.
             using var probeTime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             probeTime.CancelAfter(TimeSpan.FromSeconds(10));
-            using var response = await NoRedirectClient.GetAsync("http://" + domain.DomainName, HttpCompletionOption.ResponseHeadersRead, probeTime.Token);
-            await using var page = await response.Content.ReadAsStreamAsync(probeTime.Token);
-            var body = await ReadHeadAsync(page, ProbeMostBytes, probeTime.Token);
+            string body;
+            if (ProbeHook is { } probe)
+            {
+                body = await probe(domain.DomainName, probeTime.Token);
+            }
+            else
+            {
+                using var response = await NoRedirectClient.GetAsync("http://" + domain.DomainName, HttpCompletionOption.ResponseHeadersRead, probeTime.Token);
+                await using var page = await response.Content.ReadAsStreamAsync(probeTime.Token);
+                body = await ReadHeadAsync(page, ProbeMostBytes, probeTime.Token);
+            }
 
             if (body.Contains("Custom domain has not been configured inside Azure", StringComparison.OrdinalIgnoreCase) ||
                 body.Contains("404 Web Site not found", StringComparison.OrdinalIgnoreCase))
@@ -709,6 +733,23 @@ public class DomainCheckService : IDomainCheckService
                 domain.AzureBindingStatus = AgentDomainStatus.BindingPending;
                 domain.SslStatus = AgentDomainStatus.BindingPending;
                 domain.LastError = "DNS is ready. Azure custom-domain binding is still needed.";
+                return;
+            }
+
+            // Decision 51 (2026-12-07; audit 2026-11-26, U01-20): with no domain automation in this app nobody asked
+            // Azure for a binding or a certificate, and any page that answered here (the adviser's old host as well)
+            // was recorded as connected and secured: the padlock was shown and emails began to use the address. Now
+            // an answering page RAISES nothing: a status that is not Bound stays not Bound until the automation
+            // really sets it up. And it LOWERS nothing (review, batch 25): SuperAdmin's app has no automation settings,
+            // so its Recheck runs this while the portal's automation is on; a binding the portal made stays recorded
+            // as Bound, and a domain recorded as connected and secured goes on to the lines below, as before.
+            if (!_azureDomains.IsConfigured &&
+                !(domain.AzureBindingStatus == AgentDomainStatus.Bound && domain.SslStatus == AgentDomainStatus.Bound))
+            {
+                if (domain.AzureBindingStatus == AgentDomainStatus.Bound) domain.DnsStatus = AgentDomainStatus.Bound;   // as it was: the name resolved in this very check
+                else domain.AzureBindingStatus = AgentDomainStatus.BindingPending;
+                if (domain.SslStatus != AgentDomainStatus.Bound) domain.SslStatus = AgentDomainStatus.BindingPending;
+                domain.LastError = WaitingForAutomation;
                 return;
             }
 

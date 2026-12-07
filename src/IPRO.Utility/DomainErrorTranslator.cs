@@ -24,6 +24,13 @@ public static class DomainErrorTranslator
             return rawError;
         }
 
+        // Decision 51 (2026-12-07): written for the adviser already. Without this it fell to the last line below,
+        // which promises "within a few minutes"; that is not known while the domain waits for iPro's automation.
+        if (Contains(rawError, DomainCheckService.WaitingForAutomation))
+        {
+            return rawError;
+        }
+
         // 683 (audit 2026-11-26, U01-16): Azure's error quotes the host name, and the words below were found in it:
         // www.example.com missing its CNAME was told it was "already bound to another site". The words are
         // looked for in the error with every host name taken out; the sentences that return the error as it is

@@ -88,7 +88,10 @@ public sealed class FreeAddressCertificateService
 
     internal sealed record Issued(byte[] Pfx, string Password, string Thumbprint, DateTime NotAfter, string Issuer);
 
-    internal sealed record HeldCertificate(string Name, string? Thumbprint, DateTime? Expires);
+    // HostNames, SubjectName and Issuer as Azure lists them (683, U01-23): read to decide whether a held certificate may
+    // be bound, never needed for anything else.
+    internal sealed record HeldCertificate(string Name, string? Thumbprint, DateTime? Expires,
+        IReadOnlyList<string>? HostNames = null, string? SubjectName = null, string? Issuer = null);
 
     public static FreeAddressCertificateMode ModeFrom(IConfiguration? configuration) =>
         (configuration?[ModeSetting] ?? string.Empty).Trim().ToLowerInvariant() switch
@@ -142,6 +145,48 @@ public sealed class FreeAddressCertificateService
                 Routine: true);
         }
 
+        // 683 (audit 2026-11-26, U01-23; TODO 737 (8)): a renewal that uploaded its certificate and then could not bind
+        // it left that certificate unused, and every later run ordered another one, until Let's Encrypt's limit on
+        // duplicates stopped the job. Now a certificate this job uploaded earlier is bound first, when ALL of this holds:
+        //   - the switch is On, and the certificate bound today is this job's own and due for renewal. A certificate a
+        //     person bound by hand (the bought one) is never replaced by a held one: that case runs as it always has;
+        //   - the held one is named by this job (never the test upload), Azure lists it for exactly this wildcard
+        //     name and nothing else (not merely a name that starts the same), it is not from Let's Encrypt's test
+        //     service, and it is good for more than 30 days.
+        // If Azure will not bind it, or the binding does not show it afterwards, one warning names the certificate
+        // and the run goes on to order a new one, exactly as before: a held certificate can never block a renewal.
+        if (mode == FreeAddressCertificateMode.On && bound != null && IsOurs(bound.Name) &&
+            WaitingCertificate(held, wildcard, boundThumbprint, now) is { } waiting)
+        {
+            var reboundThumbprint = waiting.Thumbprint!;
+            var rebound = false;
+            try
+            {
+                await BindAsync(wildcard, reboundThumbprint, cancellationToken);
+                var shown = await BoundThumbprintAsync(wildcard, cancellationToken);
+                rebound = string.Equals(shown, reboundThumbprint, StringComparison.OrdinalIgnoreCase);
+                if (!rebound)
+                    _logger.LogWarning("Free-address certificate: Azure took the request to bind {Name} to {Wildcard} but the host name still shows {Shown}; a new certificate is ordered instead",
+                        waiting.Name, wildcard, shown ?? "no certificate");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _logger.LogWarning(ex, "Free-address certificate: {Name}, uploaded by an earlier run and never bound, could not be bound to {Wildcard} now either; a new certificate is ordered instead. If this repeats, {Name} can be removed in the Azure portal (it is not in use)",
+                    waiting.Name, wildcard, waiting.Name);
+            }
+
+            if (rebound)
+            {
+                _logger.LogWarning("Free-address certificate: {Name} (uploaded by an earlier run, good to {Expires:yyyy-MM-dd}) is now bound to {Wildcard}; it replaced {Previous}. No new certificate was ordered",
+                    waiting.Name, waiting.Expires, wildcard, bound.Name);
+                var reboundServed = await WaitUntilServedAsync("certificate-check." + root, reboundThumbprint, cancellationToken);
+                await RemoveExpiredAsync(held, reboundThumbprint, now, cancellationToken);
+                return new Outcome(true,
+                    $"{wildcard}: {waiting.Name}, uploaded by an earlier run and not bound then, good to {waiting.Expires:yyyy-MM-dd}, is bound in place of {bound.Name}; no new certificate was ordered" +
+                    (reboundServed ? " and it is being served." : "; Azure was not serving it yet after five minutes (it usually follows within the hour; the certificate check will say if not)."));
+            }
+        }
+
         var test = mode == FreeAddressCertificateMode.Test;
         var issued = await IssueAsync(root, test ? AcmeClient.LetsEncryptStaging : AcmeClient.LetsEncrypt, cancellationToken);
 
@@ -166,6 +211,31 @@ public sealed class FreeAddressCertificateService
         return new Outcome(true,
             $"{wildcard}: {name} from Let's Encrypt, good to {issued.NotAfter:yyyy-MM-dd}, is bound in place of {bound?.Name ?? "the previous certificate"}" +
             (served ? " and is being served." : "; Azure was not serving it yet after five minutes (it usually follows within the hour; the certificate check will say if not)."));
+    }
+
+    // 683 (U01-23): the held certificate a run may bind in place of ordering, or null (then the run orders, as before).
+    // Every doubt is a "no": no thumbprint, no expiry, no host names Azure can show, a name that is not this job's.
+    internal static HeldCertificate? WaitingCertificate(IReadOnlyList<HeldCertificate> held, string wildcard, string? boundThumbprint, DateTime now) =>
+        held.Where(c => IsOurs(c.Name) &&
+                        !string.Equals(c.Name, TestCertificateName, StringComparison.OrdinalIgnoreCase) &&
+                        !string.IsNullOrWhiteSpace(c.Thumbprint) &&
+                        !string.Equals(c.Thumbprint, boundThumbprint, StringComparison.OrdinalIgnoreCase) &&
+                        c.Expires is { } expires && expires > now.AddDays(RenewWithinDays) &&
+                        IsForExactly(c, wildcard) &&
+                        (c.Issuer ?? string.Empty).IndexOf("STAGING", StringComparison.OrdinalIgnoreCase) < 0)
+            .OrderByDescending(c => c.Expires)
+            .ThenByDescending(c => c.Name, StringComparer.Ordinal)
+            .FirstOrDefault();
+
+    // The certificate is for the wildcard name and for nothing else: every host name Azure lists for it IS the name
+    // (compared whole, never by how it starts). With no host-name list, the subject must be the name itself.
+    internal static bool IsForExactly(HeldCertificate certificate, string wildcard)
+    {
+        if (certificate.HostNames is { Count: > 0 } names)
+            return names.All(n => string.Equals((n ?? string.Empty).Trim().TrimEnd('.'), wildcard, StringComparison.OrdinalIgnoreCase));
+        var subject = (certificate.SubjectName ?? string.Empty).Trim();
+        if (subject.StartsWith("CN=", StringComparison.OrdinalIgnoreCase)) subject = subject[3..].Trim();
+        return subject.Length > 0 && string.Equals(subject.TrimEnd('.'), wildcard, StringComparison.OrdinalIgnoreCase);
     }
 
     // ------------------------------------------------------------------------------------------------ the certificate --
@@ -364,14 +434,26 @@ public sealed class FreeAddressCertificateService
                     if (string.IsNullOrEmpty(name)) continue;
                     string? thumbprint = null;
                     DateTime? expires = null;
+                    List<string>? hostNames = null;
+                    string? subjectName = null;
+                    string? issuer = null;
                     if (item.TryGetProperty("properties", out var p) && p.ValueKind == JsonValueKind.Object)
                     {
                         if (p.TryGetProperty("thumbprint", out var t) && t.ValueKind == JsonValueKind.String) thumbprint = t.GetString();
                         if (p.TryGetProperty("expirationDate", out var e) && e.ValueKind == JsonValueKind.String &&
                             DateTimeOffset.TryParse(e.GetString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at))
                             expires = at.UtcDateTime;
+                        // 683 (U01-23): what the certificate is for, as Azure reads it from the certificate itself.
+                        if (p.TryGetProperty("hostNames", out var h) && h.ValueKind == JsonValueKind.Array)
+                        {
+                            hostNames = new List<string>();
+                            foreach (var hostName in h.EnumerateArray())
+                                hostNames.Add(hostName.ValueKind == JsonValueKind.String ? hostName.GetString() ?? string.Empty : string.Empty);
+                        }
+                        if (p.TryGetProperty("subjectName", out var sn) && sn.ValueKind == JsonValueKind.String) subjectName = sn.GetString();
+                        if (p.TryGetProperty("issuer", out var iss) && iss.ValueKind == JsonValueKind.String) issuer = iss.GetString();
                     }
-                    certificates.Add(new HeldCertificate(name, thumbprint, expires));
+                    certificates.Add(new HeldCertificate(name, thumbprint, expires, hostNames, subjectName, issuer));
                 }
             }
             next = json.RootElement.TryGetProperty("nextLink", out var link) && link.ValueKind == JsonValueKind.String ? link.GetString() : null;

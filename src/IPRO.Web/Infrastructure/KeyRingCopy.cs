@@ -171,6 +171,22 @@ public sealed class BlobKeyCopyStore : IKeyCopyStore
     }
 }
 
+// Decision 53 (2026-12-07): the portal's key folder holds no key, Key Vault is set, and the copy in storage holds a key
+// that is not locked. Nothing is taken from the copy and the portal does not start (KeyRingRefusalService).
+public sealed class KeyRingRefusedException : InvalidOperationException
+{
+    public KeyRingRefusedException(IReadOnlyList<string> unlockedKeys)
+        : base("Decision 53: the portal's key folder holds no key, Key Vault is set (Azure__DataProtectionKeyId), and the second copy of " +
+               "the key ring in storage holds " + unlockedKeys.Count + " key(s) NOT locked with Key Vault (" + string.Join(", ", unlockedKeys) + "). " +
+               "An unlocked key is never taken from storage while the vault is set, so nothing was put back and the portal does not start. " +
+               "What to do is in the Key Vault runbook (KEY_VAULT_RUNBOOK.md, 'If something goes wrong').")
+    {
+        UnlockedKeys = unlockedKeys;
+    }
+
+    public IReadOnlyList<string> UnlockedKeys { get; }
+}
+
 public sealed class MirroredKeyRepository : IXmlRepository
 {
     // Left in the shared folder once the portal's keys are taken from it (not *.xml: Data Protection never reads it).
@@ -182,9 +198,18 @@ public sealed class MirroredKeyRepository : IXmlRepository
     private readonly IKeyCopyStore _copy;
     private readonly ILogger _log;
     private readonly object _gate = new();
+    private readonly bool _vaultIsSet;
 
     public MirroredKeyRepository(DirectoryInfo folder, IKeyCopyStore copy, ILoggerFactory loggerFactory, DirectoryInfo? sharedFolder = null)
+        : this(folder, copy, vaultIsSet: false, loggerFactory, sharedFolder)
     {
+    }
+
+    // Decision 53 (2026-12-07; audit 2026-11-26, KEY-6): vaultIsSet says that Azure__DataProtectionKeyId names a Key
+    // Vault key. Then an empty folder is never filled from a copy that holds an unlocked key (SettleRing).
+    public MirroredKeyRepository(DirectoryInfo folder, IKeyCopyStore copy, bool vaultIsSet, ILoggerFactory loggerFactory, DirectoryInfo? sharedFolder = null)
+    {
+        _vaultIsSet = vaultIsSet;
         _folder = folder;
         _sharedFolder = sharedFolder;
         _folderRepository = new FileSystemXmlRepository(folder, loggerFactory);
@@ -197,7 +222,44 @@ public sealed class MirroredKeyRepository : IXmlRepository
         lock (_gate) return ReadRing();
     }
 
-    private List<XElement> ReadRing() => SettleRing(out _, out _).Select(f => f.Element).ToList();
+    // Decision 53: the refusal of the last read, or null. KeyRingRefusalService stops the start on it.
+    public KeyRingRefusedException? Refused { get; private set; }
+
+    // True once a read of the ring has ENDED in this process (it was read, refused, or the read failed).
+    public bool WasRead { get; private set; }
+
+    // Decision 53: the refusal, asked for under the ring's lock. Reads the ring once if no read has ended yet (any
+    // failure other than the refusal is not judged here), and waits for a read that is under way on another thread.
+    public KeyRingRefusedException? RefusalAfterRead()
+    {
+        lock (_gate)
+        {
+            if (!WasRead)
+            {
+                try
+                {
+                    ReadRing();
+                }
+                catch (Exception)
+                {
+                    // The refusal is kept in Refused; storage out of reach and the like are tried again elsewhere.
+                }
+            }
+            return Refused;
+        }
+    }
+
+    private List<XElement> ReadRing()
+    {
+        try
+        {
+            return SettleRing(out _, out _).Select(f => f.Element).ToList();
+        }
+        finally
+        {
+            WasRead = true;   // at the END of the read: Refused is settled by now
+        }
+    }
 
     // The ring as the portal's own folder holds it, once it is where it belongs. `copied` is the storage copy as read, or
     // null when storage is out of reach (copyProblem says why).
@@ -213,6 +275,7 @@ public sealed class MirroredKeyRepository : IXmlRepository
     private List<(string Name, XElement Element)> SettleRing(
         out IReadOnlyList<(string Name, XElement Element)>? copied, out Exception? copyProblem)
     {
+        Refused = null;
         var inFolder = ReadFolder(_folder);
         copyProblem = null;
         try
@@ -232,6 +295,24 @@ public sealed class MirroredKeyRepository : IXmlRepository
                 throw new IOException(
                     "681: the portal's key folder holds no key and the second copy of the key ring cannot be read. No new key is made " +
                     "(the copy may hold the real ones); the read is tried again.", copyProblem);
+            }
+
+            // Decision 53 (2026-12-07; audit 2026-11-26, KEY-6): with Key Vault set, every key this portal made is locked
+            // in the copy (KeyRingLockService says so in the log). A key there that is NOT locked is one somebody with
+            // the storage key put in, or the copy from before the lock: it was taken into the empty folder and trusted.
+            // Now nothing is taken and the read is refused; KeyRingRefusalService stops the start. A copy whose keys are
+            // all locked is put back as before, and without the vault setting nothing changes.
+            if (_vaultIsSet)
+            {
+                var unlocked = copied
+                    .Where(c => KeyRingCopy.IsSafeName(c.Name) && IsKey(c) && KeyRingLocking.IsUnlockedKey(c.Element))
+                    .Select(c => c.Name)
+                    .ToList();
+                if (unlocked.Count > 0)
+                {
+                    Refused = new KeyRingRefusedException(unlocked);
+                    throw Refused;
+                }
             }
 
             // Everything the copy holds that the folder lacks comes back (keys, and the revocations beside them). A key

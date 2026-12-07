@@ -178,15 +178,15 @@ public class Batch24DataTests
     // ---- L01-18 -----------------------------------------------------------------------------------------------
 
     [Fact]
-    public void The_unused_client_service_methods_refuse_to_run()
+    public void The_unused_client_service_methods_are_gone()
     {
-        var service = new ClientService(null!, null!);
-        Assert.Throws<NotSupportedException>(() => { _ = service.CreateAsync(new Client()); });
-        Assert.Throws<NotSupportedException>(() => { _ = service.UpdateAsync(new Client()); });
-        var delete = Assert.Throws<NotSupportedException>(() => { _ = service.DeleteAsync(1); });
-        Assert.Contains("ClientRecycleBin.DeleteToBinAsync", delete.Message);
-        Assert.Throws<NotSupportedException>(() => { _ = service.SearchAsync(1, "a"); });
-        Assert.Throws<NotSupportedException>(() => { _ = service.ImportClientsAsync(1, new List<Client>()); });
+        // Batch 25 (TODO 737 (12)): the five methods refused to run in batch 24; now neither the service nor its
+        // interface has them (Batch25MoneyTests checks the same by name).
+        foreach (var name in new[] { "CreateAsync", "UpdateAsync", "DeleteAsync", "SearchAsync", "ImportClientsAsync" })
+        {
+            Assert.DoesNotContain(typeof(ClientService).GetMethods(), m => m.Name == name);
+            Assert.DoesNotContain(typeof(IPRO.Business.Interfaces.IClientService).GetMethods(), m => m.Name == name);
+        }
 
         var source = Read(@"src\IPRO.Business\Services\ClientService.cs");
         Assert.DoesNotContain("EraseAsync(", source);

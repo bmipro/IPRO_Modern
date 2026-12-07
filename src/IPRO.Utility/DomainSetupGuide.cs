@@ -311,6 +311,8 @@ public static class DomainSetupGuide
                 State = bound ? StepState.Done : step1Done && step2Done ? StepState.Current : StepState.Upcoming,
                 Detail = bound ? string.Empty
                     : domain.AzureBindingStatus == AgentDomainStatus.Failed && !string.IsNullOrWhiteSpace(domain.LastError) ? DomainErrorTranslator.ToAgentMessage(domain.LastError)
+                    // Decision 51: waiting for iPro's own automation, no "a minute or two" is promised.
+                    : string.Equals(domain.LastError, DomainCheckService.WaitingForAutomation, StringComparison.Ordinal) ? DomainCheckService.WaitingForAutomation
                     : step1Done && step2Done ? "Connecting. This usually takes a minute or two once both records are seen."
                     : string.Empty,
             },
@@ -320,6 +322,7 @@ public static class DomainSetupGuide
                 State = secured ? StepState.Done : bound ? StepState.Current : StepState.Upcoming,
                 Detail = secured ? "In place. It renews itself."
                     : !bound ? string.Empty
+                    : string.Equals(domain.LastError, DomainCheckService.WaitingForAutomation, StringComparison.Ordinal) ? DomainCheckService.WaitingForAutomation
                     : slow && domain.CertificateAlertSentAt != null ? "Taking longer than usual. We have been alerted and are looking into it; you don't need to contact us."
                     : slow ? "Taking longer than usual. We keep trying on our own, and we are alerted if it does not arrive."
                     : "Ordered. It usually arrives within a few minutes, and it renews itself.",

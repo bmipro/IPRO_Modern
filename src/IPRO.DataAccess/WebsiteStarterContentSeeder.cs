@@ -15,7 +15,15 @@ public static class WebsiteStarterContentSeeder
     public static async Task SeedAsync(IPRODbContext db, Microsoft.Extensions.Logging.ILogger? logger = null) =>
         await SeedGuard.RunAsync(db, "WebsiteStarterPages", logger, async () =>
         {
-            if (await db.WebsiteStarterPages.AnyAsync()) return;
+            // 683 (audit 2026-11-26, A03-13): done once and recorded (SeedLedger.FixUps), as the other seeders are.
+            // It used to be decided from the rows at every start of either app: with every starter page deleted in
+            // SuperAdmin, the next release brought the first sixteen back.
+            if (await DoneBeforeAsync(db, BaseStep)) return;
+            if (await db.WebsiteStarterPages.AnyAsync())
+            {
+                await db.SaveChangesAsync();   // already there (every database today): recorded as it stands
+                return;
+            }
 
             AddSet(db, "All", "your business", "professional services", new[]
             {
@@ -44,7 +52,16 @@ public static class WebsiteStarterContentSeeder
     public static async Task SeedNavV2AdditionsAsync(IPRODbContext db, Microsoft.Extensions.Logging.ILogger? logger = null) =>
         await SeedGuard.RunAsync(db, "WebsiteStarterPages_NavV2", logger, async () =>
         {
-            if (await db.WebsiteStarterPages.AnyAsync(p => p.Slug == "testimonials")) return;
+            // 683 (audit 2026-11-26, A03-13): done once and recorded. It used to run again at any start that found no
+            // page addressed "testimonials": deleting or re-addressing those pages in SuperAdmin brought twelve pages
+            // back at the next release (a second Free Newsletter and Request Meeting for each business type) and
+            // switched every Services page off again.
+            if (await DoneBeforeAsync(db, NavV2Step)) return;
+            if (await db.WebsiteStarterPages.AnyAsync(p => p.Slug == "testimonials"))
+            {
+                await db.SaveChangesAsync();   // already there: recorded as it stands
+                return;
+            }
 
             foreach (var servicesPage in await db.WebsiteStarterPages.Where(p => p.Slug == "services").ToListAsync())
             {
@@ -75,7 +92,14 @@ public static class WebsiteStarterContentSeeder
         await SeedGuard.RunAsync(db, "WebsiteStarterPages_Generic", logger, async () =>
         {
             const string generic = StarterBusinessTypes.Generic;
-            if (await db.WebsiteStarterPages.AnyAsync(p => p.BusinessType == generic)) return;
+            // 683 (audit 2026-11-26, A03-13): done once and recorded. It used to run again at any start that found no
+            // Generic page, so a Generic set deleted in SuperAdmin came back at the next release.
+            if (await DoneBeforeAsync(db, GenericStep)) return;
+            if (await db.WebsiteStarterPages.AnyAsync(p => p.BusinessType == generic))
+            {
+                await db.SaveChangesAsync();   // already there: recorded as it stands
+                return;
+            }
 
             db.WebsiteStarterPages.AddRange(
                 Page(generic, "Home", "home", true, 0,
@@ -111,6 +135,20 @@ public static class WebsiteStarterContentSeeder
 
             await db.SaveChangesAsync();
         });
+
+    // 683 (audit 2026-11-26, A03-13): the names the three steps are recorded under (SeedLedger.FixUps).
+    public const string BaseStep = "starter-pages.base";
+    public const string NavV2Step = "starter-pages.nav-v2";
+    public const string GenericStep = "starter-pages.generic";
+
+    // True when this step was recorded at an earlier start. Otherwise the record is added here and written by the
+    // step's own save, together with its pages (or alone, when the pages were already there).
+    private static async Task<bool> DoneBeforeAsync(IPRODbContext db, string step)
+    {
+        if ((await SeedLedger.RecordedAsync(db, SeedLedger.FixUps)).Contains(step)) return true;
+        SeedLedger.Record(db, SeedLedger.FixUps, new[] { step });
+        return false;
+    }
 
     private static void AddNavV2Set(IPRODbContext db, string businessType, string goal, string serviceDescription)
     {

@@ -8,11 +8,4 @@ document.addEventListener('DOMContentLoaded', function () {
             bsAlert.close();
         });
     }, 5000);
-
-    // Confirm delete dialogs
-    document.querySelectorAll('[data-confirm]').forEach(function (el) {
-        el.addEventListener('click', function (e) {
-            if (!confirm(this.dataset.confirm)) e.preventDefault();
-        });
-    });
 });
