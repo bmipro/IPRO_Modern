@@ -44,10 +44,51 @@ public static class PlatformVisits
 
     // The same person for a month, nobody after: the hash changes when the month does, so nothing
     // here can follow a visitor across months, and the raw address is never stored.
-    public static string VisitorHash(string? ipAddress, string? userAgent, DateTime nowUtc)
+    //
+    // 683 (audit 2026-11-26, D01-16; TODO 736 (10)): with a key it is an HMAC, as an adviser site's visitor hash has
+    // been since W07-15 (PublicWebsiteController.VisitorHashFor): the same server secret, the same prefix, so one
+    // setting (Analytics__VisitorHashKey, else the tracking-link signing secret) covers both. Without a secret
+    // anyone holding a copy of the table could try every IPv4 address with the row's month and browser and read
+    // the visitor's address back. With no key (a local run, a test) it is the plain hash, as before; 64 hex
+    // characters either way. Rows stored before the key keep the plain hash until the 13-month clean-up removes
+    // them (PageViewRetentionJob); SignupVisitorHashAsync still finds them for the 31 days a sign-up looks back.
+    public static string VisitorHash(string? ipAddress, string? userAgent, DateTime nowUtc, string? key = null)
     {
-        var input = $"platform|{nowUtc:yyyy-MM}|{ipAddress ?? string.Empty}|{userAgent ?? string.Empty}";
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(input)));
+        var input = Encoding.UTF8.GetBytes($"platform|{nowUtc:yyyy-MM}|{ipAddress ?? string.Empty}|{userAgent ?? string.Empty}");
+        return string.IsNullOrEmpty(key)
+            ? Convert.ToHexString(SHA256.HashData(input))
+            : Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes(VisitorHashKeyPrefix + key), input));
+    }
+
+    // The prefix PublicWebsiteController.VisitorHashFor puts before the same secret.
+    public const string VisitorHashKeyPrefix = "ipro-visitor-hash|";
+
+    // 683 (W12-13, moved here from PlatformVisitRecorder for D01-16): which of a visitor's hashes a sign-up is
+    // placed by. The hash changes with the month, so this month's and last month's are both looked at, within
+    // the same 31 days: the one holding the latest view that came from somewhere, else the one holding the latest
+    // view at all, else this month's. D01-16: when a key is in use, the plain hashes of the same two months are
+    // looked at too, so a visitor whose views were stored before the key (or before a change of key back to none)
+    // is still placed; after 31 days no such view is in the window and those two never match anything.
+    public static async Task<string> SignupVisitorHashAsync(IPRODbContext db, string? ipAddress, string? userAgent, DateTime nowUtc, string? key = null)
+    {
+        var thisMonth = VisitorHash(ipAddress, userAgent, nowUtc, key);
+        var candidates = new List<string> { thisMonth, VisitorHash(ipAddress, userAgent, nowUtc.AddMonths(-1), key) };
+        if (!string.IsNullOrEmpty(key))
+        {
+            candidates.Add(VisitorHash(ipAddress, userAgent, nowUtc));
+            candidates.Add(VisitorHash(ipAddress, userAgent, nowUtc.AddMonths(-1)));
+        }
+        var since = nowUtc.AddDays(-MatchWindowDays);
+        var views = db.PlatformPageViews.AsNoTracking()
+            .Where(v => candidates.Contains(v.VisitorHash) && v.CreatedAt >= since && v.CreatedAt <= nowUtc);
+        var placed = await views
+            .Where(v => v.Source != "" || v.Medium != "" || v.Campaign != "" || v.ReferrerHost != "")
+            .OrderByDescending(v => v.CreatedAt)
+            .Select(v => v.VisitorHash)
+            .FirstOrDefaultAsync();
+        return placed
+               ?? await views.OrderByDescending(v => v.CreatedAt).Select(v => v.VisitorHash).FirstOrDefaultAsync()
+               ?? thisMonth;
     }
 
     // The per-site list plus the tools that fetch our pages without a person behind them: our own
@@ -65,7 +106,7 @@ public static class PlatformVisits
 
     // Null means "not a visit": Do Not Track, or no browser behind the request.
     public static PlatformPageView? Build(string? host, string? path, string? source, string? medium, string? campaign,
-        string? referrerHost, string? userAgent, bool doNotTrack, string? ipAddress, DateTime nowUtc)
+        string? referrerHost, string? userAgent, bool doNotTrack, string? ipAddress, DateTime nowUtc, string? visitorHashKey = null)
     {
         if (doNotTrack || IsLikelyBot(userAgent)) return null;
 
@@ -78,7 +119,7 @@ public static class PlatformVisits
             Source = Tag(source),
             Medium = Tag(medium),
             Campaign = Tag(campaign),
-            VisitorHash = VisitorHash(ipAddress, userAgent, nowUtc),
+            VisitorHash = VisitorHash(ipAddress, userAgent, nowUtc, visitorHashKey),
             CreatedAt = nowUtc
         };
     }
@@ -155,32 +196,54 @@ ON DUPLICATE KEY UPDATE `Host` = VALUES(`Host`), `Path` = VALUES(`Path`), `Refer
 
         // 517: a day is the platform's own day (Admin:TimeZone, Eastern when unset -- the clock the
         // SuperAdmin header shows), not the server's UTC day: at 8:42 p.m. in Toronto the report had
-        // already started "Wed, Sep 23". Grouped here, after the rows are read, because the zone
-        // conversion is not SQL.
-        var stamps = await period.Select(v => new { v.CreatedAt, v.VisitorHash }).ToListAsync();
-        var daily = stamps
-            .GroupBy(v => AgentLocalTime.FromUtc(v.CreatedAt, zone).Date)
-            .Select(g => new PlatformVisitorDay(g.Key, g.Count(), g.Select(v => v.VisitorHash).Distinct().Count()))
+        // already started "Wed, Sep 23". Grouped here, as the rows are read, because the zone
+        // conversion is not SQL (and the campaign label is computed).
+        //
+        // 683 (audit 2026-11-26, D01-17): the period is read ONCE and never held. It was loaded into memory twice
+        // (every view's time and visitor, then every view's page and origin): a 90-day report after a script had
+        // asked for the home page all week held millions of rows two times over. Each view is now counted as it
+        // arrives and let go; what is kept is one count per day, page, host and origin, and the visitors seen in
+        // each. The figures are the same.
+        var byDay = new Dictionary<DateTime, Tally>();
+        var pages = new Dictionary<string, Tally>(StringComparer.Ordinal);
+        var hosts = new Dictionary<string, Tally>(StringComparer.Ordinal);
+        var referrers = new Dictionary<string, Tally>(StringComparer.Ordinal);
+        var campaigns = new Dictionary<string, Tally>(StringComparer.Ordinal);
+        var visitorNames = new Dictionary<string, string>(StringComparer.Ordinal);
+        var views = period
+            .Select(v => new { v.CreatedAt, v.Path, v.Host, v.ReferrerHost, v.Source, v.Medium, v.Campaign, v.VisitorHash })
+            .AsAsyncEnumerable();
+        await foreach (var view in views)
+        {
+            // One string per visitor, however many of their rows are read.
+            if (!visitorNames.TryGetValue(view.VisitorHash, out var visitor))
+            {
+                visitor = view.VisitorHash;
+                visitorNames[visitor] = visitor;
+            }
+            AddView(byDay, AgentLocalTime.FromUtc(view.CreatedAt, zone).Date, visitor);
+            AddView(pages, view.Path, visitor);
+            AddView(hosts, view.Host, visitor);
+            AddView(referrers, view.ReferrerHost.Length == 0 ? DirectLabel : view.ReferrerHost, visitor);
+            AddView(campaigns, OriginLabel(view.Source, view.Medium, view.Campaign, view.ReferrerHost), visitor);
+        }
+
+        var daily = byDay
+            .Select(d => new PlatformVisitorDay(d.Key, d.Value.Views, d.Value.Visitors.Count))
             .OrderBy(d => d.Date)
             .ToList();
 
-        // One projection for the three origin-shaped breakdowns: the campaign label is computed, so
-        // it is grouped here rather than in SQL.
-        var rows = await period
-            .Select(v => new { v.Path, v.Host, v.ReferrerHost, v.Source, v.Medium, v.Campaign, v.VisitorHash })
-            .ToListAsync();
-
-        static List<PlatformVisitorBreakdown> Group(IEnumerable<(string Label, string Visitor)> items) =>
-            items.GroupBy(i => i.Label)
-                .Select(g => new PlatformVisitorBreakdown(g.Key, g.Count(), g.Select(i => i.Visitor).Distinct().Count()))
+        static List<PlatformVisitorBreakdown> Group(Dictionary<string, Tally> tallies) =>
+            tallies
+                .Select(t => new PlatformVisitorBreakdown(t.Key, t.Value.Views, t.Value.Visitors.Count))
                 .OrderByDescending(b => b.Views).ThenBy(b => b.Label, StringComparer.Ordinal)
                 .Take(25)
                 .ToList();
 
-        var byPage = Group(rows.Select(r => (r.Path, r.VisitorHash)));
-        var byHost = Group(rows.Select(r => (r.Host, r.VisitorHash)));
-        var byReferrer = Group(rows.Select(r => (r.ReferrerHost.Length == 0 ? DirectLabel : r.ReferrerHost, r.VisitorHash)));
-        var byCampaign = Group(rows.Select(r => (OriginLabel(r.Source, r.Medium, r.Campaign, r.ReferrerHost), r.VisitorHash)));
+        var byPage = Group(pages);
+        var byHost = Group(hosts);
+        var byReferrer = Group(referrers);
+        var byCampaign = Group(campaigns);
 
         // 537: the origin is stored against the adviser who signed up, so the report can say WHO, not
         // only how many (the owner: "we know someone did but we dont know who it was"). The join to the
@@ -230,6 +293,20 @@ ON DUPLICATE KEY UPDATE `Host` = VALUES(`Host`), `Path` = VALUES(`Path`), `Refer
             ByCampaign = byCampaign,
             SignUpsByOrigin = signupsByOrigin
         };
+    }
+
+    // 683 (D01-17): the views and the distinct visitors of one line of the report.
+    private sealed class Tally
+    {
+        public int Views;
+        public readonly HashSet<string> Visitors = new(StringComparer.Ordinal);
+    }
+
+    private static void AddView<TKey>(Dictionary<TKey, Tally> tallies, TKey key, string visitor) where TKey : notnull
+    {
+        if (!tallies.TryGetValue(key, out var tally)) tallies[key] = tally = new Tally();
+        tally.Views++;
+        tally.Visitors.Add(visitor);
     }
 
     private static string Host(string? value, int max) => Cut((value ?? string.Empty).Trim().Trim('.').ToLowerInvariant(), max);

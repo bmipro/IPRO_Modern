@@ -7,6 +7,7 @@ using IPRO.Entities;
 using IPRO.Utility;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace IPRO.Admin.Controllers;
 
@@ -82,10 +83,13 @@ public class WebsiteTemplatesController : Controller
         var template = await _uow.WebsiteTemplates.GetByIdAsync(id);
         if (template == null) return NotFound();
 
-        ViewBag.Agents = (await _uow.AgentUsers.GetAllAsync())
+        // 683 (audit 2026-11-26, A03-17): the picker shows a name and an email, so only those are read, untracked.
+        // Every adviser's whole row used to be loaded and tracked for this one dropdown.
+        ViewBag.Agents = await _uow.Context.AgentUsers.AsNoTracking()
             .OrderBy(a => a.LastName)
             .ThenBy(a => a.FirstName)
-            .ToList();
+            .Select(a => new AgentUser { Id = a.Id, FirstName = a.FirstName, LastName = a.LastName, Email = a.Email })
+            .ToListAsync();
 
         return View(template);
     }
@@ -373,10 +377,23 @@ public class WebsiteTemplatesController : Controller
 
     private async Task<List<WebsiteTemplateUsageViewModel>> BuildUsageAsync()
     {
-        var templates = (await _uow.WebsiteTemplates.GetAllAsync()).ToList();
-        var websites = (await _uow.AgentWebsites.GetAllAsync()).ToList();
-        var agents = (await _uow.AgentUsers.GetAllAsync()).ToDictionary(a => a.Id);
-        var packages = (await _uow.BillingRules.GetAllAsync()).ToList();
+        // 683 (audit 2026-11-26, A03-17): only what the page shows, and nothing tracked. Index, Retire and Delete used
+        // to load every website, every adviser and every package whole, as tracked rows, to count sites and list
+        // names; with a few thousand advisers each visit read the entire customer table.
+        var db = _uow.Context;
+        var templates = await db.WebsiteTemplates.AsNoTracking().ToListAsync();
+        var websites = await db.AgentWebsites.AsNoTracking()
+            .Select(w => new { w.TemplateId, w.AgentUserId, w.IsPublished })
+            .ToListAsync();
+        var agents = (await db.AgentUsers.AsNoTracking()
+                .Where(a => db.AgentWebsites.Any(w => w.AgentUserId == a.Id))
+                .Select(a => new { a.Id, a.FirstName, a.LastName })
+                .ToListAsync())
+            .ToDictionary(a => a.Id);
+        var packages = await db.BillingRules.AsNoTracking()
+            .Where(p => p.DefaultWebsiteTemplateId != null)
+            .Select(p => new { p.DefaultWebsiteTemplateId, p.PackageName })
+            .ToListAsync();
 
         return templates.Select(template =>
         {

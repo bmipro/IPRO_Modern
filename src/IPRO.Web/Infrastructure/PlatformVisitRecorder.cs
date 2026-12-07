@@ -42,7 +42,9 @@ public static class PlatformVisitRecorder
                 request.Headers.UserAgent.ToString(),
                 string.Equals(request.Headers["DNT"].ToString(), "1", StringComparison.Ordinal),
                 context.Connection.RemoteIpAddress?.ToString(),
-                DateTime.UtcNow);
+                DateTime.UtcNow,
+                // 683 (audit 2026-11-26, D01-16): keyed with the secret an adviser site's visitor hash uses (W07-15).
+                configuration == null ? null : IPRO.Web.Controllers.PublicWebsiteController.VisitorHashKey(configuration));
             if (view == null) return;
             await PlatformVisits.RecordAsync(db, view);
         }
@@ -58,10 +60,12 @@ public static class PlatformVisitRecorder
         {
             if (context == null) return;
             var now = DateTime.UtcNow;
+            var configuration = context.RequestServices?.GetService(typeof(IConfiguration)) as IConfiguration;
             var hash = await SignupVisitorHashAsync(db,
                 context.Connection.RemoteIpAddress?.ToString(),
                 context.Request.Headers.UserAgent.ToString(),
-                now);
+                now,
+                configuration == null ? null : IPRO.Web.Controllers.PublicWebsiteController.VisitorHashKey(configuration));
             await PlatformVisits.RecordSignupOriginAsync(db, agentUserId, hash, now);
         }
         catch (Exception ex)
@@ -74,22 +78,9 @@ public static class PlatformVisitRecorder
     // the 29th and signed up on the 2nd matched none of their views, and the sign-up was recorded with no origin. Both
     // months' hashes are looked at (within the same 31-day window): the one holding the latest view that came from
     // somewhere, else the one holding the latest view at all, else this month's. Nothing new is stored.
-    internal static async Task<string> SignupVisitorHashAsync(IPRODbContext db, string? ipAddress, string? userAgent, DateTime nowUtc)
-    {
-        var thisMonth = PlatformVisits.VisitorHash(ipAddress, userAgent, nowUtc);
-        var lastMonth = PlatformVisits.VisitorHash(ipAddress, userAgent, nowUtc.AddMonths(-1));
-        var since = nowUtc.AddDays(-31);
-        var views = db.PlatformPageViews.AsNoTracking()
-            .Where(v => (v.VisitorHash == thisMonth || v.VisitorHash == lastMonth) && v.CreatedAt >= since && v.CreatedAt <= nowUtc);
-        var placed = await views
-            .Where(v => v.Source != "" || v.Medium != "" || v.Campaign != "" || v.ReferrerHost != "")
-            .OrderByDescending(v => v.CreatedAt)
-            .Select(v => v.VisitorHash)
-            .FirstOrDefaultAsync();
-        return placed
-               ?? await views.OrderByDescending(v => v.CreatedAt).Select(v => v.VisitorHash).FirstOrDefaultAsync()
-               ?? thisMonth;
-    }
+    // 683 (D01-16): the look-up itself is PlatformVisits.SignupVisitorHashAsync, which also knows the key.
+    internal static Task<string> SignupVisitorHashAsync(IPRODbContext db, string? ipAddress, string? userAgent, DateTime nowUtc, string? key = null) =>
+        PlatformVisits.SignupVisitorHashAsync(db, ipAddress, userAgent, nowUtc, key);
 
     private static void Warn(HttpContext? context, Exception ex, string message, object argument)
     {

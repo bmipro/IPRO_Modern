@@ -69,10 +69,7 @@ public static class FinancialLedgerSchemaGuard
     {
         await using var command = db.Database.GetDbConnection().CreateCommand();
         command.CommandText = "UPDATE `Invoices` SET IsPaid = 1 WHERE Total = 0 AND IsPaid = 0";
-        if (command.Connection!.State != System.Data.ConnectionState.Open)
-        {
-            await command.Connection.OpenAsync();
-        }
+        await ConnectionReopen.OpenAsync(command.Connection!);   // 683 (DRV-1): a broken connection is closed first
 
         var settled = await command.ExecuteNonQueryAsync();
         if (settled > 0)
@@ -93,8 +90,7 @@ public static class FinancialLedgerSchemaGuard
                 "SELECT TABLE_NAME, CONSTRAINT_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS " +
                 "WHERE CONSTRAINT_SCHEMA = DATABASE() AND DELETE_RULE = 'CASCADE' " +
                 $"AND LOWER(TABLE_NAME) IN ('{string.Join("','", LedgerTables)}')";
-            if (command.Connection!.State != System.Data.ConnectionState.Open)
-                await command.Connection.OpenAsync();
+            await ConnectionReopen.OpenAsync(command.Connection!);   // 683 (DRV-1)
             await using var reader = await command.ExecuteReaderAsync();
             while (await reader.ReadAsync())
             {

@@ -26,6 +26,15 @@ public class AgentCookieRevalidator : CookieAuthenticationEvents
 {
     public override async Task ValidatePrincipal(CookieValidatePrincipalContext context)
     {
+        // Decision 46 (2026-12-06): first, and without the database: a session past its fixed end is over.
+        var age = EvaluateAge(context.Principal, context.Properties, DateTimeOffset.UtcNow);
+        if (age.Verdict == AgeVerdict.Ended)
+        {
+            context.RejectPrincipal();
+            await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            return;
+        }
+
         var db = context.HttpContext.RequestServices.GetRequiredService<IPRODbContext>();
 
         var agentIdClaim = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
@@ -47,11 +56,45 @@ public class AgentCookieRevalidator : CookieAuthenticationEvents
             case TwoStepVerdict.Reject:
                 context.RejectPrincipal();
                 await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                break;
+                return;
             case TwoStepVerdict.SetupRequired:
                 context.HttpContext.Items[TwoStepGate.SetupRequiredItem] = true;
                 break;
         }
+
+        // Decision 46: a session from before it goes on with the time its cookie was issued as its sign-in time. A cookie
+        // that is renewed as it is used is written again with that time in it (once: after this it carries the claim);
+        // a "Remember me" cookie is never renewed and ends by its own date, so it is only read that way.
+        if (age.Verdict == AgeVerdict.StampNow && context.Principal != null)
+        {
+            context.ReplacePrincipal(PortalSignIn.WithSessionStamp(context.Principal, age.SignedInAt, age.Remembered));
+            if (!age.Remembered) context.ShouldRenew = true;
+        }
+    }
+
+    public enum AgeVerdict { Ok, Ended, StampNow }
+
+    public readonly record struct SessionAge(AgeVerdict Verdict, DateTimeOffset SignedInAt, bool Remembered);
+
+    // Decision 46 (2026-12-06): an adviser's or team member's sign-in ends 24 hours after it began, or 7 days after
+    // with "Remember me", however much it is used (PortalSignIn.Ended). The 8-hour cookie begins again with every use,
+    // so before this a session in use never ended, and a copied cookie could be kept alive for months.
+    //
+    // A cookie made before this has no sign-in time in it. What its ticket says stands in for it: the time it was
+    // issued. For a "Remember me" cookie that IS the sign-in (it is never renewed). For the others it is the last time
+    // the cookie was renewed, the latest the sign-in can have been: such a session gets at most 24 hours from then,
+    // instead of every adviser at work being signed out in the middle of the release. A ticket with no issued time
+    // at all (the cookie handler always writes one) ends now.
+    public static SessionAge EvaluateAge(ClaimsPrincipal? principal, AuthenticationProperties? properties, DateTimeOffset now)
+    {
+        if (PortalSignIn.SignedInAt(principal) is { } signedInAt)
+        {
+            var remembered = PortalSignIn.Remembered(principal);
+            return new SessionAge(PortalSignIn.Ended(signedInAt, remembered, now) ? AgeVerdict.Ended : AgeVerdict.Ok, signedInAt, remembered);
+        }
+        if (properties?.IssuedUtc is not { } issued) return new SessionAge(AgeVerdict.Ended, now, false);
+        var kept = properties.IsPersistent && properties.AllowRefresh == false;
+        return new SessionAge(PortalSignIn.Ended(issued, kept, now) ? AgeVerdict.Ended : AgeVerdict.StampNow, issued, kept);
     }
 
     public enum Verdict { Ok, Reject }

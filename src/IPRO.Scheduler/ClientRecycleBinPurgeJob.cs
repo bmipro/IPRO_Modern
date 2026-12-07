@@ -74,8 +74,10 @@ public class ClientRecycleBinPurgeJob
                     }
                     catch (Exception ex) { _logger.LogWarning(ex, "Recycle bin purge: could not delete file {Url} for item {Id}", url, item.Id); }
                 }
-                _logger.LogInformation("Recycle bin purge: item {Id} ({Name}, agent {AgentId}) removed after {Days} days, {Files}/{Total} file(s) deleted, {Kept} kept (still in use), {NotChecked} left unchecked",
-                    item.Id, item.DisplayName, item.AgentUserId, ClientRecycleBin.RetentionDays, removed, listed.Count, kept, notChecked);
+                // 683 (audit 2026-11-26, DAT-9): the line that records an erasure no longer writes the erased
+                // person's name into the log, which is kept long after the 30 days. The item and the adviser, by id.
+                _logger.LogInformation("Recycle bin purge: item {Id} (agent {AgentId}) removed after {Days} days, {Files}/{Total} file(s) deleted, {Kept} kept (still in use), {NotChecked} left unchecked",
+                    item.Id, item.AgentUserId, ClientRecycleBin.RetentionDays, removed, listed.Count, kept, notChecked);
             }
             catch (Exception ex)
             {

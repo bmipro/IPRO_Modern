@@ -797,7 +797,7 @@ public static class AgentDataEraser
     private static async Task EnsureOpenAsync(IPRODbContext db, CancellationToken ct)
     {
         var connection = db.Database.GetDbConnection();
-        if (connection.State != System.Data.ConnectionState.Open) await connection.OpenAsync(ct);
+        await ConnectionReopen.OpenAsync(connection, ct);   // 683 (DRV-1): a broken connection is closed first
     }
 
     private static System.Data.Common.DbParameter AgentParam(int agentId, System.Data.Common.DbCommand command)

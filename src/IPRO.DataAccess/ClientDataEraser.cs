@@ -39,6 +39,12 @@ public static class ClientDataEraser
         // -- The agent's invoicing OF this client --
         ("ClientInvoiceEmails",         "ClientId = @clientId"), // 452: the invoice email log goes with the client
         ("ClientInvoiceLineItems",      "ClientInvoiceId IN (SELECT Id FROM ClientInvoices WHERE ClientId = @clientId)"),
+        // 683 (audit 2026-11-26, D01-11): an invoice's card payments and the reminders already sent for it have no
+        // ClientId. They went with the invoice by the database's own cascade, so the recycle bin (which copies what
+        // this map names) never held them: a restored client came back with paid invoices that had no payment record,
+        // and a reminder already sent was owed again. Named here, the bin copies them and a restore brings them back.
+        ("ClientInvoicePayments",       "ClientInvoiceId IN (SELECT Id FROM ClientInvoices WHERE ClientId = @clientId)"),
+        ("ClientInvoiceReminderSends",  "ClientInvoiceId IN (SELECT Id FROM ClientInvoices WHERE ClientId = @clientId)"),
         ("ClientInvoices",              "ClientId = @clientId"),
         ("RecurringInvoiceLineItems",   "RecurringInvoiceScheduleId IN (SELECT Id FROM RecurringInvoiceSchedules WHERE ClientId = @clientId)"),
         ("RecurringInvoiceSchedules",   "ClientId = @clientId"),
@@ -90,7 +96,7 @@ public static class ClientDataEraser
     // a newsletter or poll recipient row holds their email and name, and a website lead their name, email, phone,
     // message and form answers. Forgetting them is what "permanently" promises. It runs when the recycle bin's
     // 30 days are over (ClientRecycleBinPurgeJob; until then a restore brings everything back), or at once for an
-    // erasure that has no bin (ClientService.DeleteAsync). A poll's send names nobody but by the link, and a poll's
+    // erasure that has no bin (EraseAsync with forgetHistory). A poll's send names nobody but by the link, and a poll's
     // answers name only an option: with the recipient forgotten, the adviser keeps their totals and nobody is in
     // them. Only rows still unlinked are touched: one a restore re-linked is left.
     //
@@ -173,8 +179,20 @@ public static class ClientDataEraser
 
     // Deletes everything in the maps AND the Clients row itself, in that order, so no window exists
     // where the client is gone but their rows still resolve.
-    public static async Task<ClientErasureReport> EraseAsync(IPRODbContext db, int clientId, CancellationToken ct = default, bool forgetHistory = false)
+    //
+    // 683 (audit 2026-11-26, D01-20): all of it or none of it, and only the named adviser's client. This ran as
+    // some thirty separate statements, safe only because the recycle bin wrapped it in its own transaction; a
+    // caller without one left a client half erased when a statement failed. It now opens a transaction when the
+    // caller has none (and joins the caller's when there is one). When agentUserId is given, the first statement
+    // looks for that adviser's client by that id and locks it; if it is not there, nothing is erased.
+    public static async Task<ClientErasureReport> EraseAsync(IPRODbContext db, int clientId, CancellationToken ct = default, bool forgetHistory = false, int? agentUserId = null)
     {
+        await using var ownTransaction = db.Database.CurrentTransaction == null ? await db.Database.BeginTransactionAsync(ct) : null;
+        if (agentUserId != null && !await IsClientOfAsync(db, clientId, agentUserId.Value, ct))
+        {
+            return new ClientErasureReport(clientId, Array.Empty<ClientErasureLine>(), Array.Empty<ClientErasureLine>(), Array.Empty<string>());
+        }
+
         var deleted = new List<ClientErasureLine>();
         var unlinked = new List<ClientErasureLine>();
 
@@ -230,7 +248,18 @@ public static class ClientDataEraser
         if (clientRows > 0) deleted.Add(new ClientErasureLine("Clients", clientRows));
         if (forgetHistory) await ForgetAsync(db, toForget, ct);
 
+        if (ownTransaction != null) await ownTransaction.CommitAsync(ct);
         return new ClientErasureReport(clientId, deleted, unlinked, blobs.Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+    }
+
+    // 683 (D01-20): is this client this adviser's? The row is locked, so it stays theirs until the erasure ends.
+    private static async Task<bool> IsClientOfAsync(IPRODbContext db, int clientId, int agentUserId, CancellationToken ct)
+    {
+        // A number written by this code: nothing from a request reaches the text.
+        var adviser = agentUserId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var found = await StringsAsync(db,
+            $"SELECT CAST(`Id` AS CHAR) FROM `Clients` WHERE `Id` = @clientId AND `AgentUserId` = {adviser} FOR UPDATE", clientId, ct);
+        return found.Count > 0;
     }
 
     private static async Task<bool> TableExistsAsync(IPRODbContext db, string table, CancellationToken ct)

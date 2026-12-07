@@ -38,6 +38,31 @@ public static class KeyRingVault
         return uri;
     }
 
+    // 683 (audit 2026-11-26, W10-13): a setting that is there but is not a key address (a typing mistake in the
+    // portal) printed one line and the app started with its keys unlocked, for as long as nobody read that line. Now
+    // the app does not start, as with an unsafe staging setting (StagingGuard): the mistake shows at once. No setting
+    // at all still means "not locked", on purpose.
+    public static Uri? KeyUriOrThrow(string? value)
+    {
+        var uri = KeyUri(value);
+        if (uri == null && !string.IsNullOrWhiteSpace(value))
+            throw new InvalidOperationException(
+                "Azure__DataProtectionKeyId is set but is not a Key Vault key address (https://<vault>.vault.azure.net/keys/<name>). " +
+                "The app does not start with a key ring it was told to lock and cannot: correct the setting, or remove it to run without the lock.");
+        return uri;
+    }
+
+    // 683 (W10-13): on App Service the whole key-ring block is skipped when the site name or the storage setting is
+    // missing, and nothing said so: no second copy, and no lock even with the vault setting there. One plain line for
+    // the container log (production keeps warnings only), null when there is nothing to say.
+    public static string? SkippedWarning(bool onAppService, string? siteName, string? storageSetting, string? vaultSetting)
+    {
+        if (!onAppService || (!string.IsNullOrWhiteSpace(siteName) && !string.IsNullOrWhiteSpace(storageSetting))) return null;
+        var missing = string.IsNullOrWhiteSpace(storageSetting) ? "Azure__StorageConnectionString" : "WEBSITE_SITE_NAME";
+        return $"[KeyRing] WARNING: {missing} is not set, so the key ring has no second copy in storage"
+            + (string.IsNullOrWhiteSpace(vaultSetting) ? "." : " and is NOT locked with Key Vault, although Azure__DataProtectionKeyId is set.");
+    }
+
     public static void Use(IDataProtectionBuilder dataProtection, Uri? keyUri, IKeyEncryptionKeyResolver vault)
     {
         if (keyUri == null)
@@ -125,25 +150,40 @@ public sealed class KeyRingLockService : BackgroundService
         return ring.LockPlainKeys(encryptor, key => KeyRingLocking.ReadByDataProtection(keys, key));
     }
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        RunAsync(attempt => attempt == 1 ? TimeSpan.FromSeconds(20) : RetryEvery, stoppingToken);
+
+    public static readonly string GaveUpLine =
+        $"[KeyRing] NOT locked with Key Vault: the lock step gave up after {Tries} tries. The keys stay as they were and keep working; " +
+        "it is tried again at the next start. The warnings above this line say why.";
+
+    // The tries, with the wait before each one given by the caller (a test waits no time). Returns the line written to
+    // the container log, or null when the app is stopping.
+    // 683 (audit 2026-11-26, KEY-8): two silent ends. A vault call that timed out is a cancelled call too, and was taken
+    // for the app stopping: the step ended on its first try with nothing said. And after the last try it ended with
+    // warnings only, no line saying the keys are still not locked.
+    public async Task<string?> RunAsync(Func<int, TimeSpan> waitBefore, CancellationToken stoppingToken)
     {
         for (var attempt = 1; attempt <= Tries; attempt++)
         {
             try
             {
-                await Task.Delay(attempt == 1 ? TimeSpan.FromSeconds(20) : RetryEvery, stoppingToken);
+                await Task.Delay(waitBefore(attempt), stoppingToken);
                 var report = LockNow();
-                if (report != null) Console.WriteLine(report.Line());
-                return;
+                var line = report?.Line() ?? "[KeyRing] nothing to lock: this app has no key ring of its own to lock with Key Vault.";
+                Console.WriteLine(line);
+                return line;
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
-                return;
+                return null;
             }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "681: the key ring could not be locked with Key Vault (try {Attempt} of {Tries}); the keys stay as they were and keep working", attempt, Tries);
             }
         }
+        Console.WriteLine(GaveUpLine);
+        return GaveUpLine;
     }
 }

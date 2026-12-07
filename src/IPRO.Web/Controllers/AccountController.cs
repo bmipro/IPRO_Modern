@@ -254,11 +254,9 @@ public class AccountController : Controller
                     : "Your new password is saved. Type your code to finish signing in.";
                 return twoStep.Next;
             }
-            var props = new AuthenticationProperties
-            {
-                IsPersistent = false,
-                ExpiresUtc = DateTimeOffset.UtcNow.AddHours(8)
-            };
+            // Decision 46 (2026-12-06): a sign-in of its own (8 hours, as before): its 24 hours begin now, whatever
+            // session this browser had open when the link was followed.
+            var props = PortalSignIn.Session(false);
             await SignInAgentAsync(user, props, twoStep.Stamp);
             // 683 (D02-04): signed in with the new password; a mark made under the old one is no mark any more.
             KnownBrowsers.Remember(HttpContext, new SignInAccount(SignInAccountKind.Adviser, user.Id), user.PasswordHash);

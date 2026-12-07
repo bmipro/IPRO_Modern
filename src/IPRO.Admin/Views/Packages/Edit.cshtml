@@ -71,9 +71,21 @@
     </div>
   </div>
   <div class="row g-3 mb-3">
-    <div class="col-md-6"><label class="form-label fw-semibold">PayPal Monthly Plan ID</label><input asp-for="PayPalMonthlyPlanId" class="form-control"/></div>
-    <div class="col-md-6"><label class="form-label fw-semibold">PayPal Annual Plan ID</label><input asp-for="PayPalAnnualPlanId" class="form-control"/></div>
+    @* Review fix (batch 24, A02-16): autocomplete off, so a reload (Firefox keeps typed boxes, not hidden fields) cannot put an old plan id back into a box beside a fresh hidden field. *@
+    <div class="col-md-6"><label class="form-label fw-semibold">PayPal Monthly Plan ID</label><input asp-for="PayPalMonthlyPlanId" class="form-control" autocomplete="off"/></div>
+    <div class="col-md-6"><label class="form-label fw-semibold">PayPal Annual Plan ID</label><input asp-for="PayPalAnnualPlanId" class="form-control" autocomplete="off"/></div>
   </div>
+  @{
+    // 683 (audit 2026-11-26, A02-16): what the two boxes above showed when this page was opened. A save that leaves a
+    // box as it was shown does not write the plan id back (PackagesController.PlanIdToSave), so a page opened before
+    // Create / Replace PayPal Plans cannot put the old plans back. After a refused save the first value is kept.
+    string ShownPlanId(string field, string? fromModel) =>
+        Context.Request.HasFormContentType && Context.Request.Form.TryGetValue(field, out var shownBefore)
+            ? shownBefore.ToString()
+            : (fromModel ?? string.Empty);
+  }
+  <input type="hidden" name="@IPRO.Admin.Controllers.PackagesController.ShownMonthlyPlanIdField" value="@ShownPlanId(IPRO.Admin.Controllers.PackagesController.ShownMonthlyPlanIdField, Model.PayPalMonthlyPlanId)" />
+  <input type="hidden" name="@IPRO.Admin.Controllers.PackagesController.ShownAnnualPlanIdField" value="@ShownPlanId(IPRO.Admin.Controllers.PackagesController.ShownAnnualPlanIdField, Model.PayPalAnnualPlanId)" />
   @{
     // 422b: a PayPal plan's price is FROZEN at creation. Editing the price here changes what the
     // site advertises and what invoices record, but subscribers keep being charged the plan's old

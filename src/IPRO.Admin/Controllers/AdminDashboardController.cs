@@ -21,20 +21,14 @@ public class AdminDashboardController : Controller
 
     public async Task<IActionResult> Index()
     {
-        var allAgents     = (await _agents.GetAllAsync()).ToList();
-        var allBillings   = (await _uow.Billings.GetAllAsync()).ToList();
-        var monthInvoices = (await _uow.Invoices.FindAsync(i =>
-                                i.IssuedAt >= DateTime.UtcNow.AddDays(-30) && i.IsPaid)).ToList();
-
-        ViewBag.TotalAgents    = allAgents.Count;
-        ViewBag.ActiveAgents   = allAgents.Count(a => a.IsActive);
-        ViewBag.ActiveSubs     = allBillings.Count(b => b.Status == BillingStatus.Active);
-        // Decision 44 (2026-12-06), 683 (B01-25): less what PayPal gave back in the same 30 days (refunds, chargebacks).
-        ViewBag.MonthRevenue   = monthInvoices.Sum(i => i.Total) - await PayPalSaleReversals.ReturnedSinceAsync(_db, DateTime.UtcNow.AddDays(-30));
+        // 683 (audit 2026-11-26, A01-25): the counts are the database's, and only the eight rows shown are read. Every
+        // adviser, every subscription and every paid invoice was loaded whole on each visit to this first page, to show
+        // four numbers and two short lists.
+        ViewBag.TotalAgents    = await _db.AgentUsers.AsNoTracking().CountAsync();
+        ViewBag.ActiveAgents   = await _db.AgentUsers.AsNoTracking().CountAsync(a => a.IsActive);
+        ViewBag.ActiveSubs     = await _db.Billings.AsNoTracking().CountAsync(b => b.Status == BillingStatus.Active);
         ViewBag.TotalClients   = await _uow.Clients.CountAsync();
-        ViewBag.RecentAgents   = allAgents.OrderByDescending(a => a.CreatedAt).Take(8).ToList();
-        ViewBag.RecentInvoices = (await _uow.Invoices.FindAsync(i => i.IsPaid))
-                                  .OrderByDescending(i => i.IssuedAt).Take(8).ToList();
+        ViewBag.RecentAgents   = await _db.AgentUsers.AsNoTracking().OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id).Take(8).ToListAsync();
 
         // 453 (2026-09-02): support requests are the first thing on the dashboard, so a ticket
         // cannot wait unnoticed on its own page. Unanswered ones first, then the longest-waiting.
@@ -51,6 +45,15 @@ public class AdminDashboardController : Controller
 
         if (User.HasClaim("Role", AdminRoles.SuperAdmin))
         {
+            // Decision 47 (2026-12-06), 683 (A02-19): the revenue tile and the recent invoices are the company's books,
+            // so they are worked out and shown for the Super Admin role only (the view leaves them out for others).
+            // 683 (A01-25): the tile is Revenue's own "Net revenue" for the last 30 days (RevenueFigures): credit notes
+            // come off and the sandbox test packages are left out. It summed every paid invoice, test packages included,
+            // and took off PayPal's refunds only (decision 44), so it did not agree with the report.
+            ViewBag.MonthRevenue   = await RevenueFigures.NetSinceAsync(_db, DateTime.UtcNow.AddDays(-30), DateTime.UtcNow);
+            ViewBag.RecentInvoices = await _db.Invoices.AsNoTracking().Where(i => i.IsPaid)
+                                  .OrderByDescending(i => i.IssuedAt).ThenByDescending(i => i.Id).Take(8).ToListAsync();
+
             // 532: Refer a Friend -- the exceptions only (the owner's "Needs attention" count), and rewards ready
             // to refund at PayPal.
             ViewBag.ReferralsNeedingAttention = await ReferralProgram.NeedingAttention(_db).CountAsync();

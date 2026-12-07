@@ -246,7 +246,12 @@ public static class BuilderBeta
     public static async Task<State> StateAsync(IPRODbContext db, AgentWebsite site, DateTime now)
     {
         var beta = await FindAsync(db, site.AgentUserId);
-        var hasDraft = beta?.LastOpenedAt is { } opened && opened > now.AddDays(-KeepDays);
+        // 683 (audit 2026-11-26, W09-16): and the builder was really given the site at least once. LastOpenedAt is
+        // set when the pass is traded for a session, before any hand-over is made, so an opening that was refused
+        // ("cannot be opened in the new builder yet") left the card offering "Continue my draft" and "Start again"
+        // for a draft that does not exist.
+        var hasDraft = beta?.LastOpenedAt is { } opened && opened > now.AddDays(-KeepDays)
+            && await db.WebsiteBuilderHandovers.AsNoTracking().AnyAsync(h => h.AgentWebsiteId == site.Id && h.IssuedBy == CustomerIssuer);
         var latest = await SiteHandoverService.LatestAsync(db, site.Id);
         WebsiteBuilderHandover? open = null;
         if (hasDraft && latest != null && latest.IssuedBy == CustomerIssuer && !await IsSpentAsync(db, site.Id, latest.HandoverId))

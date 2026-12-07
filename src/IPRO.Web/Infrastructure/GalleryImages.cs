@@ -41,7 +41,29 @@ public static class GalleryImages
         using var codec = SKCodec.Create(data);
         if (codec == null) return null;
         var (width, height) = (codec.Info.Width, codec.Info.Height);
-        return IPRO.Business.SiteImport.ImageDimensions.WithinCap(width, height) ? null : (width, height);
+        return WithinSizeCap(codec, original) ? null : (width, height);
+    }
+
+    // 683 (audit 2026-11-26, W11-07): the 40-megapixel cap is for a picture that is read whole. A baseline JPEG
+    // (what a phone or a camera saves) is read already made smaller (a half, a quarter or an eighth, ReadSize
+    // below), line by line, so what it holds in memory is that reduced size, never its own: a 48 or 50 megapixel
+    // photo from a current phone (8,160 x 6,120) is read at 2,040 x 1,530, which is nothing, and it was refused
+    // "for its megapixels" all the same. For such a JPEG only the 12,000 pixels a side stand (at most 144
+    // megapixels, read at 3,000 x 3,000 or less: 36 MB), and the cap on what is really held (MaxDecodedPixels) is
+    // checked as for every picture. Every other format keeps both caps, and so does a PROGRESSIVE JPEG (or any
+    // JPEG that is not one baseline scan, or whose header cannot be followed): the reader must hold all of a
+    // progressive picture at its full size before it can make it smaller, so 144 megapixels of one would take
+    // several hundred MB of the shared server (ImageDimensions.IsSingleScanBaselineJpeg).
+    private static bool WithinSizeCap(SKCodec codec, byte[] original)
+    {
+        var (width, height) = (codec.Info.Width, codec.Info.Height);
+        if (IPRO.Business.SiteImport.ImageDimensions.WithinCap(width, height)) return true;
+        if (codec.EncodedFormat != SKEncodedImageFormat.Jpeg) return false;
+        if (!IPRO.Business.SiteImport.ImageDimensions.IsSingleScanBaselineJpeg(original)) return false;
+        if (width <= 0 || height <= 0) return false;
+        if (width > IPRO.Business.SiteImport.ImageDimensions.MaxDimension || height > IPRO.Business.SiteImport.ImageDimensions.MaxDimension) return false;
+        var read = ReadSize(codec);
+        return (long)read.Width * read.Height < (long)width * height && WithinDecodeCap(read);
     }
 
     // 683 (audit 2026-11-26, DAT-10): and what reading it would take. A JPEG (and a WebP) is read already made
@@ -59,7 +81,7 @@ public static class GalleryImages
         using var codec = SKCodec.Create(data);
         if (codec == null || codec.FrameCount > 1) return null;   // an animation is kept as it came, never read
         var (width, height) = (codec.Info.Width, codec.Info.Height);
-        if (width <= 0 || height <= 0 || !IPRO.Business.SiteImport.ImageDimensions.WithinCap(width, height)) return null;
+        if (width <= 0 || height <= 0 || !WithinSizeCap(codec, original)) return null;
         return WithinDecodeCap(ReadSize(codec))
             ? null
             : $"{width:N0} x {height:N0} pixels: a picture of this kind cannot be made smaller as it is read, so it may have at most {MaxDecodedPixels / 1_000_000} megapixels; save it as a JPG, or make it smaller";
@@ -100,7 +122,7 @@ public static class GalleryImages
     }
 
     public static string TooLargeText((int Width, int Height) size) =>
-        $"{size.Width:N0} x {size.Height:N0} pixels: at most {IPRO.Business.SiteImport.ImageDimensions.MaxDimension:N0} a side and {IPRO.Business.SiteImport.ImageDimensions.MaxPixels / 1_000_000} megapixels";
+        $"{size.Width:N0} x {size.Height:N0} pixels: at most {IPRO.Business.SiteImport.ImageDimensions.MaxDimension:N0} a side and {IPRO.Business.SiteImport.ImageDimensions.MaxPixels / 1_000_000} megapixels (only a JPG photo as a phone or camera saves it may have more; one saved as \"progressive\" may not)";
 
     // Null when the bytes are not an image this can read, or one beyond the pixel cap; the caller refuses the upload.
     public static Photo? Process(byte[] original)
@@ -114,7 +136,7 @@ public static class GalleryImages
         var sourceHeight = codec.Info.Height;
         if (sourceWidth <= 0 || sourceHeight <= 0) return null;
         // 678 (audit E-2): never decoded past the cap, here or in GalleryTileBackfill.
-        if (!IPRO.Business.SiteImport.ImageDimensions.WithinCap(sourceWidth, sourceHeight)) return null;
+        if (!WithinSizeCap(codec, original)) return null;
 
         if (codec.FrameCount > 1)
         {

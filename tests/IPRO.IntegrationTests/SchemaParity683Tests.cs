@@ -627,6 +627,8 @@ public class SchemaParity683Tests
             "A start-up step adds the uniqueness the model does not declare: a duplicate the tests accept is refused in production (TODO 723)."),
         ("unique index agentwebsites(agentuserid): production only",
             "683 W12-05: EnsureAgentWebsitePerAdviserAsync adds it; the model leaves it out because tests seed two websites for one adviser on purpose."),
+        ("unique index googlecalendarconnections(agentuserid): production only",
+            "683 D03-11: GoogleConnectionSchema.EnsureOnePerAdviserAsync adds it when no adviser has two connections; the model leaves it out, as for agentwebsites."),
         ("unique index aiusagedailylogs(date): production only",
             "A start-up step adds the uniqueness the model does not declare: a duplicate the tests accept is refused in production (TODO 723)."),
         ("unique index billingrules(packagename(191)): production only",

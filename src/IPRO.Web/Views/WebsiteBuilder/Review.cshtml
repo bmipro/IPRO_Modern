@@ -73,6 +73,13 @@
               {
                 <div class="small text-muted mt-1">Kept from the page editor, at the end of the page: @string.Join(", ", kept.Select(g => SiteImportPlan.Named(g.BlockType, g.Title))).</div>
               }
+              @* 683 (audit 2026-11-26, W09-05): a section that publishing takes off the page is named. Only the kept ones
+                 were listed, so a page that lost its calculator read "Updated with your changes." and nothing more. *@
+              @if (item.Change == PageChange.Replaced && item.SectionsGoing.Any(g => !g.Kept))
+              {
+                var removed = item.SectionsGoing.Where(g => !g.Kept).ToList();
+                <div class="small text-danger mt-1">Removed from this page: @string.Join(", ", removed.Select(g => SiteImportPlan.Named(g.BlockType, g.Title))). @(removed.All(g => g.RemovedInBuilder) ? "You took " + (removed.Count == 1 ? "it" : "them") + " out in the builder." : "What you sent does not have " + (removed.Count == 1 ? "it" : "them") + ".")</div>
+              }
               @foreach (var note in item.SettingsLost.Concat(item.MoveNotes).Concat(item.BoxNotes))
               {
                 <div class="small text-muted mt-1">@note</div>

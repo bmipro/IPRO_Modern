@@ -1023,6 +1023,12 @@ public class ClientsController : Controller
             TempData["Error"] = ContactImporter.EmptyFileMessage;
             return RedirectToAction(nameof(Index));
         }
+        // 683 (audit 2026-11-26, W02-23): a file with no Email column is said as such, not "0 imported, 312 skipped".
+        if (result.Messages.Contains(ContactImporter.NoEmailColumnMessage))
+        {
+            TempData["Error"] = ContactImporter.NoEmailColumnMessage;
+            return RedirectToAction(nameof(Index));
+        }
         var limitStatus = await GetContactLimitStatusAsync();
         var remainingSlots = limitStatus.IsUnlimited ? int.MaxValue : Math.Max(0, limitStatus.Remaining);
         if (remainingSlots <= 0)
@@ -1044,22 +1050,36 @@ public class ClientsController : Controller
         // 683 (W02-04): a row with a value too long for its field is left out and named, not the end of the import.
         var tooLong = 0;
         string? firstTooLong = null;
+        // 683 (audit 2026-11-26, W02-23): why each skipped row was skipped. The result said "312 skipped" and no more,
+        // so an adviser whose import did nothing could not tell what to change in the file.
+        var noName = 0;
+        var alreadyThere = 0;
+        var badEmail = 0;
+        var overLimit = 0;
 
         foreach (var client in result.Clients)
         {
             NormalizeClient(client);
             if (string.IsNullOrWhiteSpace(client.FirstName) ||
                 string.IsNullOrWhiteSpace(client.LastName) ||
-                string.IsNullOrWhiteSpace(client.Email) ||
-                seenEmails.Contains(IPRO.Utility.CanonicalEmail.Canonical(client.Email)))
+                string.IsNullOrWhiteSpace(client.Email))
             {
                 skipped++;
+                noName++;
+                continue;
+            }
+
+            if (seenEmails.Contains(IPRO.Utility.CanonicalEmail.Canonical(client.Email)))
+            {
+                skipped++;
+                alreadyThere++;
                 continue;
             }
 
             if (!ClientFieldLimits.LooksLikeEmail(client.Email))
             {
                 skipped++;
+                badEmail++;
                 continue;
             }
 
@@ -1073,6 +1093,7 @@ public class ClientsController : Controller
             if (toImport.Count >= remainingSlots)
             {
                 skipped++;
+                overLimit++;
                 continue;
             }
 
@@ -1098,8 +1119,21 @@ public class ClientsController : Controller
         var tooLongNote = tooLong == 0 ? "" : $" {tooLong} left out because a value is too long for its field (the first: {firstTooLong}) Shorten it in the file and import again.";
         // 683 (audit 2026-11-26, U01-22): the rows the import could not read, or read only in part, are named.
         var rowNotes = result.Messages.Count == 0 ? "" : " " + string.Join(" ", result.Messages.Take(3)) + (result.Messages.Count > 3 ? $" ({result.Messages.Count - 3} more rows like these.)" : "");
-        TempData["Success"] = $"Import complete: {toImport.Count} imported, {skipped} skipped, {result.Errors} errors.{optOutNote}{limitNote}{tooLongNote}{rowNotes}";
+        var skipNote = ImportSkipNote(result.Skipped, noName, alreadyThere, badEmail, overLimit);
+        TempData["Success"] = $"Import complete: {toImport.Count} imported, {skipped} skipped, {result.Errors} errors.{skipNote}{optOutNote}{limitNote}{tooLongNote}{rowNotes}";
         return RedirectToAction(nameof(Index));
+    }
+
+    // 683 (audit 2026-11-26, W02-23): the reasons behind the import's "skipped" count, in the adviser's words.
+    internal static string ImportSkipNote(int noEmail, int noName, int alreadyThere, int badEmail, int overLimit)
+    {
+        var reasons = new List<string>();
+        if (noEmail > 0) reasons.Add($"{noEmail} with no email address");
+        if (noName > 0) reasons.Add($"{noName} with no first name or no last name");
+        if (alreadyThere > 0) reasons.Add($"{alreadyThere} already among your clients, or in the file twice");
+        if (badEmail > 0) reasons.Add($"{badEmail} with an email address that is not valid");
+        if (overLimit > 0) reasons.Add($"{overLimit} over your package's contact limit");
+        return reasons.Count == 0 ? "" : " Skipped: " + string.Join("; ", reasons) + ".";
     }
 
     public async Task<IActionResult> ExportCsv()

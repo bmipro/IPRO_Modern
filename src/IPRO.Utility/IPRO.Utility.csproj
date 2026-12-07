@@ -16,11 +16,6 @@
     <ProjectReference Include="..\IPRO.Entities\IPRO.Entities.csproj" />
   </ItemGroup>
   <ItemGroup>
-  <PackageReference Include="Hangfire.AspNetCore" />
-  <PackageReference Include="Hangfire.Core" />
-  <!-- keep your other PackageReference + ProjectReference lines -->
-</ItemGroup>
-  <ItemGroup>
     <InternalsVisibleTo Include="IPRO.IntegrationTests" />
   </ItemGroup>
 </Project>

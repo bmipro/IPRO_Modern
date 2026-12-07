@@ -16,6 +16,8 @@ public class GoogleCalendarSyncJob
     // ExternalCalendarEvents.Title and both GoogleEventId columns, as StartupSchemaRepair makes them (S01-06).
     public const int ExternalTitleLength = 500;
     public const int GoogleEventIdLength = 255;
+    // 683 (S01-25): how many listed event ids one look-up asks about.
+    public const int EventLookupChunk = 500;
 
     private readonly IPRODbContext _db;
     private readonly IGoogleCalendarService _googleCalendar;
@@ -355,6 +357,34 @@ public class GoogleCalendarSyncJob
             return;
         }
 
+        // 683 (audit 2026-11-26, S01-25): the follow-ups and the copies the listed events belong to are read up
+        // front, a few hundred ids at a time, and matched in memory. Each listed event cost one question for its
+        // follow-up and one for its copy: a reconnect (the full read, every instance for 13 months) of a calendar
+        // with 5,000 entries asked 10,000 questions one after another inside the 15-minute job, and every other
+        // adviser's sync waited behind it. Ids are matched without regard to case, as the database matched them.
+        var listedIds = result.Events
+            .Select(e => e.GoogleEventId)
+            .Where(id => id.Length <= GoogleEventIdLength)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var followUpsByEvent = new Dictionary<string, ClientFollowUp>(StringComparer.OrdinalIgnoreCase);
+        var copiesByEvent = new Dictionary<string, ExternalCalendarEvent>(StringComparer.OrdinalIgnoreCase);
+        foreach (var ids in listedIds.Chunk(EventLookupChunk))
+        {
+            var chunk = ids.ToList();   // a List: EF Core 8 cannot translate Contains on an array under C# 14
+            var followUps = await _db.ClientFollowUps
+                .Include(f => f.Client)
+                .Where(f => f.Client.AgentUserId == connection.AgentUserId && f.GoogleEventId != null && chunk.Contains(f.GoogleEventId))
+                .OrderBy(f => f.Id)
+                .ToListAsync();
+            foreach (var followUp in followUps) followUpsByEvent.TryAdd(followUp.GoogleEventId!, followUp);
+            var copies = await _db.ExternalCalendarEvents
+                .Where(e => e.AgentUserId == connection.AgentUserId && chunk.Contains(e.GoogleEventId))
+                .OrderBy(e => e.Id)
+                .ToListAsync();
+            foreach (var copy in copies) copiesByEvent.TryAdd(copy.GoogleEventId, copy);
+        }
+
         foreach (var googleEvent in result.Events)
         {
             // 683 (S01-06): what Google sends is cut to what iPro's columns hold. A title longer than a follow-up's
@@ -364,9 +394,7 @@ public class GoogleCalendarSyncJob
             // full title; iPro shows it cut. An id longer than the column cannot be cut: that one event is left out.
             if (googleEvent.GoogleEventId.Length > GoogleEventIdLength) continue;
 
-            var linkedFollowUp = await _db.ClientFollowUps
-                .Include(f => f.Client)
-                .FirstOrDefaultAsync(f => f.Client.AgentUserId == connection.AgentUserId && f.GoogleEventId == googleEvent.GoogleEventId);
+            followUpsByEvent.TryGetValue(googleEvent.GoogleEventId, out var linkedFollowUp);
 
             if (linkedFollowUp != null)
             {
@@ -385,14 +413,14 @@ public class GoogleCalendarSyncJob
                 continue;
             }
 
-            var externalEvent = await _db.ExternalCalendarEvents
-                .FirstOrDefaultAsync(e => e.AgentUserId == connection.AgentUserId && e.GoogleEventId == googleEvent.GoogleEventId);
+            copiesByEvent.TryGetValue(googleEvent.GoogleEventId, out var externalEvent);
 
             if (googleEvent.IsCancelled)
             {
                 if (externalEvent != null)
                 {
                     _db.ExternalCalendarEvents.Remove(externalEvent);
+                    copiesByEvent.Remove(googleEvent.GoogleEventId);
                 }
                 continue;
             }
@@ -404,7 +432,7 @@ public class GoogleCalendarSyncJob
 
             if (externalEvent == null)
             {
-                await _db.ExternalCalendarEvents.AddAsync(new ExternalCalendarEvent
+                var added = new ExternalCalendarEvent
                 {
                     AgentUserId = connection.AgentUserId,
                     GoogleEventId = googleEvent.GoogleEventId,
@@ -412,7 +440,9 @@ public class GoogleCalendarSyncJob
                     StartAt = startAt,
                     EndAt = endAt,
                     LastSyncedAt = DateTime.UtcNow
-                });
+                };
+                await _db.ExternalCalendarEvents.AddAsync(added);
+                copiesByEvent[googleEvent.GoogleEventId] = added;   // S01-25: listed twice in one read, it is still one copy
             }
             else
             {

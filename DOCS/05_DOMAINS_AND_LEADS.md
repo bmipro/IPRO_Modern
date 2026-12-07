@@ -537,7 +537,7 @@ Super Admin can also review notification delivery and blocked spam/bot attempts 
 
 ## Anti-Spam Protection
 
-Public contact and newsletter forms include a math captcha, a hidden honeypot field, and a minimum-fill-time check. A submission that fails any of these is never shown to the visitor as an error beyond a generic message, and no lead is created — but IPRO records the blocked attempt (reason, domain, page, and IP address only, never the submitted name/email/message) so Super Admin can review volume and patterns. The public contact form endpoint also has a dedicated rate limit separate from ordinary page browsing.
+Public contact and newsletter forms include a math captcha, a hidden honeypot field, and a minimum-fill-time check. A submission that fails any of these is never shown to the visitor as an error beyond a generic message, and no lead is created — but IPRO records the blocked attempt (reason, domain, page, and IP address only, never the submitted name/email/message) so Super Admin can review volume and patterns. The public contact form endpoint also has a dedicated rate limit separate from ordinary page browsing: one visitor address may send 10 form posts in 5 minutes, on all iPro websites together (3 until 2026-12; a seminar room on one Wi-Fi reached it). Past that the visitor sees a page asking them to wait and try again in a few minutes. The record of a blocked attempt, with its IP address, is deleted after 90 days.
 
 The honeypot is a hidden decoy field that real visitors never see or fill. Some browsers can still autofill hidden form fields based on field naming, so the decoy field is deliberately named and structured to avoid common autofill triggers.
 

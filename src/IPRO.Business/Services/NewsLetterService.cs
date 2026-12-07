@@ -131,6 +131,16 @@ public class NewsLetterService : INewsLetterService
                 return new ScheduleSendResult(null, false);
             }
 
+            // 683 (audit 2026-11-26, L01-19): the audience is checked before it is stored. "Selected clients" has no
+            // screen and no list behind it, and a category or a client is this adviser's own or it is nothing: such a
+            // send used to be recorded with whatever ids were posted (another adviser's among them) and a label that
+            // did not say who would be mailed. The Send screen refuses these too (NewsletterSendRules); this is the
+            // same rule for anything else that calls the service.
+            if (!await AudienceIsTheAdvisersAsync(audienceType, agentId, clientCategoryId, clientId))
+            {
+                return new ScheduleSendResult(null, false);
+            }
+
             var categoryId = audienceType == NewsLetterAudienceType.AccountType ? clientCategoryId : null;
             var oneClientId = audienceType == NewsLetterAudienceType.IndividualClient ? clientId : null;
             var now = DateTime.UtcNow;
@@ -471,6 +481,18 @@ public class NewsLetterService : INewsLetterService
         var article = await _uow.NewsLetterArticles.GetByIdAsync(articleId);
         if (article != null) { _uow.NewsLetterArticles.Remove(article); await _uow.SaveChangesAsync(); }
     }
+
+    // 683 (L01-19): all subscribers; or one account type of this adviser's; or one client of theirs. Nothing else.
+    private async Task<bool> AudienceIsTheAdvisersAsync(NewsLetterAudienceType audienceType, int agentId, int? clientCategoryId, int? clientId) =>
+        audienceType switch
+        {
+            NewsLetterAudienceType.AllSubscribers => true,
+            NewsLetterAudienceType.AccountType => clientCategoryId.HasValue
+                && await _db.ClientCategories.AsNoTracking().AnyAsync(c => c.Id == clientCategoryId.Value && c.AgentUserId == agentId),
+            NewsLetterAudienceType.IndividualClient => clientId.HasValue
+                && await _db.Clients.AsNoTracking().AnyAsync(c => c.Id == clientId.Value && c.AgentUserId == agentId),
+            _ => false
+        };
 
     private async Task<string> GetAudienceLabelAsync(NewsLetterAudienceType audienceType, int agentId, int? clientCategoryId, int? clientId)
     {

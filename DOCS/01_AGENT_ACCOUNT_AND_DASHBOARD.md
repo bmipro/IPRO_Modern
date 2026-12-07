@@ -4,9 +4,11 @@
 
 1. Open the Agent Portal.
 2. Enter the assigned username and password.
-3. Tick **Remember me** only on a private device: it keeps you signed in on it for 7 days from signing in, even after closing the browser (otherwise 8 hours).
+3. Tick **Remember me** only on a private device: it keeps you signed in on it for 7 days from signing in, even after closing the browser (otherwise 8 hours without use).
 4. Click **Sign In**.
 5. If this is the first login, create a new password when prompted.
+
+However much you use iPro, a sign-in ends 24 hours after you signed in (7 days with **Remember me**): the next page you open is the sign-in page, and you sign in again. Save a long piece of work before the day is over.
 
 If the login fails, verify the username and password. Super Admin can reset the password and require another password change.
 

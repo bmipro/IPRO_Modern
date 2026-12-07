@@ -22,11 +22,48 @@ public static class DatabaseDump
 {
     private const int BatchRows = 200;
 
+    // 683 (audit 2026-11-26, DAT-11): one INSERT statement also ends at about this many bytes. A batch was 200 rows
+    // whatever their size, and 200 long rows (website pages, newsletters, the recycle bin's snapshots) made one
+    // statement larger than the restore will take (the mysql client and the server each refuse a statement over
+    // their max_allowed_packet; 16 MB is a common setting), which would only be found on the day of a restore.
+    // A single row larger than this still goes out, alone in its statement.
+    public const int BatchBytes = 1024 * 1024;
+
     public static async Task<DatabaseDumpSummary> WriteAsync(IPRODbContext db, TextWriter writer)
     {
         var connection = db.Database.GetDbConnection();
-        if (connection.State != ConnectionState.Open) await connection.OpenAsync();
+        await ConnectionReopen.OpenAsync(connection);   // 683 (DRV-1): a broken connection is closed first
 
+        // 683 (audit 2026-11-26, D01-13, S01-24): every table is read as the database stood at ONE moment. Each
+        // table was read by its own statement, so a client saved while the dump ran could be in the file without
+        // their adviser's row, or an invoice without its lines. One read-only transaction with a consistent
+        // snapshot (what mysqldump --single-transaction does) gives every SELECT below the same moment and locks
+        // nothing. It ends in the finally below; a table whose structure changes while the dump runs (a release
+        // starting at that minute) makes MySQL refuse the read, the dump fails and the job's retry takes it again.
+        var ownSnapshot = db.Database.CurrentTransaction == null;
+        if (ownSnapshot)
+        {
+            await ExecuteAsync(connection, "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+            await ExecuteAsync(connection, SnapshotStatement);
+        }
+        try
+        {
+            return await WriteTablesAsync(connection, writer);
+        }
+        finally
+        {
+            if (ownSnapshot)
+            {
+                // Nothing was written, so there is nothing to keep: the snapshot is let go.
+                try { await ExecuteAsync(connection, "ROLLBACK"); } catch (Exception) { /* the connection is gone; so is the snapshot */ }
+            }
+        }
+    }
+
+    public const string SnapshotStatement = "START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY";
+
+    private static async Task<DatabaseDumpSummary> WriteTablesAsync(DbConnection connection, TextWriter writer)
+    {
         var databaseName = Convert.ToString(await ScalarAsync(connection, "SELECT DATABASE()")) ?? string.Empty;
         var tables = (await StringsAsync(connection,
                 "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME"))
@@ -80,24 +117,33 @@ public static class DatabaseDump
 
         long rows = 0;
         var inBatch = 0;
+        long batchBytes = 0;
         var line = new StringBuilder();
         while (await reader.ReadAsync())
         {
             line.Clear();
-            line.Append(inBatch == 0 ? header + "\n(" : ",\n(");
+            line.Append('(');
             for (var i = 0; i < reader.FieldCount; i++)
             {
                 if (i > 0) line.Append(", ");
                 line.Append(reader.IsDBNull(i) ? "NULL" : Literal(reader.GetValue(i)));
             }
             line.Append(')');
-            await writer.WriteAsync(line.ToString());
-            rows++;
-            if (++inBatch == BatchRows)
+            var values = line.ToString();
+            var rowBytes = Encoding.UTF8.GetByteCount(values);
+
+            // 683 (DAT-11): the statement ends at 200 rows, or before the row that would take it past BatchBytes.
+            if (inBatch > 0 && (inBatch == BatchRows || batchBytes + rowBytes > BatchBytes))
             {
                 await writer.WriteLineAsync(";");
                 inBatch = 0;
+                batchBytes = 0;
             }
+            await writer.WriteAsync(inBatch == 0 ? header + "\n" : ",\n");
+            await writer.WriteAsync(values);
+            rows++;
+            inBatch++;
+            batchBytes += rowBytes;
         }
         if (inBatch > 0) await writer.WriteLineAsync(";");
         return rows;
@@ -145,6 +191,13 @@ public static class DatabaseDump
             }
         }
         return builder.ToString();
+    }
+
+    private static async Task ExecuteAsync(DbConnection connection, string sql)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync();
     }
 
     private static async Task<object?> ScalarAsync(DbConnection connection, string sql)

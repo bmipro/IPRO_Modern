@@ -324,7 +324,8 @@ public static class BuilderImportService
         }
 
         var plan = SiteImportPlan.Build(package.Template, urls, site, pages, removePageIds ?? new HashSet<int>(), handedOver, keepPageIds, problems,
-            rowBySlug, changed, logoChanged, carried, SiteHandoverService.HostSections(handover), keepSectionIds, labels, movedFrom, sectionsThen);
+            rowBySlug, changed, logoChanged, carried, SiteHandoverService.HostSections(handover), keepSectionIds, labels, movedFrom, sectionsThen,
+            logoAtHandover: handover?.LogoUrl);
         return new PlanResult(package, plan, site, handover);
     }
 
@@ -785,20 +786,31 @@ public static class BuilderImportService
         var site = await db.AgentWebsites.AsNoTracking().FirstOrDefaultAsync(w => w.Id == import.AgentWebsiteId);
         var mine = StoredImages(import).Where(i => i.Created).ToList();
         // Other packages of this site that link the same image (they arrived with identical bytes).
-        var others = await db.WebsiteBuilderImports
-            .Where(i => i.AgentWebsiteId == import.AgentWebsiteId && i.Id != import.Id
-                        && (i.Status == WebsiteBuilderImportStatus.Pending || i.Status == WebsiteBuilderImportStatus.Applied
-                            || i.Status == WebsiteBuilderImportStatus.Preview))
-            .OrderBy(i => i.Id)
-            .ToListAsync();
+        // 683 (audit 2026-11-26, W09-02): only each one's id and picture list are read, and each list is parsed once.
+        // This used to load every such package whole and tracked (its template and its kept copy of the site, a
+        // whole site each) and parse each list again for every picture, inside the hold on the site's row: a site
+        // published forty times read forty sites to drop one look.
+        var others = (await db.WebsiteBuilderImports.AsNoTracking()
+                .Where(i => i.AgentWebsiteId == import.AgentWebsiteId && i.Id != import.Id
+                            && (i.Status == WebsiteBuilderImportStatus.Pending || i.Status == WebsiteBuilderImportStatus.Applied
+                                || i.Status == WebsiteBuilderImportStatus.Preview))
+                .OrderBy(i => i.Id)
+                .Select(i => new { i.Id, i.AssetMapJson })
+                .ToListAsync())
+            .Select(other => new OtherPackage(other.Id, ParseStoredImages(other.AssetMapJson)))
+            .ToList();
+        var inherited = new List<OtherPackage>();
 
         foreach (var image in mine)
         {
-            var heir = others.FirstOrDefault(other => StoredImages(other).Any(i => i.Url == image.Url));
+            var heir = others.FirstOrDefault(other => other.Images.Any(i => i.Url == image.Url));
             if (heir != null)
             {
-                heir.AssetMapJson = JsonSerializer.Serialize(StoredImages(heir)
-                    .Select(i => i.Url == image.Url ? i with { Created = true, MediaAssetId = image.MediaAssetId } : i).ToList());
+                for (var at = 0; at < heir.Images.Count; at++)
+                {
+                    if (heir.Images[at].Url == image.Url) heir.Images[at] = heir.Images[at] with { Created = true, MediaAssetId = image.MediaAssetId };
+                }
+                if (!inherited.Contains(heir)) inherited.Add(heir);
                 continue;
             }
             if (site != null && string.Equals(site.LogoUrl, image.Url, StringComparison.Ordinal)) continue;
@@ -814,7 +826,22 @@ public static class BuilderImportService
             db.WebsiteMediaAssets.Remove(asset);
             freed.Add(asset.BlobUrl);
         }
+
+        // 683 (W09-02): only a package that inherits a picture is loaded, to have its list written by the caller's save.
+        foreach (var heir in inherited)
+        {
+            var row = await db.WebsiteBuilderImports.FirstOrDefaultAsync(i => i.Id == heir.Id);
+            if (row != null) row.AssetMapJson = JsonSerializer.Serialize(heir.Images);
+        }
         return freed;
+    }
+
+    private sealed record OtherPackage(int Id, List<StoredImage> Images);
+
+    private static List<StoredImage> ParseStoredImages(string? assetMapJson)
+    {
+        try { return JsonSerializer.Deserialize<List<StoredImage>>(assetMapJson ?? "[]") ?? new List<StoredImage>(); }
+        catch (JsonException) { return new List<StoredImage>(); }
     }
 
     // ---- the look ----

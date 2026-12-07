@@ -40,6 +40,8 @@ namespace IPRO.IntegrationTests;
 public class RateLimitByAction582Tests : IClassFixture<RateLimitByAction582Tests.Servers>
 {
     private const string Lead = "PublicWebsiteController.SubmitLead (";
+    // Decision 49 (2026-12-06, W07-20): the public forms take 10 posts in 5 minutes per visitor address (it was 3).
+    private const int FormPosts = 10;
     private static int _visitors;
     private readonly Servers _servers;
 
@@ -54,10 +56,10 @@ public class RateLimitByAction582Tests : IClassFixture<RateLimitByAction582Tests
     // ---- the public forms ------------------------------------------------------------------------------
 
     [Fact]
-    public async Task An_honest_visitor_gets_through_and_the_fourth_post_in_five_minutes_does_not()
+    public async Task An_honest_visitor_gets_through_and_the_eleventh_post_in_five_minutes_does_not()
     {
         var visitor = NewVisitor();
-        for (var i = 0; i < 3; i++)
+        for (var i = 0; i < FormPosts; i++)
             Assert.Contains(Lead, await ReachedAsync(_servers.Web, HttpMethod.Post, "/PublicWebsite/SubmitLead", visitor));
 
         var refused = await SendAsync(_servers.Web, HttpMethod.Post, "/PublicWebsite/SubmitLead", visitor);
@@ -105,24 +107,24 @@ public class RateLimitByAction582Tests : IClassFixture<RateLimitByAction582Tests
         // The spelling really reaches the action (otherwise there would be nothing to limit).
         Assert.Contains(Lead, await ReachedAsync(_servers.Web, HttpMethod.Post, Spell(spelling, 0), NewVisitor()));
 
-        // On its own: three, then refused.
+        // On its own: the allowance (ten), then refused.
         var visitor = NewVisitor();
-        for (var i = 1; i <= 3; i++)
+        for (var i = 1; i <= FormPosts; i++)
             Assert.Contains(Lead, await ReachedAsync(_servers.Web, HttpMethod.Post, Spell(spelling, i), visitor));
-        Assert.Equal(HttpStatusCode.TooManyRequests, (await SendAsync(_servers.Web, HttpMethod.Post, Spell(spelling, 4), visitor)).Status);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await SendAsync(_servers.Web, HttpMethod.Post, Spell(spelling, FormPosts + 1), visitor)).Status);
 
-        // After three on the usual address it is no second allowance either.
+        // After the allowance on the usual address it is no second allowance either.
         var other = NewVisitor();
-        for (var i = 0; i < 3; i++)
+        for (var i = 0; i < FormPosts; i++)
             Assert.Contains(Lead, await ReachedAsync(_servers.Web, HttpMethod.Post, "/PublicWebsite/SubmitLead", other));
-        Assert.Equal(HttpStatusCode.TooManyRequests, (await SendAsync(_servers.Web, HttpMethod.Post, Spell(spelling, 5), other)).Status);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await SendAsync(_servers.Web, HttpMethod.Post, Spell(spelling, FormPosts + 2), other)).Status);
     }
 
     [Fact]
     public async Task Each_form_keeps_its_own_allowance_as_before()
     {
         var visitor = NewVisitor();
-        for (var i = 0; i < 3; i++) await ReachedAsync(_servers.Web, HttpMethod.Post, "/PublicWebsite/SubmitLead", visitor);
+        for (var i = 0; i < FormPosts; i++) await ReachedAsync(_servers.Web, HttpMethod.Post, "/PublicWebsite/SubmitLead", visitor);
         Assert.Equal(HttpStatusCode.TooManyRequests, (await SendAsync(_servers.Web, HttpMethod.Post, "/PublicWebsite/SubmitLead", visitor)).Status);
 
         Assert.Contains("PublicWebsiteController.SubmitTestimonial (", await ReachedAsync(_servers.Web, HttpMethod.Post, "/PublicWebsite/SubmitTestimonial/x", visitor));
@@ -229,7 +231,7 @@ public class RateLimitByAction582Tests : IClassFixture<RateLimitByAction582Tests
     [Fact]
     public async Task Changing_addresses_inside_one_IPv6_block_gives_no_new_allowance()
     {
-        for (var i = 1; i <= 3; i++)
+        for (var i = 1; i <= FormPosts; i++)
             Assert.Contains(Lead, await ReachedAsync(_servers.Web, HttpMethod.Post, "/PublicWebsite/SubmitLead", $"2001:db8:582:7::{i:x}"));
         Assert.Equal(HttpStatusCode.TooManyRequests, (await SendAsync(_servers.Web, HttpMethod.Post, "/PublicWebsite/SubmitLead", "2001:db8:582:7:abcd::4")).Status);
         Assert.Contains(Lead, await ReachedAsync(_servers.Web, HttpMethod.Post, "/PublicWebsite/SubmitLead", "2001:db8:582:8::1"));
@@ -437,7 +439,7 @@ public class RateLimitByAction582Tests : IClassFixture<RateLimitByAction582Tests
             [WebLimits.Registration] = (5, TimeSpan.FromHours(1)),
             [WebLimits.PasswordReset] = (5, minutes(5)),
             [WebLimits.PromoCode] = (5, minutes(5)),
-            [WebLimits.PublicForm] = (3, minutes(5)),
+            [WebLimits.PublicForm] = (FormPosts, minutes(5)),                // decision 49 (2026-12-06): 10, was 3
             [WebLimits.PollVote] = (20, minutes(5)),
             [WebLimits.DomainRetry] = (5, minutes(1)),
             [WebLimits.Preview] = (30, minutes(1)),

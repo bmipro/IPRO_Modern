@@ -49,8 +49,10 @@ public static class EndpointRateLimits
             [Registration] = (5, TimeSpan.FromHours(1)),
             [PasswordReset] = (5, TimeSpan.FromMinutes(5)),
             [PromoCode] = (5, TimeSpan.FromMinutes(5)),
-            // Well under the 100-an-hour sending cap: the forms email the adviser.
-            [PublicForm] = (3, TimeSpan.FromMinutes(5)),
+            // Decision 49 (2026-12-06, W07-20): 10, not 3. Three was reached by real visitors who share one address (an
+            // office, a seminar room). The emails a form causes have their own caps: lead notifications per website
+            // and across websites (493, 632 H-2), sign-up confirmations per adviser, per mailbox and per visitor.
+            [PublicForm] = (10, TimeSpan.FromMinutes(5)),
             [PollVote] = (20, TimeSpan.FromMinutes(5)),
             // Each retry calls Azure.
             [DomainRetry] = (5, TimeSpan.FromMinutes(1)),

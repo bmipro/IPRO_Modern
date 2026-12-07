@@ -170,6 +170,12 @@ public class AzureEmailEventsController : Controller
                         continue;
                     }
 
+                    // TODO 736 (9) (2026-12-06, review BE-7; 683, W06-13): an open or a click the provider reports from
+                    // the first minute after the send is the receiving mail system checking the email as it arrives,
+                    // not a person. iPro's own pixel and links have left those out since 545 and W06-13; the provider's
+                    // report was recorded whenever it came, and its write-once stamp then hid the reader's real open.
+                    if (!isDelivery && await IsArrivalCheckAsync(_db, match.Value, occurredAt)) continue;
+
                     // 683 (audit 2026-11-26, W06-14): the suppression goes first, and the provider's reason is clipped to
                     // the column. A long diagnostic used to fail the record's save, and the suppression after it never ran.
                     if (isDelivery && ShouldSuppressOnStatus(ReadString(data, "status")))
@@ -232,6 +238,30 @@ public class AzureEmailEventsController : Controller
         "click" => "click",
         _ => null
     };
+
+    // TODO 736 (9): true when the provider's open or click happened inside EmailTrackingController.ArrivalCheckWindow
+    // of the row's own send time (or before it was stamped). A row with no send time is recorded as before. The time
+    // compared is the provider's own time of the action, not the time its report arrived: reports come late.
+    public static async Task<bool> IsArrivalCheckAsync(IPRODbContext db, EmailEventCorrelation.TrackedMatch match, DateTime occurredAt)
+    {
+        var id = match.Id;
+        var sentAt = match.Kind switch
+        {
+            EmailEventCorrelation.TrackedKind.Newsletter => await db.NewsLetterRecipients.AsNoTracking().Where(r => r.Id == id).Select(r => r.SentAt).FirstOrDefaultAsync(),
+            EmailEventCorrelation.TrackedKind.DripStep => await db.DripCampaignStepSends.AsNoTracking().Where(r => r.Id == id).Select(r => r.SentAt).FirstOrDefaultAsync(),
+            EmailEventCorrelation.TrackedKind.ECard => await db.ECardRecipients.AsNoTracking().Where(r => r.Id == id).Select(r => r.SentAt).FirstOrDefaultAsync(),
+            EmailEventCorrelation.TrackedKind.ELetter => await db.ELetterRecipients.AsNoTracking().Where(r => r.Id == id).Select(r => r.SentAt).FirstOrDefaultAsync(),
+            EmailEventCorrelation.TrackedKind.Poll => await db.PollRecipients.AsNoTracking().Where(r => r.Id == id).Select(r => r.SentAt).FirstOrDefaultAsync(),
+            EmailEventCorrelation.TrackedKind.DidYouKnow => await db.DidYouKnowEmailQueueItems.AsNoTracking().Where(r => r.Id == id).Select(r => r.SentAtUtc).FirstOrDefaultAsync(),
+            EmailEventCorrelation.TrackedKind.Invoice => await db.ClientInvoiceEmails.AsNoTracking().Where(r => r.Id == id).Select(r => r.SentAt).FirstOrDefaultAsync(),
+            _ => (DateTime?)null
+        };
+        return sentAt.HasValue && occurredAt - sentAt.Value < EmailTrackingController.ArrivalCheckWindow && sentAt.Value - occurredAt < ArrivalCheckBeforeSend;
+    }
+
+    // Review fix (batch 24, finding 9): "before it was stamped" is the moment between the provider taking the email and
+    // the row getting its send time. An action timed further back than this is not that moment, and is recorded.
+    public static readonly TimeSpan ArrivalCheckBeforeSend = TimeSpan.FromMinutes(5);
 
     // ONLY a hard bounce. Quarantined and FilteredSpam are the receiving organisation's filter, not
     // the recipient's decision -- see the header comment.

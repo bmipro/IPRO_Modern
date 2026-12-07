@@ -174,7 +174,10 @@ public sealed class SiteImportPlan
         // sections it had then. A section of a kind the builder carries that is not among them was added
         // in iPro after the hand-over: the package cannot have it, so it is named like a host section
         // the package does not bring back, and can be kept.
-        IReadOnlyDictionary<int, IReadOnlySet<int>>? sectionsAtHandover = null)
+        IReadOnlyDictionary<int, IReadOnlySet<int>>? sectionsAtHandover = null,
+        // 683 (W09-07). logoAtHandover: the site's logo address when it was handed over ("" = it had none; null = not
+        // known, or not a return).
+        string? logoAtHandover = null)
     {
         bool Carried(string type) => carriedTypes == null ? BuilderContract.BlockTypes.Contains(type, StringComparer.Ordinal) : carriedTypes.Contains(type);
         IReadOnlyList<string> Lost(IReadOnlyList<string> before) => before.Where(t => !Carried(t)).ToList();
@@ -733,6 +736,13 @@ public sealed class SiteImportPlan
         var logoAfter = template.LogoRef.Length > 0 ? Image(template.LogoRef)
             : template.HandoverId.Length > 0 ? string.Empty
             : site.LogoUrl ?? string.Empty;
+        // 683 (audit 2026-11-26, W09-07): the builder came back with the very logo it was given (or with none, having
+        // been given none), so it did not change the logo. A logo set or changed in iPro meanwhile is then the one to
+        // keep: it used to be removed or put back to the old one by a publish that never touched it.
+        if (logoChangedSinceHandover && logoAtHandover != null && string.Equals(logoAfter, logoAtHandover, StringComparison.Ordinal))
+        {
+            logoAfter = site.LogoUrl ?? string.Empty;
+        }
         var logoBefore = site.LogoUrl ?? string.Empty;
         var logo = logoAfter == logoBefore ? LogoChange.Unchanged
             : logoAfter.Length == 0 ? LogoChange.Removed

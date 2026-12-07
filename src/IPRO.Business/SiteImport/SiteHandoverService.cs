@@ -79,10 +79,18 @@ public static class SiteHandoverService
 
         var input = new SiteHandoverBuilder.Input(site, businessName, agent.BusinessType ?? string.Empty, template?.TemplateKey ?? string.Empty,
             pages, allowedBlockTypes, articles, forms, remaining, DateTime.UtcNow);
-        return await SiteHandoverBuilder.BuildAsync(input, url =>
-            StarterBannerFile(url) is { } banner
-                ? (readStarterBanner == null ? Task.FromResult<byte[]?>(null) : readStarterBanner(banner))
-                : FetchImageAsync(blob, url));
+        try
+        {
+            return await SiteHandoverBuilder.BuildAsync(input, url =>
+                StarterBannerFile(url) is { } banner
+                    ? (readStarterBanner == null ? Task.FromResult<byte[]?>(null) : readStarterBanner(banner))
+                    : FetchImageAsync(blob, url));
+        }
+        catch (StorageDidNotAnswerException)
+        {
+            // 683 (W09-17): one plain reason, and a flag the caller can answer "try again in a minute" on.
+            return new SiteHandover { Blockers = new[] { StorageDidNotAnswerMessage }, StorageDidNotAnswer = true };
+        }
     }
 
     // The hand-over is on record from the moment its package is given out. Each delivered picture
@@ -114,6 +122,7 @@ public static class SiteHandoverService
             HandoverId = handover.HandoverId,
             IssuedAt = handover.IssuedAt,
             SessionExpiresAt = handover.SessionExpiresAt,
+            // 683 (W09-15): kept for the record only; nothing in iPro verifies it (SiteHandoverBuilder says why).
             SessionTokenSha256 = BuilderPackageReader.Hex(SHA256.HashData(Encoding.UTF8.GetBytes(handover.SessionToken))),
             IssuedBy = issuedBy.Length <= 100 ? issuedBy : issuedBy[..100],
             TemplateName = handover.TemplateName,
@@ -187,11 +196,38 @@ public static class SiteHandoverService
             }
             return buffer.ToArray();
         }
+        // 683 (audit 2026-11-26, W09-17): storage itself not answering is not "this picture cannot be read". Every
+        // such failure used to come back as null, and the hand-over then told the adviser, picture by picture, to
+        // choose each one again in the page editor, when nothing was wrong with any of them.
+        catch (Exception ex) when (StorageDidNotAnswer(ex))
+        {
+            throw new StorageDidNotAnswerException(ex);
+        }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or Azure.RequestFailedException)
         {
             return null;
         }
     }
+
+    // 683 (W09-17): only a failure that says nothing about the picture: the connection broke or timed out, storage
+    // gave no answer at all (status 0), asked to wait (408, 429) or failed itself (500 and above). Any other answer
+    // (400, 403, 404, 409 ...) is about that one file: it is named, as before, so the adviser can replace it. Told
+    // "try again in a minute" for those, the adviser would be refused on every try and never learn which picture.
+    private static bool StorageDidNotAnswer(Exception ex) => ex switch
+    {
+        Azure.RequestFailedException failed => failed.Status is 0 or 408 or 429 or >= 500,
+        IOException or TimeoutException or TaskCanceledException => true,
+        _ => false
+    };
+
+    // 683 (W09-17): iPro's file storage failed while a picture was being read (not "no such file": that is null).
+    public sealed class StorageDidNotAnswerException : Exception
+    {
+        public StorageDidNotAnswerException(Exception inner) : base("iPro's file storage did not answer.", inner) { }
+    }
+
+    public const string StorageDidNotAnswerMessage =
+        "iPro's file storage did not answer just now, so the website's pictures could not be read. Nothing is wrong with the pictures and nothing was changed. Try again in a minute.";
 
     // "https://<account>.blob.core.windows.net/<container>/<name>", or the local emulator's
     // "http://127.0.0.1:10000/<account>/<container>/<name>": the container is the first or the second

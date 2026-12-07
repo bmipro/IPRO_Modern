@@ -313,6 +313,7 @@ public class PublicWebsiteController : Controller
                 }
                 var askedAgain = known == null ? new DidYouKnowAsk(0, false) : await QueueDidYouKnowArticleEmailsAsync(website, model.DidYouKnowBlockId, known);
                 if (await SignUpWaitsForTheHourAsync(website.AgentUserId, submissionType)) return KeepForRetry(returnPath, LeadRetry(model, ConfirmationEmailLaterMessage));
+                if (SignUpEmailNotGoing(submissionType)) return KeepForRetry(returnPath, LeadRetry(model, ConfirmationEmailNotSentMessage));
                 if (askedAgain.Offered)
                 {
                     return LocalRedirect(AddResult(returnPath, "submitted", submissionType.ToLowerInvariant(), "q", DidYouKnowReply(askedAgain)));
@@ -328,6 +329,7 @@ public class PublicWebsiteController : Controller
                     await SendSignupConfirmationAsync(website.AgentUserId, subscriber, EmailSignupKinds.Newsletter, NormalizeHost(Request.Host.Host));
             }
             if (await SignUpWaitsForTheHourAsync(website.AgentUserId, submissionType)) return KeepForRetry(returnPath, LeadRetry(model, ConfirmationEmailLaterMessage));
+            if (SignUpEmailNotGoing(submissionType)) return KeepForRetry(returnPath, LeadRetry(model, ConfirmationEmailNotSentMessage));
             return LocalRedirect(AddResult(returnPath, "submitted", SubmittedResult(model, submissionType)));
         }
 
@@ -461,6 +463,8 @@ public class PublicWebsiteController : Controller
                             ? $"Signed up for the newsletter at {lead.SourceDomain}{sourcePage}; a confirmation email was sent, and they are subscribed once they press its button."
                             : _confirmationWaitsForTheHour
                                 ? $"Signed up for the newsletter at {lead.SourceDomain}{sourcePage}; no confirmation email was sent, because the website's confirmation emails for this hour were used up, and they were asked to try again in an hour. They stay unsubscribed."
+                                : _confirmationNotSent
+                                ? $"Signed up for the newsletter at {lead.SourceDomain}{sourcePage}; the confirmation email could not be sent just then, and they were asked to try again later. They stay unsubscribed."   // TODO 736 (8)
                                 : $"Signed up for the newsletter at {lead.SourceDomain}{sourcePage}; no new confirmation email was sent (one went to them in the last day, or it could not be sent). They are subscribed once they press the button in a confirmation email."
                     : $"Subscribed through the website at {lead.SourceDomain}{sourcePage}."
                 : $"Website inquiry from {lead.SourceDomain}{sourcePage}." + (string.IsNullOrWhiteSpace(model.Message) ? string.Empty : $" Message: {model.Message}");
@@ -477,6 +481,10 @@ public class PublicWebsiteController : Controller
         // says "check your email": it says the email could not be sent and to try again in an hour.
         if (submissionType == WebsiteLeadTypes.Newsletter && await SignUpWaitsForTheHourAsync(website.AgentUserId, submissionType))
             return KeepForRetry(returnPath, LeadRetry(model, ConfirmationEmailLaterMessage));
+        // TODO 736 (8) (2026-12-06, review BE-4): and when the email was tried and did not go (the provider failed, or
+        // sending is held for the hourly limit), the page says so too instead of "check your email".
+        if (submissionType == WebsiteLeadTypes.Newsletter && SignUpEmailNotGoing(submissionType))
+            return KeepForRetry(returnPath, LeadRetry(model, ConfirmationEmailNotSentMessage));
 
         if (submissionType == WebsiteLeadTypes.LeadMagnet)
         {
@@ -494,6 +502,7 @@ public class PublicWebsiteController : Controller
             // address's history (DidYouKnowReply).
             var asked = await QueueDidYouKnowArticleEmailsAsync(website, model.DidYouKnowBlockId, client);
             if (await SignUpWaitsForTheHourAsync(website.AgentUserId, submissionType)) return KeepForRetry(returnPath, LeadRetry(model, ConfirmationEmailLaterMessage));
+            if (SignUpEmailNotGoing(submissionType)) return KeepForRetry(returnPath, LeadRetry(model, ConfirmationEmailNotSentMessage));
             return LocalRedirect(AddResult(returnPath, "submitted", submissionType.ToLowerInvariant(), "q", DidYouKnowReply(asked)));
         }
 
@@ -695,6 +704,51 @@ public class PublicWebsiteController : Controller
             && await IPRO.Business.Services.SignupConfirmations.HourUsedUpAsync(_db, agentUserId, DateTime.UtcNow);
     }
 
+    // TODO 736 (8) (2026-12-06, review BE-4): decision 42 covered only the hourly allowance. A confirmation that was
+    // issued and whose email then did not go (the provider failed, or the platform's send gate held it for the hourly
+    // sending limit) was withdrawn, and the visitor still read "check your email" for an email that never went. The
+    // page now says ConfirmationEmailNotSentMessage.
+    //
+    // The reply must not tell one address from another (decisions 40, 42, 43).
+    // Review fix (batch 24, finding 1): the first version remembered every "not right now" failure for the adviser, for
+    // five minutes or more, and went on sending. An address the email library refuses counted as such a failure, so
+    // any visitor could set the memory; and while it was set and email worked, a new address read "check your email"
+    // and one already on the adviser's list read the refusal, which told who is on the list. Now:
+    //  - Only the platform's send gate sets the memory (IsDeferred: the gate holds every send until a time it names),
+    //    for as long as the gate says, at most ConfirmationSendHeldMax. A visitor cannot make the gate answer that
+    //    with one address. The gate is one for all advisers' websites, so the memory is too.
+    //  - While it is set no confirmation is tried (the gate would hold it), and EVERY newsletter or Did You Know
+    //    sign-up reads the same sentence, whatever the address: one already subscribed, confirmed or waiting as much
+    //    as a new one.
+    //  - Any other failure (the provider is down, or it refuses this one address) is told to that request alone and
+    //    nothing is remembered.
+    //
+    // Left as they are, on purpose: the mailbox's ConfirmationsPerAddressADay (an honest reply would say that this
+    // address was typed into forms three times today), "one is already waiting" and "this contact gets none" (each
+    // says the address is known to the adviser).
+    internal static readonly TimeSpan ConfirmationSendHeldMax = TimeSpan.FromHours(1);
+    internal const string ConfirmationSendHeldKey = "signup-confirmations-send-held";
+    private bool _confirmationNotSent;
+
+    private bool ConfirmationSendHeld() => _cache.TryGetValue(ConfirmationSendHeldKey, out _);
+
+    // answer: what the email service said; null when the send threw before it could answer.
+    private void NoteConfirmationNotSent(IPRO.Email.EmailSendResult? answer)
+    {
+        _confirmationNotSent = true;
+        // Only the gate's own answer is remembered, for the time the gate named (EmailSendResult.RetryAfter).
+        if (answer is not { IsDeferred: true, RetryAfter: { } wait } || wait <= TimeSpan.Zero) return;
+        _cache.Set(ConfirmationSendHeldKey, true, wait < ConfirmationSendHeldMax ? wait : ConfirmationSendHeldMax);
+    }
+
+    private bool SignUpEmailNotGoing(string submissionType)
+    {
+        if (_confirmationSent) return false;
+        if (_confirmationNotSent) return true;
+        return (submissionType == WebsiteLeadTypes.Newsletter || submissionType == WebsiteLeadTypes.DidYouKnow)
+            && ConfirmationSendHeld();
+    }
+
     private bool VisitorConfirmationsUsedUp() =>
         _cache.TryGetValue(VisitorConfirmationsKey, out int[]? caused) && caused != null
         && System.Threading.Volatile.Read(ref caused[0]) >= ConfirmationsPerVisitorAddressADay;
@@ -739,8 +793,26 @@ public class PublicWebsiteController : Controller
     {
         string? token = null;
         var sent = false;
+        IPRO.Email.EmailSendResult? answer = null;
         try
         {
+            // Review fix (batch 24, finding 1): while the send gate holds, none is tried: the gate would hold this one
+            // too, and a reply that depended on a try would tell a new address from one that needs no email.
+            if (ConfirmationSendHeld())
+            {
+                _confirmationNotSent = true;
+                _logger.LogInformation("Sign-up confirmation ({Kind}) for client {ClientId} not tried: the send gate is holding.", kind, client.Id);
+                return false;
+            }
+            // Review fix (batch 24, finding 1): an address the email library refuses to take (a comma or a bracket in
+            // it; the form's own check lets those through) is a refusal of this one address, not an outage. Nothing
+            // is issued or counted for it, and the request is told that the email did not go.
+            if (!System.Net.Mail.MailAddress.TryCreate(client.Email, out _))
+            {
+                _confirmationNotSent = true;
+                _logger.LogInformation("Sign-up confirmation ({Kind}) for client {ClientId} not sent: the address cannot be mailed.", kind, client.Id);
+                return false;
+            }
             // 683 (EML-4): one address, typed into many advisers' forms, got two confirmations a day from each.
             // A mailbox gets ConfirmationsPerAddressADay of them a day from the whole platform. Counted in memory
             // (it starts again when the app does), as the forms' own one-time numbers are.
@@ -794,6 +866,7 @@ public class PublicWebsiteController : Controller
                 }),
                 replyToEmail: AdviserSender.ReplyToEmail(agent),
                 replyToName: AdviserSender.ReplyToName(agent));
+            answer = result;
             sent = result.Success;
             if (sent) _confirmationSent = true;
             if (!result.Success)
@@ -811,6 +884,8 @@ public class PublicWebsiteController : Controller
             // and for a day every new sign-up of this person was taken for "one is already waiting": nothing was sent.
             if (token != null && !sent)
             {
+                // TODO 736 (8): issued and not sent; the visitor is told so (SubmitLead).
+                NoteConfirmationNotSent(answer);
                 try
                 {
                     await IPRO.Business.Services.SignupConfirmations.WithdrawAsync(_db, token);
@@ -2082,6 +2157,8 @@ public class PublicWebsiteController : Controller
     internal const string TryAgainTomorrowMessage = "Nothing was sent. Too many sign-ups have come from your internet connection today. Please try again tomorrow.";
     // Decision 42 (2026-12-06): the adviser's confirmation emails for this hour are used up.
     internal const string ConfirmationEmailLaterMessage = "We couldn't send your confirmation email right now. Please try again in an hour.";
+    // TODO 736 (8) (2026-12-06): the confirmation email was tried and did not go (the provider, or the hourly sending limit).
+    internal const string ConfirmationEmailNotSentMessage = "We couldn't send your confirmation email right now. Please try again later.";
 
     private IActionResult KeepForRetry(string returnPath, PublicFormRetry retry)
     {

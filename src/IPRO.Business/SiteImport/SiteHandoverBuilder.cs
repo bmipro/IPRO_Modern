@@ -89,9 +89,12 @@ public sealed class SiteHandover
     // What was left out or tidied on the way; the site can still be handed over.
     public IReadOnlyList<string> Notes { get; init; } = Array.Empty<string>();
     public bool CanHandOver => Blockers.Count == 0;
+    // 683 (W09-17): the one blocker is that iPro's file storage did not answer; trying again is the fix.
+    public bool StorageDidNotAnswer { get; init; }
 
     public string HandoverId { get; init; } = string.Empty;
-    // The one credential the builder holds for this hand-over. iPro keeps only its hash.
+    // The value handover.json carries as "sessionToken". iPro keeps only its hash and checks neither
+    // (683, W09-15: see where it is made in SiteHandoverBuilder.BuildAsync).
     public string SessionToken { get; init; } = string.Empty;
     public DateTime IssuedAt { get; init; }
     public DateTime SessionExpiresAt { get; init; }
@@ -430,6 +433,11 @@ public static class SiteHandoverBuilder
         }
 
         // ---- handover.json ----
+        // 683 (audit 2026-11-26, W09-15): NOT a credential iPro checks. handover.json must carry a sessionToken (the
+        // contract's field list, section 9.2, and the builder's reader want one), so a random value is written and its
+        // hash kept on the hand-over's row, but nothing in iPro ever reads either: a returning package is checked by
+        // its handoverId and its content, and the customer's builder is let in by BuilderBeta's pass and session
+        // (WebsiteBuilderSessions), which are checked. Do not build anything on this value.
         var sessionToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
         var issuedAt = new DateTime(input.UtcNow.Ticks - input.UtcNow.Ticks % TimeSpan.TicksPerSecond, DateTimeKind.Utc);
         var expiresAt = issuedAt.Add(SessionLifetime);

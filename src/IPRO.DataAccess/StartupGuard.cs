@@ -42,6 +42,29 @@ public static class StartupGuard
     public const int LockWaitSeconds = 90;       // longer than a healthy startup (34-54s observed)
     public const int RepairTimeoutSeconds = 15;
 
+    // 683 (audit 2026-11-26, D02-13): how long a start-up step may spend BUILDING an index or changing a column's
+    // type. The 15 seconds above are right for a step that is waiting behind someone else's lock (that wait is
+    // bounded by lock_wait_timeout, which stays at 15), and wrong for an ALTER that is working: on a table grown
+    // to millions of rows the build was cut off at 15 seconds at every start, so the index never arrived and each
+    // start logged the same failed step. Two minutes: well past any build on today's tables, and inside the
+    // 230 seconds Azure gives a container to start.
+    public const int IndexBuildTimeoutSeconds = 120;
+
+    // Runs one ALTER with the longer limit and puts the limit back, whatever happens.
+    public static async Task WithIndexBuildTimeoutAsync(IPRODbContext db, Func<Task> alter)
+    {
+        var before = db.Database.GetCommandTimeout();
+        if (before == null || before.Value < IndexBuildTimeoutSeconds) db.Database.SetCommandTimeout(IndexBuildTimeoutSeconds);
+        try
+        {
+            await alter();
+        }
+        finally
+        {
+            db.Database.SetCommandTimeout(before);
+        }
+    }
+
     public static async Task<bool> RunStepAsync(string name, Func<Task> step, IPRODbContext db, ILogger logger)
     {
         try
@@ -68,7 +91,7 @@ public static class StartupGuard
         {
             if (connection.State != ConnectionState.Open)
             {
-                await connection.OpenAsync();
+                await ConnectionReopen.OpenAsync(connection);   // 683 (DRV-1): a broken connection is closed first
                 opened = true;
             }
         }

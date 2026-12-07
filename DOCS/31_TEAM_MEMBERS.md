@@ -39,6 +39,8 @@ If you have more active team members than your package's seats (for example afte
 
 The new member now signs in at the regular login page with their email address and the temporary password.
 
+A team member's sign-in ends as yours does: 24 hours after they signed in, however much they use iPro, or 7 days with **Remember me**. They then sign in again.
+
 ## Their First Login
 
 At first login the person must choose their own password (at least 8 characters) before they can go anywhere else. Until they have done that, their row on My Team shows a **Temp password** badge. Once they have signed in with their own password, the badge disappears and **Last login** shows when they were last in.

@@ -367,15 +367,28 @@ public sealed class MirroredKeyRepository : IXmlRepository
     private List<(string Name, XElement Element)> TakeFromSharedFolder(List<(string Name, XElement Element)> inFolder)
     {
         if (_sharedFolder == null) return inFolder;
+        // 683 (audit 2026-11-26, W11-11): the files this pass wrote. When a write fails part-way they are taken out again
+        // and the read fails (it is tried again, and no new key is made meanwhile). Before, the part-filled folder was
+        // returned as the ring: it "held keys" from then on, so the rest was never taken, and what the missing keys had
+        // sealed (two-step secrets, Google tokens, sessions) did not open.
+        var written = new List<string>();
+        var allIn = false;
         try
         {
             var taken = 0;
-            foreach (var (name, element) in ReadFolderLeniently(_sharedFolder))
+            // Review fix (batch 24, W11-11): a key file that cannot be READ for the moment (Kudu holding it open) fails the
+            // pass as a failed write does. Skipped, the rest was taken, the folder "held keys", and that key never came.
+            foreach (var (name, element) in ReadFolderLeniently(_sharedFolder, unreadableFails: true))
             {
                 if (!KeyRingCopy.IsSafeName(name) || inFolder.Any(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase))) continue;
-                if (WriteNewInFolder(_folder, name, element)) taken++;
+                if (WriteNewInFolder(_folder, name, element))
+                {
+                    written.Add(name);
+                    taken++;
+                }
             }
             if (taken == 0) return inFolder;
+            allIn = true;   // every file is in: a failure below (the note for people) undoes nothing
             Directory.CreateDirectory(_sharedFolder.FullName);
             File.WriteAllText(Path.Combine(_sharedFolder.FullName, MovedNote),
                 $"The iPro portal's Data Protection keys were taken from this folder on {DateTime.UtcNow:yyyy-MM-dd HH:mm:ss} UTC into {_folder.FullName}, " +
@@ -386,6 +399,25 @@ public sealed class MirroredKeyRepository : IXmlRepository
         catch (Exception e)
         {
             _log.LogWarning(e, "681: the keys could not all be taken from {Shared} into the portal's own folder; tried again at the next read", _sharedFolder.FullName);
+            if (!allIn)
+            {
+                var left = 0;
+                foreach (var name in written)
+                {
+                    try
+                    {
+                        File.Delete(Path.Combine(_folder.FullName, name + ".xml"));
+                    }
+                    catch (Exception undo) when (undo is IOException or UnauthorizedAccessException)
+                    {
+                        left++;
+                    }
+                }
+                if (left > 0)
+                    Console.WriteLine($"[KeyRing] WARNING: {left} of {written.Count} key file(s) taken from {_sharedFolder.FullName} could not be taken out of {_folder.FullName} again after the move failed part-way; the key ring there may be incomplete.");
+                throw new IOException(
+                    "681: the key ring could not all be taken from the shared folder into the portal's own folder. No part of it is used and no new key is made; the read is tried again.", e);
+            }
         }
         return ReadFolder(_folder);
     }
@@ -441,8 +473,10 @@ public sealed class MirroredKeyRepository : IXmlRepository
         }
     }
 
-    // The shared folder is Kudu's as well: a file there that is not XML is skipped, not an error.
-    private List<(string Name, XElement Element)> ReadFolderLeniently(DirectoryInfo folder)
+    // The shared folder is Kudu's as well: a file there that is not XML is skipped, not an error. A file that cannot be
+    // opened is skipped too (the lock pass: not the portal's concern, KEY-7), unless unreadableFails: the one-time take
+    // must not go on without a key it could not read, so there the IOException / UnauthorizedAccessException is let out.
+    private List<(string Name, XElement Element)> ReadFolderLeniently(DirectoryInfo folder, bool unreadableFails = false)
     {
         folder.Refresh();
         var found = new List<(string, XElement)>();
@@ -453,7 +487,7 @@ public sealed class MirroredKeyRepository : IXmlRepository
             {
                 found.Add((Path.GetFileNameWithoutExtension(file.Name), XElement.Load(file.FullName)));
             }
-            catch (Exception e) when (e is System.Xml.XmlException or IOException or UnauthorizedAccessException)
+            catch (Exception e) when (e is System.Xml.XmlException || (!unreadableFails && e is IOException or UnauthorizedAccessException))
             {
                 _log.LogWarning(e, "681: {File} in the shared key folder could not be read; it is left alone", file.Name);
             }

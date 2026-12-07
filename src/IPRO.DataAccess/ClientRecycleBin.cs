@@ -40,6 +40,9 @@ public static class ClientRecycleBin
     {
         ("ClientInvoiceLineItems",    "ClientInvoiceId",            "ClientInvoices"),
         ("ClientInvoiceEmails",       "ClientInvoiceId",            "ClientInvoices"),
+        // 683 (audit 2026-11-26, D01-11): a restored invoice gets its card payments and sent reminders back.
+        ("ClientInvoicePayments",     "ClientInvoiceId",            "ClientInvoices"),
+        ("ClientInvoiceReminderSends", "ClientInvoiceId",           "ClientInvoices"),
         ("RecurringInvoiceLineItems", "RecurringInvoiceScheduleId", "RecurringInvoiceSchedules"),
         ("DripCampaignStepSends",     "DripCampaignEnrollmentId",   "DripCampaignEnrollments"),
     };
@@ -86,7 +89,8 @@ public static class ClientRecycleBin
             if (ids.Count > 0) unlinked[table] = ids;
         }
 
-        var report = await ClientDataEraser.EraseAsync(db, clientId);
+        // 683 (D01-20): the eraser is told whose client this is, and checks it itself.
+        var report = await ClientDataEraser.EraseAsync(db, clientId, agentUserId: client.AgentUserId);
 
         var now = DateTime.UtcNow;
         var item = new ClientRecycleBinItem
@@ -293,7 +297,7 @@ public static class ClientRecycleBin
     private static DbCommand NewCommand(IPRODbContext db)
     {
         var connection = db.Database.GetDbConnection();
-        if (connection.State != ConnectionState.Open) connection.Open();
+        ConnectionReopen.Open(connection);   // 683 (DRV-1): a broken connection is closed first
         var command = connection.CreateCommand();
         command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
         return command;

@@ -7,13 +7,20 @@ namespace IPRO.Business.Services;
 public class ClientService : IClientService
 {
     private readonly IUnitOfWork _uow;
-    private readonly IPRO.DataAccess.IPRODbContext _db;
 
+    // The database context is still asked for (every caller passes one); nothing here uses it since L01-18.
     public ClientService(IUnitOfWork uow, IPRO.DataAccess.IPRODbContext db)
     {
         _uow = uow;
-        _db = db;
     }
+
+    // 683 (audit 2026-11-26, L01-18, D01-20, DAT-9): five methods nothing calls. Each did its work without the rules
+    // the Clients pages apply: Create and Import with no duplicate check, contact limit or kept opt-out; Update by
+    // overwriting the whole row; Search across no limit; Delete by id alone, for any adviser's client, with no
+    // recycle bin. They stay on the interface (other code implements it) but refuse to run, and say where the
+    // real path is, so a later change cannot bring those bugs back by calling one.
+    private static NotSupportedException Unused(string method, string use) =>
+        new($"ClientService.{method} is not in use: it skips the rules the Clients pages apply. Use {use}.");
 
     public Task<IEnumerable<Client>> GetByAgentAsync(int agentId) =>
         _uow.Clients.FindAsync(c => c.AgentUserId == agentId);
@@ -21,47 +28,19 @@ public class ClientService : IClientService
     public Task<Client?> GetByIdAsync(int id) =>
         _uow.Clients.GetByIdAsync(id);
 
-    public async Task<Client> CreateAsync(Client client)
-    {
-        client.CreatedAt = DateTime.UtcNow;
-        client.UpdatedAt = DateTime.UtcNow;
-        await _uow.Clients.AddAsync(client);
-        await _uow.SaveChangesAsync();
-        return client;
-    }
+    public Task<Client> CreateAsync(Client client) =>
+        throw Unused(nameof(CreateAsync), "ClientsController.Create");
 
-    public async Task UpdateAsync(Client client)
-    {
-        client.UpdatedAt = DateTime.UtcNow;
-        _uow.Clients.Update(client);
-        await _uow.SaveChangesAsync();
-    }
+    public Task UpdateAsync(Client client) =>
+        throw Unused(nameof(UpdateAsync), "ClientsController.Edit");
 
-    public async Task<IReadOnlyList<string>> DeleteAsync(int id)
-    {
-        // Until 2026-08-15 this was Remove + SaveChanges on an entity loaded with no Includes. EF's
-        // cascade only reaches entities it has loaded, and only 7 of the 19 client-linked tables
-        // carry database FKs, so the other 12 quietly kept their rows -- portal document files
-        // stranded in blob storage among them (auditor 5, F6). The eraser's declarative map is the
-        // complete list, with a coverage test that fails when a new client-linked table isn't added.
-        var client = await _uow.Clients.GetByIdAsync(id);
-        if (client == null) return Array.Empty<string>();
+    // Deleting a client is ClientRecycleBin.DeleteToBinAsync (the adviser's own client, into the bin, in one
+    // transaction); ClientDataEraser.EraseAsync is the erasure under it.
+    public Task<IReadOnlyList<string>> DeleteAsync(int id) =>
+        throw Unused(nameof(DeleteAsync), "ClientRecycleBin.DeleteToBinAsync");
 
-        // 678 (audit F-2): no recycle bin on this path, so the history rows forget the person now.
-        var report = await IPRO.DataAccess.ClientDataEraser.EraseAsync(_db, id, forgetHistory: true);
-        return report.BlobUrls;
-    }
-
-    public async Task<IEnumerable<Client>> SearchAsync(int agentId, string query)
-    {
-        query = query.ToLower();
-        return await _uow.Clients.FindAsync(c =>
-            c.AgentUserId == agentId &&
-            (c.FirstName.ToLower().Contains(query) ||
-             c.LastName.ToLower().Contains(query) ||
-             c.Email.ToLower().Contains(query) ||
-             c.Phone.Contains(query)));
-    }
+    public Task<IEnumerable<Client>> SearchAsync(int agentId, string query) =>
+        throw Unused(nameof(SearchAsync), "the Clients list's own search");
 
     // EmailOptOutAt is part of the test, not just the newsletter flag: this feeds the subscriber
     // count the agent is shown before sending, and it must match the audience NewsLetterDispatcher
@@ -83,12 +62,6 @@ public class ClientService : IClientService
     public Task<IEnumerable<ClientComment>> GetCommentsAsync(int clientId) =>
         _uow.ClientComments.FindAsync(cc => cc.ClientId == clientId);
 
-    public async Task<int> ImportClientsAsync(int agentId, IEnumerable<Client> clients)
-    {
-        var list = clients.ToList();
-        list.ForEach(c => { c.AgentUserId = agentId; c.CreatedAt = DateTime.UtcNow; c.UpdatedAt = DateTime.UtcNow; });
-        await _uow.Clients.AddRangeAsync(list);
-        await _uow.SaveChangesAsync();
-        return list.Count;
-    }
+    public Task<int> ImportClientsAsync(int agentId, IEnumerable<Client> clients) =>
+        throw Unused(nameof(ImportClientsAsync), "IContactImporter");
 }

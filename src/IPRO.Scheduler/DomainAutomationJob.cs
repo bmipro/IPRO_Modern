@@ -79,6 +79,12 @@ public class DomainAutomationJob
         // certificate that has not arrived by then is an alert, not something a 5-minute retry fixes.
         var rootCertificateCutoff = now - CertificateGracePeriod;
 
+        // 683 (audit 2026-11-26, U01-08): the domains being set up are taken first, and the working ones fill what
+        // is left of the run. It was one list, oldest check first, cut at 50: a working domain due for its
+        // 30-minute look was always checked longer ago than a domain in set-up (looked at five minutes ago), so
+        // with enough live domains every place in every run went to them and a new domain was never reached
+        // unless its adviser kept My Website open. The working ones always get at least BoundRecheckMinimum places,
+        // so a rush of new domains cannot stop their look either.
         var domains = await _db.AgentDomains
             .Where(d =>
                 (
@@ -95,18 +101,23 @@ public class DomainAutomationJob
                      d.SslStatus != AgentDomainStatus.Bound) &&
                     !d.AutoRetryExhausted &&
                     (d.NextRetryAt == null || d.NextRetryAt <= now)
-                )
-                ||
-                (
-                    // Fully bound -- revisit every 6 hours so forwarding status stays true.
-                    d.DnsStatus == AgentDomainStatus.Bound &&
-                    d.AzureBindingStatus == AgentDomainStatus.Bound &&
-                    d.SslStatus == AgentDomainStatus.Bound &&
-                    (d.LastCheckedAt == null || d.LastCheckedAt < boundRecheckCutoff)
                 ))
             .OrderBy(d => d.LastCheckedAt ?? d.CreatedAt)
-            .Take(50)
+            .Take(RunLimit)
             .ToListAsync();
+
+        var inSetUp = domains.Select(d => d.Id).ToList();
+        domains.AddRange(await _db.AgentDomains
+            .Where(d =>
+                // Fully bound -- revisit every 30 minutes so forwarding status stays true.
+                d.DnsStatus == AgentDomainStatus.Bound &&
+                d.AzureBindingStatus == AgentDomainStatus.Bound &&
+                d.SslStatus == AgentDomainStatus.Bound &&
+                (d.LastCheckedAt == null || d.LastCheckedAt < boundRecheckCutoff) &&
+                !inSetUp.Contains(d.Id))
+            .OrderBy(d => d.LastCheckedAt ?? d.CreatedAt)
+            .Take(Math.Max(RunLimit - domains.Count, BoundRecheckMinimum))
+            .ToListAsync());
 
         foreach (var domain in domains)
         {
@@ -143,6 +154,10 @@ public class DomainAutomationJob
             _logger.LogError(ex, "Domain setup emails failed this run; the next run tries again");
         }
     }
+
+    // 683 (U01-08): how many domains one run looks at, and how many of those places working domains always have.
+    public const int RunLimit = 50;
+    public const int BoundRecheckMinimum = 10;
 
     // 595: the adviser is emailed when a domain is live, and once if it is still not connected a day after it was added,
     // with what is missing (the guide's own words). Each at most once per domain, stamped before sending as the

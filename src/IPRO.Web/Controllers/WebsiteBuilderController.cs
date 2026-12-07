@@ -50,7 +50,11 @@ public class WebsiteBuilderController : Controller
     {
         var value = configuration["Builder:BaseUrl"]?.Trim().TrimEnd('/');
         if ((configuration["Builder:ServiceKey"] ?? string.Empty).Length < 32) return null;
-        return Uri.TryCreate(value, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp) ? value : null;
+        // 683 (audit 2026-11-26, W09-14): plain http only on this computer (a developer's own builder). Anywhere else
+        // the one-time pass and the key the two servers share would cross the network unencrypted, and a mistyped
+        // http:// address still "worked"; now the builder is simply not offered until the address says https.
+        return Uri.TryCreate(value, UriKind.Absolute, out var uri)
+               && (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)) ? value : null;
     }
 
     [HttpPost, ValidateAntiForgeryToken]

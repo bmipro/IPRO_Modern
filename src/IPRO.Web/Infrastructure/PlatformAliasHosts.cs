@@ -48,8 +48,14 @@ public static class PlatformAliasHosts
 
     public static bool IsAlias(IConfiguration configuration, string? host) => Find(configuration, host) != null;
 
+    // 683 (audit 2026-11-26, W12-12): the key was read raw, and the tracked appsettings.json sets it to the placeholder
+    // https://yourdomain.com, so an environment that set only App:PortalBaseUrl sent every brand-name redirect to a
+    // domain iPro does not own. A value that is there goes through WebAppUrlHelper, which knows the placeholder and the
+    // second key; with no value at all the default is as before.
     public static string PlatformBase(IConfiguration configuration) =>
-        (configuration["App:BaseUrl"] ?? "https://app.iproadvisers.com").Trim().TrimEnd('/');
+        string.IsNullOrWhiteSpace(configuration["App:BaseUrl"])
+            ? "https://app.iproadvisers.com"
+            : IPRO.Utility.WebAppUrlHelper.GetWebAppBaseUrl(configuration).Trim().TrimEnd('/');
 
     // The address the home page is known by: the first alias whose own page is the home ("name=/"),
     // over https; the platform address when there is none (every local and test configuration).

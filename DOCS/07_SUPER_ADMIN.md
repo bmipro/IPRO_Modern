@@ -16,7 +16,7 @@ After 5 wrong passwords in a row an admin name is locked for 15 minutes, even wi
 2. **New Admin** creates an account with a username, full name, temporary password, and role.
 3. Two roles exist:
    - **Super Admin** — full access, including Packages, Tax Rates, Company Details, PayPal Setup, Email Setup, Website Templates, Newsletter Templates, and Admin Users itself.
-   - **Support** — day-to-day operations: Agents, Domains, Starter Content, Website Leads, and Reports. Billing/platform configuration screens are not accessible and return "Access Denied."
+   - **Support** — day-to-day operations: Agents, Domains, Starter Content, Website Leads, and the Agent Stats, Subscriptions and Visitors reports. Billing/platform configuration screens, and **Revenue** with its invoices, credit notes and CSV export (since 2026-12-06), are not accessible and return "Access Denied."
 4. **Edit** an account to change its full name, role, or active status. An admin cannot deactivate their own account.
 5. **Reset Password** sets a new password for an account; share it with that admin securely.
 6. **Change my password** (under **System**, for every admin, Support included) changes your own password: type the current one, then the new one twice (at least 12 characters). Every other sign-in of your account ends; this one stays. Five wrong current passwords lock the name for 15 minutes, as at sign-in. Written to the audit log as **AdminUserPasswordChanged**.
@@ -30,6 +30,8 @@ Filter by acting admin, search action/detail text, or set a date range. Results 
 ## Dashboard
 
 The dashboard summarizes agents, active subscriptions, packages, revenue, and system activity. Use the sidebar to open operational areas.
+
+**Net revenue (30 days)** is the same figure **Revenue** shows as Net revenue for those days: paid invoices, less credit notes and less refunds and chargebacks PayPal reported, with the test packages left out. That tile and **Recent Invoices** are shown to Super Admins only.
 
 ## New Sign-Up Emails
 
@@ -176,6 +178,8 @@ Package feature changes control Agent Portal access and upgrade messages.
 2. Confirm PayPal settings are configured for the current sandbox/live mode.
 3. Click **Create / Replace PayPal Plans**.
 4. Confirm monthly and annual plan IDs appear.
+
+The two **PayPal Plan ID** boxes on the Edit page are filled in by that button. Leave them as they are: saving the package does not write them back, so a page left open from before the plans were replaced cannot bring the old plans back. If you type a plan id by hand it is saved, and iPro no longer knows what that plan charges (a yellow notice says so): check its price at PayPal, or press **Create / Replace PayPal Plans**.
 
 Replacing plans affects future subscribers. Existing PayPal subscriptions continue using their existing plan unless changed.
 
@@ -782,6 +786,8 @@ Use the reporting screens to review:
 - Subscription status
 
 ### Revenue
+
+**Revenue**, each invoice and credit note, and the CSV export are for the **Super Admin** role (since 2026-12-06). A Support account does not see **Revenue** in the menu, and gets the Access Denied page at its address.
 
 **Revenue** shows the selected period (3, 6 or 12 months, or your own dates and a search). A period holds the
 invoices and credit notes **dated** inside it: the date printed on the document and shown on its row, which is the

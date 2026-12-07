@@ -185,14 +185,18 @@ public class NarrowAuditFixTests
     }
 
     [Fact]
-    public void The_public_form_limits_sit_well_under_the_hourly_sending_cap()
+    public void The_public_form_limit_is_ten_in_five_minutes_on_the_actions_themselves()
     {
         // 10 per 5 minutes per IP on three submit endpoints was 120 an hour from one address against
-        // a 100-an-hour subscription cap. 582: the limit sits on the three actions, not in appsettings.json
-        // (RateLimitByAction582Tests).
+        // a 100-an-hour subscription cap, so the limit was cut to 3. 582: the limit sits on the three actions, not in
+        // appsettings.json (RateLimitByAction582Tests).
+        // Decision 49 (2026-12-06, W07-20): back to 10. Three was reached by real visitors sharing one address (an
+        // office, a seminar room), and the emails a form causes have had their own caps since: ten lead notifications
+        // an hour per website (493), a limit across all websites with held ones sent later (632 H-2), thirty sign-up
+        // confirmations an hour per adviser, three a day per mailbox and fifty a day per visitor address.
         var (limit, window) = EndpointRateLimits.Policies[EndpointRateLimits.PublicForm];
         Assert.Equal(TimeSpan.FromMinutes(5), window);
-        Assert.True(limit <= 3, $"{limit} per 5 minutes");
+        Assert.Equal(10, limit);
         foreach (var action in new[] { "SubmitLead", "SubmitCustomForm", "SubmitTestimonial" })
         {
             var method = typeof(IPRO.Web.Controllers.PublicWebsiteController).GetMethod(action)!;

@@ -203,9 +203,14 @@
         }
         @* One button for money (owner request 2026-08-13): the merged Revenue screen carries the
            chart AND the invoice ledger. Active-state covers the per-invoice print view too. *@
+        @* Decision 47 (2026-12-06), 683 (audit 2026-11-26, A02-19): Revenue, its invoices, credit notes and CSV are
+           for the Super Admin role; another admin account does not see the menu item. *@
+        @if (User.HasClaim("Role", IPRO.Entities.AdminRoles.SuperAdmin))
+        {
         <a class="nav-link @(ViewContext.RouteData.Values["controller"]?.ToString() == "Reports" && (ViewContext.RouteData.Values["action"]?.ToString() is "Revenue" or "Invoices" or "Invoice") ? "active" : "")" href="/Reports/Revenue">
             <i class="fas fa-dollar-sign"></i>Revenue
         </a>
+        }
         <div class="nav-section">Reports</div>
         <a class="nav-link @(ViewContext.RouteData.Values["controller"]?.ToString() == "Reports" && ViewContext.RouteData.Values["action"]?.ToString() == "Agents" ? "active" : "")" href="/Reports/Agents">
             <i class="fas fa-chart-column"></i>Agent Stats

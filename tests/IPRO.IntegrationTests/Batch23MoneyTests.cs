@@ -331,7 +331,7 @@ public class Batch23MoneyTests
         Assert.Empty(await PayPalSaleReversals.LedgerEntriesAsync(read, DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(1)));
         Assert.Empty(await PayPalSaleReversals.NeedingAttentionAsync(read));
         Assert.True(Assert.Single(await PayPalSaleReversals.ListAsync(read)).CoveredByCreditNote);
-        // The dashboard tile nets no credit notes, so it takes every refund off once.
+        // ReturnedSinceAsync counts every refund once, covered or not (the dashboard tile read it until batch 24, A01-25).
         Assert.Equal(45.20m, await PayPalSaleReversals.ReturnedSinceAsync(read, DateTime.UtcNow.AddDays(-30)));
     }
 
@@ -381,7 +381,8 @@ public class Batch23MoneyTests
     public void Revenue_the_dashboard_and_Refunds_read_what_PayPal_gave_back()
     {
         var dashboard = Read(@"src\IPRO.Admin\Controllers\AdminDashboardController.cs");
-        Assert.Contains("monthInvoices.Sum(i => i.Total) - await PayPalSaleReversals.ReturnedSinceAsync(_db, DateTime.UtcNow.AddDays(-30));", dashboard);
+        // 683 batch 24 (A01-25): the tile nets as Revenue does (credit notes, and the refunds no credit note covers).
+        Assert.Contains("ViewBag.MonthRevenue   = await RevenueFigures.NetSinceAsync(_db, DateTime.UtcNow.AddDays(-30), DateTime.UtcNow);", dashboard);
         Assert.Contains("ViewBag.PayPalReturnsNeedingAttention = await PayPalSaleReversals.NeedingAttentionAsync(_db);", dashboard);
         Assert.Contains("Needs attention: PayPal refunds, chargebacks and disputes", Read(@"src\IPRO.Admin\Views\AdminDashboard\Index.cshtml"));
 

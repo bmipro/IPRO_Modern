@@ -5079,7 +5079,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         var from = cycleStart.AddDays(-1);
         var paid = await _db.Invoices.AsNoTracking()
             .Where(i => i.BillingId == billingId && i.IsPaid && i.IssuedAt >= from)
-            .Select(i => new { i.Id, i.SubTotal })
+            .Select(i => new { i.Id, i.SubTotal, i.TaxRate })
             .ToListAsync();
         if (paid.Count == 0) return 0m;
         var ids = paid.Select(i => i.Id).ToList();
@@ -5087,7 +5087,13 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
             .Where(l => ids.Contains(l.InvoiceId) && l.Description.Contains("setup fee"))
             .Select(l => new { l.InvoiceId, l.Amount })
             .ToListAsync();
-        var settled = paid.Sum(i => i.SubTotal) - setupFees.Sum(l => l.Amount);
+        // TODO 736 (12) (review of batch 23, C L6): money PayPal gave back on one of these payments (a refund, a
+        // chargeback not won back) was not paid for the cycle. The invoice stays "paid" (decision 44 changes nothing on
+        // it), so the upgrade credited money the adviser already had back. It comes off here, net of the invoice's tax.
+        var returned = await PayPalSaleReversals.ReturnedOnInvoicesAsync(_db, ids);
+        var returnedNet = paid.Sum(i => !returned.TryGetValue(i.Id, out var gross) ? 0m
+            : i.TaxRate > 0m ? Math.Round(gross / (1m + i.TaxRate), 2, MidpointRounding.AwayFromZero) : gross);
+        var settled = paid.Sum(i => i.SubTotal) - setupFees.Sum(l => l.Amount) - returnedNet;
         return settled > 0m ? settled : 0m;
     }
 

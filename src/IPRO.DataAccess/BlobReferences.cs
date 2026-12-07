@@ -210,7 +210,7 @@ public static class BlobReferences
     {
         var connection = db.Database.GetDbConnection();
         var wasClosed = connection.State != System.Data.ConnectionState.Open;
-        if (wasClosed) await connection.OpenAsync(ct);
+        if (wasClosed) await ConnectionReopen.OpenAsync(connection, ct);   // 683 (DRV-1): a broken connection is closed first
         try
         {
             await using var command = connection.CreateCommand();
@@ -259,7 +259,7 @@ public static class BlobReferences
     {
         var connection = db.Database.GetDbConnection();
         var wasClosed = connection.State != System.Data.ConnectionState.Open;
-        if (wasClosed) await connection.OpenAsync(ct);
+        if (wasClosed) await ConnectionReopen.OpenAsync(connection, ct);   // 683 (DRV-1): a broken connection is closed first
         try
         {
             await using var command = connection.CreateCommand();
@@ -280,7 +280,7 @@ public static class BlobReferences
     {
         var connection = db.Database.GetDbConnection();
         var wasClosed = connection.State != System.Data.ConnectionState.Open;
-        if (wasClosed) await connection.OpenAsync(ct);
+        if (wasClosed) await ConnectionReopen.OpenAsync(connection, ct);   // 683 (DRV-1): a broken connection is closed first
         try
         {
             await using var command = connection.CreateCommand();

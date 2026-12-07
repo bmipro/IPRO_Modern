@@ -14,6 +14,17 @@ public static class WebsiteStarterPagesHelper
     public static async Task EnsureStarterPagesAsync(IPRODbContext db, AgentWebsite website, int agentId)
     {
         if (await db.WebsitePages.AnyAsync(p => p.AgentWebsiteId == website.Id)) return;
+
+        // 683 (audit 2026-11-26, D02-14): all of it or none of it, one request at a time. The copied meeting form
+        // and the Did You Know articles were saved before the pages, each save on its own: when the page save
+        // failed, or two first visits to My Website overlapped (both saw "no pages"), every attempt left another
+        // "Request a Meeting" form in the adviser's Forms list. The build now runs in one transaction (the caller's
+        // when it has one, as "Start the website again" does) and holds the website's row, the same hold the
+        // Template Builder import takes; the request that waited finds the pages there and adds nothing.
+        await using var ownTransaction = db.Database.CurrentTransaction == null ? await db.Database.BeginTransactionAsync() : null;
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT `Id` FROM `AgentWebsites` WHERE `Id` = {website.Id} FOR UPDATE");
+        if (await db.WebsitePages.AnyAsync(p => p.AgentWebsiteId == website.Id)) return;
+
         var agent = await db.AgentUsers.AsNoTracking().FirstAsync(a => a.Id == agentId);
         var selected = await SelectAsync(db, agent);
         // The Request Meeting page gets the vertical's real "Request a Meeting" form (the owner's
@@ -81,6 +92,7 @@ public static class WebsiteStarterPagesHelper
             });
         }
         await db.SaveChangesAsync();
+        if (ownTransaction != null) await ownTransaction.CommitAsync();
     }
 
     // 683 (audit 2026-11-26, A03-06): the starter form a new site's Request Meeting page gets: the active one

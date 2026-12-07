@@ -10,6 +10,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IPRO.Admin.Controllers;
 
+// Decision 47 (2026-12-06), 683 (audit 2026-11-26, A02-19): the company's books are for the Super Admin role. Revenue
+// (with its tax by region), every invoice and credit note, and the CSV export needed only a signed-in admin, so a
+// Support account could download the whole ledger with customers' names, emails and PayPal ids. Those actions carry
+// the SuperAdmin policy; another admin account gets the not-allowed page (/Admin/AccessDenied). Agent Stats and
+// Subscriptions (counts, statuses, no invoice and no revenue figure) stay open to every admin.
 [Authorize(Policy = "AdminAccess")]
 public class ReportsController : Controller
 {
@@ -24,6 +29,7 @@ public class ReportsController : Controller
     // 600 (2026-10-24): and every credit note -- a refund marked Refunded, a Refer a Friend reward paid -- as its own
     // negative row, netted in the totals, the months and the tax by region (the owner: "matters for tax filing").
     // The model stays the invoice list; the screen reads LedgerRows.
+    [Authorize(Policy = "SuperAdmin")]
     public async Task<IActionResult> Revenue(DateTime? from = null, DateTime? to = null, string? q = null,
         string sort = "date", string dir = "desc")
     {
@@ -129,9 +135,11 @@ public class ReportsController : Controller
     }
 
     // The old separate ledger URL. Kept so bookmarks and muscle memory keep working.
+    [Authorize(Policy = "SuperAdmin")]
     public IActionResult Invoices(DateTime? from = null, DateTime? to = null, string? q = null)
         => RedirectToActionPermanent(nameof(Revenue), new { from, to, q });
 
+    [Authorize(Policy = "SuperAdmin")]
     public async Task<IActionResult> Invoice(int id)
     {
         var invoice = await _uow.Invoices.GetByIdAsync(id);
@@ -151,6 +159,7 @@ public class ReportsController : Controller
 
     // 600 (2026-10-24): a credit note -- a refund (kind=refund, the SubscriptionChange) or a Refer a Friend reward
     // (kind=referral, the Referral) -- to print or save as PDF, in the invoice print view's layout.
+    [Authorize(Policy = "SuperAdmin")]
     public async Task<IActionResult> CreditNote(int id, string kind = CreditNotes.RefundKind)
     {
         var note = await CreditNotes.FindAsync(_uow.Context, kind, id);
@@ -174,6 +183,7 @@ public class ReportsController : Controller
     // 600: the columns and their order are as they were; Type and CreditsInvoice are added at the end. A credit note's
     // SubTotal, TaxAmount and Total are negative, so summing a column nets it; its Paid is "yes" (the refund was made)
     // and its PayPalTransactionId is PayPal's refund id.
+    [Authorize(Policy = "SuperAdmin")]
     public async Task<IActionResult> InvoicesCsv(DateTime? from = null, DateTime? to = null, string? q = null)
     {
         var (invoices, creditNotes, fromDate, toDate) = await LoadLedgerAsync(from, to, q);

@@ -61,12 +61,20 @@ public class ContactImporter : IContactImporter
         }
         csv.ReadHeader();
         badCell = false;
+        // 683 (audit 2026-11-26, W02-23): a file whose first row names no email column (another program's own
+        // headings, or no heading row at all, so that the first contact is taken for the headings) had every row
+        // skipped, and the adviser read "0 imported, 312 skipped" with no reason. It is said once, up front.
+        if (!(csv.HeaderRecord ?? Array.Empty<string>()).Any(header => EmailHeaderKeys.Contains(HeaderKey(header))))
+        {
+            messages.Add(NoEmailColumnMessage);
+            return new ImportResult(0, 0, 0, messages, clients);
+        }
 
         while (await csv.ReadAsync())
         {
             try
             {
-                var email = GetField(csv, "Email", "E-mail Address", "EmailAddress");
+                var email = GetField(csv, EmailColumns);
                 if (string.IsNullOrWhiteSpace(email)) { skipped++; continue; }
 
                 var birthDate = GetField(csv, "Date of Birth", "Birthdate", "Birthday", "DOB");
@@ -115,6 +123,12 @@ public class ContactImporter : IContactImporter
                 if (ambiguousDate)
                 {
                     messages.Add($"Row {csv.Parser.Row}: the date of birth {birthDate!.Trim()} could be read day first or month first, so it was left blank. Write it year first (for example 1970-04-03) or add it on the client's page.");
+                }
+                // 683 (audit 2026-11-26, W02-24): a date of birth that is no date at all (31/02/1970, a spreadsheet's
+                // day number, "unknown") was left blank with nothing said. The row is named, as the unclear ones are.
+                else if (dateOfBirth == null && !IsBlankBirthDate(birthDate))
+                {
+                    messages.Add($"Row {csv.Parser.Row}: the date of birth {BirthDateAsTyped(birthDate)} could not be read as a date, so it was left blank. Write it year first (for example 1970-04-03) or add it on the client's page.");
                 }
             }
             catch (Exception ex)
@@ -228,6 +242,23 @@ public class ContactImporter : IContactImporter
     }
 
     public const string EmptyFileMessage = "The file is empty: it has no heading row, so nothing was imported.";
+
+    // 683 (audit 2026-11-26, W02-23): the headings an email address is read from, and what the adviser is told when
+    // the first row has none of them.
+    private static readonly string[] EmailColumns = { "Email", "E-mail Address", "EmailAddress" };
+    private static readonly HashSet<string> EmailHeaderKeys = EmailColumns.Select(HeaderKey).ToHashSet();
+    public const string NoEmailColumnMessage = "Nothing was imported: the first row of the file must name its columns, and none of them is Email. Add a heading row (for example First Name, Last Name, Email), or rename the column that holds the email addresses to Email, and import the file again.";
+
+    // 683 (audit 2026-11-26, W02-24): no date was given. Outlook writes 0/0/00 for an empty birthday.
+    public static bool IsBlankBirthDate(string? value) =>
+        string.IsNullOrWhiteSpace(value) || value.All(ch => ch == '0' || ch == '/' || ch == '-' || ch == '.' || char.IsWhiteSpace(ch));
+
+    // The cell as the file has it, kept short for the result message.
+    private static string BirthDateAsTyped(string? value)
+    {
+        var text = (value ?? string.Empty).Trim();
+        return text.Length > 30 ? text[..30] + "..." : text;
+    }
 
     // 683 (audit 2026-11-26, U01-22): a date of birth as the file has it. DateTime.TryParse read every date month
     // first, so 03/04/1970 typed day first became 4 March. Now a year-first date (1970-04-03, as iPro's export

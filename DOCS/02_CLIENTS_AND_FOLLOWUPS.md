@@ -75,11 +75,13 @@ Deleting a client no longer destroys anything immediately. The client and everyt
 
 The import respects package access and the remaining contact allowance.
 
+When rows are skipped, the result message says why: no email address, no first name or no last name, already among your clients (or in the file twice), an email address that is not valid, or over your package's contact limit. A file whose first row has no **Email** column is not imported at all, and the message says so: add a heading row, or rename the column that holds the email addresses to `Email`.
+
 A **Country** column may be spelled as it is in your file. The spellings that clearly mean Canada (`CA`, `CAN`, `CDN`, `canada`, `Ontario, Canada`) are stored as **Canada**; a row with no country is taken to be in Canada; anything else is kept as it is in the file. When a row has no province and its country names one (`Ontario, Canada`), the province is kept too (**ON**), so the client is taxed by their own province and not by yours.
 
 Column headings are matched whatever their capitals, spaces, dashes or underscores: `First Name`, `FirstName`, `first_name` and `FIRST-NAME` are the same column. A file made with **Export CSV** imports again with every column (since 2026-11-30; before that ten of its columns, such as the date of birth, the company and the cell number, came back empty).
 
-A date of birth is best written year first (`1970-04-03`), as **Export CSV** writes it. A date such as `23/04/1970` or `04/23/1970` is read either way, because only one order makes sense. A date such as `03/04/1970` could be 3 April or 4 March, so it is left blank and the result message names its row; add it on the client's page or write it year first and import again. A row with a quote mark in the wrong place in one of its cells is not imported, and the result message names its row so you can correct it.
+A date of birth is best written year first (`1970-04-03`), as **Export CSV** writes it. A date such as `23/04/1970` or `04/23/1970` is read either way, because only one order makes sense. A date such as `03/04/1970` could be 3 April or 4 March, so it is left blank and the result message names its row; add it on the client's page or write it year first and import again. A date of birth that is no date at all (`31/02/1970`, or a word) is left blank as well, and the result message names its row too. A row with a quote mark in the wrong place in one of its cells is not imported, and the result message names its row so you can correct it.
 
 ## Export Clients
 

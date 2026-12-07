@@ -36,6 +36,23 @@ public class BillingController : Controller
         _logger = logger;
     }
 
+    // 683 (audit 2026-11-26, W11-12): billing is the account owner's alone, and this controller says so itself, as
+    // Payments, Google Calendar and Team do. Only the path list in Program.cs (OwnerOnlyAreas, "/Billing") kept a team
+    // member out: a Billing action given a route of its own, or the controller renamed, would have let an assistant
+    // subscribe, cancel or change the package with nothing failing. Every action here is refused for a team member's
+    // sign-in; PayPal's webhook carries no sign-in at all, so it is never one.
+    [NonAction]
+    public override void OnActionExecuting(Microsoft.AspNetCore.Mvc.Filters.ActionExecutingContext context)
+    {
+        if (OwnerOnlyAreas.IsTeamMember(User))
+        {
+            TempData["Error"] = OwnerOnlyAreas.Message;
+            context.Result = Redirect("/portal/Dashboard");
+            return;
+        }
+        base.OnActionExecuting(context);
+    }
+
     // Session-host-aware (WEB-H-1): the PayPal return/cancel URLs must come back to the host the
     // buyer's host-only auth cookie lives on, or CapturePaymentAsync never runs. The literals live
     // in PortalUrlHelper — one producer, so the AccountController signup path cannot drift again.

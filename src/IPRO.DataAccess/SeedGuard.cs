@@ -32,7 +32,7 @@ public static class SeedGuard
     {
         var connection = db.Database.GetDbConnection();
         var wasClosed = connection.State != ConnectionState.Open;
-        if (wasClosed) await connection.OpenAsync();
+        if (wasClosed) await ConnectionReopen.OpenAsync(connection);   // 683 (DRV-1): a broken connection is closed first
 
         try
         {

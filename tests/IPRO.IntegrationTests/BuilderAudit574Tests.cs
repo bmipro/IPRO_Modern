@@ -69,8 +69,11 @@ public class BuilderAudit574Tests
         Assert.True(Of("contact").ChangedSinceHandover);
         Assert.True(Of("about").RemovedInBuilder);
         Assert.True(Of("about").ChangedSinceHandover);
-        Assert.Equal(LogoChange.Replaced, plan.Logo);
-        Assert.True(plan.LogoChangedSinceHandover);
+        // 683 (W09-07): the builder came back with the logo it was given, so the logo set in iPro since stays
+        // (Batch24BuilderTests has the case where the builder changed the logo too, and the red line for it).
+        Assert.Equal(LogoChange.Unchanged, plan.Logo);
+        Assert.False(plan.LogoChangedSinceHandover);
+        Assert.Equal(newLogo, plan.LogoUrlAfter);
 
         // And the screen says each of them in red, and carries the plan it shows back with its button.
         var view = (ViewResult)await H.Controller(db, blob, new H.RecordingAudit()).Review(import.Id, null, null);
@@ -78,7 +81,7 @@ public class BuilderAudit574Tests
         Assert.Equal(2, Count(html, "Changed in iPro after the hand-over."));
         Assert.Contains("What the customer changed on this page since then is replaced", html);
         Assert.Contains("removing it loses that work", html);
-        Assert.Contains("The logo was changed in iPro after the hand-over.", html);
+        Assert.DoesNotContain("The logo was changed in iPro after the hand-over.", html);
         Assert.Contains("invoices and documents print it", html);
         Assert.Contains($"name=\"plan\" value=\"{plan.Fingerprint}\"", html);
     }
@@ -216,11 +219,12 @@ public class BuilderAudit574Tests
         db.ChangeTracker.Clear();
         Assert.True(await BlobReferences.IsReferencedAsync(db, odd));
 
-        // The return comes back and is brought in: the old logo is on the site again, and its file is there.
+        // The return comes back and is brought in. 683 (W09-07): the builder did not change the logo, so the one set
+        // in My Website since stays; the old logo's file is still there (the hand-over's list holds it).
         var import = await StoreAsync(db, blob, await SiteAsync(), H.Return(handover.Zip, _ => { }));
         Assert.True((await BuilderImportService.ApplyAsync(db, import, new HashSet<int>(), null, "owner")).Ok);
         db.ChangeTracker.Clear();
-        Assert.Equal(odd, (await SiteAsync()).LogoUrl);
+        Assert.Equal(other, (await SiteAsync()).LogoUrl);
         Assert.True(blob.Files.ContainsKey(odd));
         // The copy of the site as it was names the logo it replaced, as text the keep-check can find.
         Assert.Contains(other, (await db.WebsiteBuilderImports.AsNoTracking().SingleAsync(i => i.Id == import.Id)).SnapshotJson);

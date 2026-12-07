@@ -171,8 +171,9 @@ public static class PayPalSaleReversals
         .Where(e => e.NeedsAttention)
         .ToList();
 
-    // Money PayPal gave back since fromUtc (refunds and chargebacks; a dispute is not money yet). The dashboard's
-    // "Revenue (30 days)" sums paid invoices and no credit notes, so every refund comes off it here, once.
+    // Money PayPal gave back since fromUtc (refunds and chargebacks; a dispute is not money yet), every refund once,
+    // covered by a credit note or not. The dashboard's tile read this until 683 (A01-25); it now nets as Revenue does
+    // (RevenueFigures.NetSinceAsync), which takes a covered refund off through its credit note.
     public static async Task<decimal> ReturnedSinceAsync(IPRODbContext db, DateTime fromUtc) =>
         await db.Set<PayPalSaleReversal>().AsNoTracking()
             .Where(r => r.OccurredAt >= fromUtc && (r.Kind == PayPalSaleReversal.RefundKind || r.Kind == PayPalSaleReversal.ReversalKind)
@@ -308,12 +309,42 @@ public static class PayPalSaleReversals
         }).ToList();
     }
 
+    // TODO 736 (12) (review of batch 23, C L6): what PayPal gave back on the payments of these invoices, by invoice, tax
+    // included: refunds, and chargebacks not won back. A Refer a Friend reward is paid as a refund of the adviser's own
+    // payment; it is a reward, not money back for the service, so a refund a reward's credit note covers is left out.
+    public static async Task<Dictionary<int, decimal>> ReturnedOnInvoicesAsync(IPRODbContext db, List<int> invoiceIds)
+    {
+        if (invoiceIds.Count == 0) return new Dictionary<int, decimal>();
+        var rows = await db.Set<PayPalSaleReversal>().AsNoTracking()
+            .Where(r => r.InvoiceId != null && invoiceIds.Contains(r.InvoiceId.Value) &&
+                        (r.Kind == PayPalSaleReversal.RefundKind || r.Kind == PayPalSaleReversal.ReversalKind) &&
+                        r.FundsReturnedAt == null)
+            .ToListAsync();
+        if (rows.Count == 0) return new Dictionary<int, decimal>();
+        var rewardRefundIds = (await CoverageAsync(db, rows)).ByReward;
+        return rows
+            .Where(r => !rewardRefundIds.Contains(r.Id))
+            .GroupBy(r => r.InvoiceId!.Value)
+            .ToDictionary(g => g.Key, g => g.Sum(r => r.Amount));
+    }
+
     // The refunds a credit note already nets: the owner typed PayPal's refund id when he marked a refund or a referral
     // reward refunded (the reward's may list several), or a refund row names the same payment for the same amount.
-    private static async Task<HashSet<int>> CoveredAsync(IPRODbContext db, List<PayPalSaleReversal> rows)
+    private static async Task<HashSet<int>> CoveredAsync(IPRODbContext db, List<PayPalSaleReversal> rows) =>
+        (await CoverageAsync(db, rows)).Covered;
+
+    // TODO 736 (11) (review of batch 23, C L2): one credit note stands for ONE refund. The "same payment, same amount"
+    // rule covered EVERY refund of that amount on that payment, so a second, real refund (the payment refunded twice
+    // at PayPal by mistake) was shown as "Covered by a credit note": only the credit note was netted, and the second
+    // refund never reached Needs attention. Now a credit note whose own PayPal refund id is among the reported refunds
+    // stands for that one, and otherwise for the EARLIEST refund of its payment and amount; a later one is not covered.
+    // ByReward: the covered refunds that a Refer a Friend reward's credit note stands for.
+    private static async Task<(HashSet<int> Covered, HashSet<int> ByReward)> CoverageAsync(IPRODbContext db, List<PayPalSaleReversal> rows)
     {
+        var covered = new HashSet<int>();
+        var byReward = new HashSet<int>();
         var refunds = rows.Where(r => r.Kind == PayPalSaleReversal.RefundKind).ToList();
-        if (refunds.Count == 0) return new HashSet<int>();
+        if (refunds.Count == 0) return (covered, byReward);
         var notes = await db.SubscriptionChanges.AsNoTracking()
             .Where(c => c.CreditNoteNumber != "")
             .Select(c => new { c.PayPalRefundId, c.RefundPayPalTransactionId, c.RefundGrossAmount })
@@ -322,21 +353,90 @@ public static class PayPalSaleReversals
             .Where(r => r.CreditNoteNumber != "")
             .Select(r => new { r.RefundTransactionId, r.RefundPlan })
             .ToListAsync();
-        var refundIds = new HashSet<string>(
-            notes.SelectMany(n => Tokens(n.PayPalRefundId)).Concat(rewards.SelectMany(r => Tokens(r.RefundTransactionId))),
-            StringComparer.OrdinalIgnoreCase);
-        // Review fix (batch 23): a reward's refunds, like a cancellation's, are also known by their sale and amount (its
-        // refund plan, "sale=amount;..."), for when the owner typed another id than PayPal's refund id.
-        var rewardRefunds = rewards.SelectMany(r => ReferralProgram.ParsePlan(r.RefundPlan)).ToList();
-        return refunds
-            .Where(r => refundIds.Contains(r.PayPalReference) ||
-                        (r.PayPalSaleId.Length > 0 && notes.Any(n =>
-                            string.Equals(SettledSale(n.RefundPayPalTransactionId), r.PayPalSaleId, StringComparison.Ordinal) &&
-                            n.RefundGrossAmount == r.Amount)) ||
-                        (r.PayPalSaleId.Length > 0 && rewardRefunds.Any(p =>
-                            string.Equals(p.Sale, r.PayPalSaleId, StringComparison.Ordinal) && p.Amount == r.Amount)))
-            .Select(r => r.Id)
-            .ToHashSet();
+
+        // Every refund PayPal reported on the same payments, oldest first: which refund a credit note stands for must
+        // not depend on the rows the caller asked about (one period, the newest 100, the ones not yet reviewed).
+        var saleIds = refunds.Where(r => r.PayPalSaleId.Length > 0).Select(r => r.PayPalSaleId).Distinct().ToList();
+        var onSameSales = saleIds.Count == 0
+            ? new List<PayPalSaleReversal>()
+            : await db.Set<PayPalSaleReversal>().AsNoTracking()
+                .Where(r => r.Kind == PayPalSaleReversal.RefundKind && saleIds.Contains(r.PayPalSaleId))
+                .ToListAsync();
+        var read = onSameSales.Select(r => r.Id).ToHashSet();
+        var pool = onSameSales.Concat(refunds.Where(r => !read.Contains(r.Id)))
+            .OrderBy(r => r.OccurredAt).ThenBy(r => r.Id)
+            .ToList();
+
+        // 1. By PayPal's own refund id, as typed when the refund or the reward was marked.
+        var noteIds = new HashSet<string>(notes.SelectMany(n => Tokens(n.PayPalRefundId)), StringComparer.OrdinalIgnoreCase);
+        var rewardIds = new HashSet<string>(rewards.SelectMany(r => Tokens(r.RefundTransactionId)), StringComparer.OrdinalIgnoreCase);
+        foreach (var refund in pool)
+        {
+            if (rewardIds.Contains(refund.PayPalReference)) { covered.Add(refund.Id); byReward.Add(refund.Id); }
+            else if (noteIds.Contains(refund.PayPalReference)) covered.Add(refund.Id);
+        }
+
+        // 2. By payment and amount, for when the owner typed another id than PayPal's refund id: a cancellation's one
+        // refund, and each line of a reward's refund plan ("sale=amount;..."; review fix, batch 23), stand for one
+        // refund each. A cancellation's credit note that names a reported refund is that refund's and covers no other.
+        var slots = notes
+            .Select(n => (Ids: Tokens(n.PayPalRefundId).ToList(), Sale: SettledSale(n.RefundPayPalTransactionId), Amount: n.RefundGrossAmount, Reward: false))
+            .Concat(rewards.SelectMany(r =>
+            {
+                var ids = Tokens(r.RefundTransactionId).ToList();
+                return ReferralProgram.ParsePlan(r.RefundPlan).Select(p => (Ids: ids, Sale: p.Sale, Amount: p.Amount, Reward: true));
+            }))
+            .ToList();
+
+        // Review fix (batch 24, C L2): a cancellation's credit note that names a refund PayPal reported stands for THAT
+        // refund, whatever amount or payment PayPal recorded it with. The id-matched refund used to count only when it
+        // also had the note's payment and amount; when it did not (the owner refunded 45.00, the note says 45.20), the
+        // note went on to cover a second refund of its amount as well: one credit note, two refunds covered. The refunds
+        // named may be on other payments than the ones read above, so they are looked up by their own id.
+        var reported = new HashSet<string>(pool.Select(r => r.PayPalReference), StringComparer.OrdinalIgnoreCase);
+        var namedElsewhere = slots
+            .Where(s => !s.Reward && s.Sale.Length > 0)
+            .SelectMany(s => s.Ids)
+            .Where(id => !reported.Contains(id))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (namedElsewhere.Count > 0)
+        {
+            var found = await db.Set<PayPalSaleReversal>().AsNoTracking()
+                .Where(r => r.Kind == PayPalSaleReversal.RefundKind && namedElsewhere.Contains(r.PayPalReference))
+                .Select(r => r.PayPalReference)
+                .ToListAsync();
+            reported.UnionWith(found);
+        }
+
+        var standsFor = new HashSet<int>();
+        foreach (var slot in slots)
+        {
+            if (slot.Sale.Length == 0) continue;
+            bool SamePaymentAndAmount(PayPalSaleReversal r) =>
+                string.Equals(r.PayPalSaleId, slot.Sale, StringComparison.Ordinal) && r.Amount == slot.Amount;
+
+            if (slot.Reward)
+            {
+                // A reward's lines share one list of ids, so a line is spoken for only by a named refund of its own
+                // payment and amount.
+                var byId = pool.FirstOrDefault(r => !standsFor.Contains(r.Id) && SamePaymentAndAmount(r) &&
+                                                    slot.Ids.Contains(r.PayPalReference, StringComparer.OrdinalIgnoreCase));
+                if (byId != null)
+                {
+                    standsFor.Add(byId.Id);
+                    continue;
+                }
+            }
+            else if (slot.Ids.Any(id => reported.Contains(id))) continue;
+            foreach (var refund in pool.Where(r => !covered.Contains(r.Id) && SamePaymentAndAmount(r)).Take(1))
+            {
+                covered.Add(refund.Id);
+                standsFor.Add(refund.Id);
+                if (slot.Reward) byReward.Add(refund.Id);
+            }
+        }
+        return (covered, byReward);
     }
 
     private static string SettledSale(string? reference) => CreditNotes.SaleIds(reference).LastOrDefault() ?? string.Empty;

@@ -118,6 +118,31 @@ public class PackagesController : Controller
         return View(await BuildPackageModelAsync(rule));
     }
 
+    // 683 (audit 2026-11-26, A02-16): the Edit form's two hidden fields that say what the plan id boxes showed when the
+    // page was opened.
+    public const string ShownMonthlyPlanIdField = "ShownPayPalMonthlyPlanId";
+    public const string ShownAnnualPlanIdField = "ShownPayPalAnnualPlanId";
+
+    // Null when the request carries no such field (a form from before this change).
+    private string? ShownOnForm(string field) =>
+        Request.HasFormContentType && Request.Form.TryGetValue(field, out var shown) ? shown.ToString() : null;
+
+    private static bool SamePlanId(string? one, string? other) =>
+        string.Equals((one ?? string.Empty).Trim(), (other ?? string.Empty).Trim(), StringComparison.Ordinal);
+
+    // 683 (audit 2026-11-26, A02-16): the plan id and its recorded price to save for one period.
+    // - The box still holds what the page showed (nobody typed in it): the database's id and price stay, whatever
+    //   Create / Replace PayPal Plans wrote since the page was opened.
+    // - Anything else was typed by hand: it is saved without the spaces around it, and unless it is the id already
+    //   stored, the recorded price goes (it described the plan that was replaced).
+    // shownOnForm is null when the form did not say what it showed; the posted id is then compared with the stored one.
+    public static (string PlanId, decimal? PlanPrice) PlanIdToSave(string? stored, decimal? storedPrice, string? posted, string? shownOnForm)
+    {
+        if (shownOnForm != null && SamePlanId(posted, shownOnForm)) return (stored ?? string.Empty, storedPrice);
+        var typed = (posted ?? string.Empty).Trim();
+        return (typed, SamePlanId(typed, stored) ? storedPrice : null);
+    }
+
     // 683 (audit 2026-11-26, A02-08): the shipped name this package goes by, or null for a package the owner
     // made himself. Capitals are not looked at, as the database does not look at them when the start-up step
     // searches for a package by name.
@@ -182,11 +207,32 @@ public class PackagesController : Controller
             return View(model);
         }
 
+        // 683 (audit 2026-11-26, A02-16): the two PayPal plan ids were written back from the form on every save, with
+        // the price recorded for the plan left as it was. A page opened before Create / Replace PayPal Plans (or Back
+        // after it) put the old, switched-off plan ids back and checkout failed at PayPal; and an id pasted by hand kept
+        // the old plan's recorded price, so the price check passed for a plan that may charge something else.
+        // PlanIdToSave: a box left as the page showed it changes nothing; an id typed by hand is saved and its recorded
+        // price is cleared (the page then says the plan's price is not known).
+        var storedMonthlyPlanId = rule.PayPalMonthlyPlanId;
+        var storedAnnualPlanId = rule.PayPalAnnualPlanId;
         ApplyRuleFields(rule, model);
+        (rule.PayPalMonthlyPlanId, rule.PayPalMonthlyPlanPrice) = PlanIdToSave(
+            storedMonthlyPlanId, rule.PayPalMonthlyPlanPrice, model.PayPalMonthlyPlanId, ShownOnForm(ShownMonthlyPlanIdField));
+        (rule.PayPalAnnualPlanId, rule.PayPalAnnualPlanPrice) = PlanIdToSave(
+            storedAnnualPlanId, rule.PayPalAnnualPlanPrice, model.PayPalAnnualPlanId, ShownOnForm(ShownAnnualPlanIdField));
+        var planIdsTyped = new List<string>();
+        if (!SamePlanId(storedMonthlyPlanId, rule.PayPalMonthlyPlanId)) planIdsTyped.Add("monthly");
+        if (!SamePlanId(storedAnnualPlanId, rule.PayPalAnnualPlanId)) planIdsTyped.Add("annual");
+        var planIdNote = planIdsTyped.Count == 0 ? string.Empty : $", PayPal {string.Join(" and ", planIdsTyped)} plan id typed by hand";
         _uow.BillingRules.Update(rule);
         await _uow.SaveChangesAsync();
         await SaveFeatureRowsAsync(rule.Id, model.Features);
-        await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "PackageEdit", $"Package '{rule.PackageName}' pricing/features updated (monthly ${rule.MonthlyPrice}, annual ${rule.AnnualPrice}, setup ${rule.SetupFee}{DescribeWaiver(rule)})");
+        await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "PackageEdit", $"Package '{rule.PackageName}' pricing/features updated (monthly ${rule.MonthlyPrice}, annual ${rule.AnnualPrice}, setup ${rule.SetupFee}{DescribeWaiver(rule)}{planIdNote})");
+        if (planIdsTyped.Count > 0)
+        {
+            TempData["Warning"] = $"The PayPal {string.Join(" and ", planIdsTyped)} plan id was typed by hand, so iPro no longer knows what that plan charges. " +
+                                  "Check its price at PayPal, or press Create / Replace PayPal Plans on the package's page to make plans at the package's prices.";
+        }
 
         // 683 (audit 2026-11-26, A02-05): a price that no longer matches its PayPal plan PAUSES checkout on the
         // package (PayPalBillingService refuses rather than charge one figure and invoice another), and this

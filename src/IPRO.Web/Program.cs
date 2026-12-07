@@ -199,15 +199,19 @@ IPRO.Utility.NewsletterMediaProxy.UseStorageAccount(builder.Configuration["Azure
 var keyFolder = IPRO.Web.Infrastructure.KeyRingCopy.AzureKeyFolder(Environment.GetEnvironmentVariable);
 var keyCopyName = Environment.GetEnvironmentVariable("WEBSITE_SITE_NAME");
 var keyCopyStorage = builder.Configuration["Azure:StorageConnectionString"];
+// 683 (audit 2026-11-26, W10-13): on App Service, a missing storage setting skipped everything below without a word.
+if (IPRO.Web.Infrastructure.KeyRingVault.SkippedWarning(keyFolder != null, keyCopyName, keyCopyStorage,
+        builder.Configuration[IPRO.Web.Infrastructure.KeyRingVault.Setting]) is { } keyRingSkipped)
+    Console.WriteLine(keyRingSkipped);
 if (keyFolder != null && !string.IsNullOrWhiteSpace(keyCopyName) && !string.IsNullOrWhiteSpace(keyCopyStorage))
 {
     var dataProtection = builder.Services.AddDataProtection();
     // 681 (audit 2026-11-24 F-5): with Azure__DataProtectionKeyId set, every key is locked with that Key Vault key,
     // reached with the app's own Azure identity; without it nothing is locked (KeyRingVault says the rest).
     var keyVaultSetting = builder.Configuration[IPRO.Web.Infrastructure.KeyRingVault.Setting];
-    var keyVaultKey = IPRO.Web.Infrastructure.KeyRingVault.KeyUri(keyVaultSetting);
-    if (keyVaultKey == null && !string.IsNullOrWhiteSpace(keyVaultSetting))
-        Console.WriteLine("[KeyRing] Azure__DataProtectionKeyId is not a Key Vault key address (https://<vault>.vault.azure.net/keys/<name>); the key ring is not locked.");
+    // 683 (audit 2026-11-26, W10-13): a setting that is there but is no key address stops the start (it printed a line
+    // and ran unlocked); no setting at all still means "not locked".
+    var keyVaultKey = IPRO.Web.Infrastructure.KeyRingVault.KeyUriOrThrow(keyVaultSetting);
     IPRO.Web.Infrastructure.KeyRingVault.Use(dataProtection, keyVaultKey,
         new Azure.Security.KeyVault.Keys.Cryptography.KeyResolver(new Azure.Identity.ManagedIdentityCredential(Azure.Identity.ManagedIdentityId.SystemAssigned), IPRO.Web.Infrastructure.KeyVaultRetry.Options()));
     // 681: the ring lives in the portal's own folder; the shared one (Kudu's too) is looked at only by an app with no key
@@ -224,8 +228,6 @@ if (keyFolder != null && !string.IsNullOrWhiteSpace(keyCopyName) && !string.IsNu
 // TODO 714 (2) (2026-12-03): soon after start, every key in the ring is opened once and any that does not open is logged.
 builder.Services.AddHostedService<IPRO.Web.Infrastructure.KeyRingCheckService>();
 builder.Services.AddScoped<IContactImporter, ContactImporter>();
-builder.Services.AddSingleton<ITenantResolver>(_ => 
-    new DomainTenantResolver(builder.Configuration["App:AdminDomain"]?? "admin.iprosystem.com"));
 builder.Services.AddScoped<IAzureDomainAutomationService, AzureDomainAutomationService>();
 // 675: the *.247advisers.com certificate from Let's Encrypt (FreeAddressCertificateJob; Off unless FreeAddressCertificate__Mode).
 builder.Services.AddScoped<FreeAddressCertificateService>();
@@ -304,7 +306,15 @@ builder.Services.AddSession(o =>
     o.IdleTimeout = TimeSpan.FromMinutes(30);
     o.Cookie.HttpOnly = true;
     o.Cookie.IsEssential = true;
+    // 683 (audit 2026-11-26, W10-12): never sent over plain HTTP, as the two sign-in cookies. The session holds the
+    // client portal's "choose account" list, written after a correct password.
+    o.Cookie.SecurePolicy = CookieSecurePolicy.Always;
 });
+// 683 (W10-12): the antiforgery cookie too. SameAsRequest, not Always: with Always the antiforgery system refuses
+// to work on any request that is not HTTPS (an error page for the local http address and for a probe that reaches
+// the container directly). Every real request is HTTPS (the redirect and HSTS below), so the cookie is always made
+// with the Secure mark and never travels over plain HTTP.
+builder.Services.AddAntiforgery(o => o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest);
 
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
@@ -409,6 +419,12 @@ app.UseStaticFiles();
 // rule hands them to a customer site and its database. See ScannerProbes for the shapes and why.
 app.Use(async (context, next) =>
 {
+    // 683 (audit 2026-11-26, W10-07): an email's own tracking link is not a probe, whatever its random token starts with.
+    if (IPRO.Web.Infrastructure.ShellPaths.IsTrackingLink(context.Request.Path))
+    {
+        await next();
+        return;
+    }
     if (IPRO.Web.Infrastructure.ScannerProbes.IsProbe(context.Request.Path))
     {
         await IPRO.Web.Infrastructure.ScannerProbes.AnswerAsync(context);
@@ -439,22 +455,10 @@ app.Use(async (context, next) =>
         context.Items["IproPublicPath"] = context.Request.Path.Value is { Length: > 0 } rawPath ? rawPath : "/";
         var requestedPath = context.Request.Path.Value?.Trim('/') ?? string.Empty;
         var existingQuery = context.Request.QueryString;
-        if (requestedPath.Equals("PublicWebsite", StringComparison.OrdinalIgnoreCase) ||
-            requestedPath.Equals("PublicWebsite/Page", StringComparison.OrdinalIgnoreCase))
-        {
-            context.Request.Path = "/PublicWebsite";
-        }
-        else if (requestedPath.Equals("PublicWebsite/DownloadLeadMagnet", StringComparison.OrdinalIgnoreCase))
-        {
-            context.Request.Path = "/PublicWebsite/DownloadLeadMagnet";
-        }
-        else if (requestedPath.StartsWith("PublicWebsite/Page/", StringComparison.OrdinalIgnoreCase))
-        {
-            var publicSlug = requestedPath["PublicWebsite/Page/".Length..];
-            context.Request.Path = "/PublicWebsite/Page";
-            context.Request.QueryString = existingQuery.Add("slug", publicSlug);
-        }
-        else if (string.IsNullOrWhiteSpace(requestedPath))
+        // 683 (audit 2026-11-26, W10-22): three branches for addresses that begin /PublicWebsite stood here and could
+        // never run: "publicwebsite" is a never-shadowed prefix, so such an address is not handed to this rule at all
+        // (it goes to routing as it is). Two cases are left: the front page, and a page by its address.
+        if (string.IsNullOrWhiteSpace(requestedPath))
         {
             context.Request.Path = "/PublicWebsite";
         }
@@ -487,6 +491,14 @@ app.Use(async (context, next) =>
     if (path.StartsWith("/portal/", StringComparison.OrdinalIgnoreCase))
     {
         path = path["/portal".Length..];
+    }
+
+    // 683 (audit 2026-11-26, W10-08): the error and status pages run this pipeline again at /error/{code}; the rules
+    // below redirected that too, so a gated adviser never saw the error page (ShellPaths says the rest).
+    if (IPRO.Web.Infrastructure.ShellPaths.IsErrorPage(path))
+    {
+        await next();
+        return;
     }
 
     var canChangePassword = path.StartsWith("/Account/ChangePassword", StringComparison.OrdinalIgnoreCase);
@@ -655,7 +667,7 @@ if (recurringJobsDisabled)
 }
 else
 {
-app.Logger.LogInformation("This instance owns the recurring schedule: Hangfire server active, {Count} recurring jobs registered.", 29);
+app.Logger.LogInformation("This instance owns the recurring schedule: Hangfire server active, {Count} recurring jobs registered.", 30);
 RecurringJob.AddOrUpdate<NewsLetterDispatchJob>("dispatch-newsletters", job => job.RunAsync(), Cron.Minutely);
 RecurringJob.AddOrUpdate<PollDispatchJob>("dispatch-polls", job => job.RunAsync(), Cron.Minutely);
 RecurringJob.AddOrUpdate<DidYouKnowEmailDispatchJob>("dispatch-did-you-know-emails", job => job.RunAsync(), Cron.Minutely);
@@ -694,6 +706,9 @@ RecurringJob.AddOrUpdate<CertificateExpiryJob>("certificate-expiry", job => job.
 RecurringJob.AddOrUpdate<FreeAddressCertificateJob>("free-address-certificate", job => job.RunAsync(), "30 6 * * *");
 // 683 (W07-06, the owner 2026-12-01): page views older than 13 months are removed, a little at a time.
 RecurringJob.AddOrUpdate<PageViewRetentionJob>("page-view-retention", job => job.RunAsync(), "45 7 * * *");
+// Decision 48 (2026-12-06, W07-15): blocked spam attempts (their IP addresses) older than 90 days are removed, a little
+// at a time. 08:15 UTC is 3:15 a.m. Eastern, after the database dump of 06:15.
+RecurringJob.AddOrUpdate<WebsiteSpamAttemptPurgeJob>("website-spam-attempt-purge", job => job.RunAsync(), "15 8 * * *");
 // 474 (2026-09-11): a gzipped SQL dump of the whole database to the private db-backups container,
 // 30-day retention. 06:15 UTC is 02:15 Eastern, the quietest hour.
 RecurringJob.AddOrUpdate<DatabaseDumpJob>("database-dump", job => job.RunAsync(), "15 6 * * *");
@@ -1080,19 +1095,17 @@ static bool IsPublicWebsiteAddress(HttpContext context, IConfiguration configura
         .ToHashSet(StringComparer.OrdinalIgnoreCase);
     if (platformDomains.Contains(host)) return false;
 
-    var baseUrl = configuration["App:BaseUrl"];
+    // 683 (audit 2026-11-26, W12-12): through WebAppUrlHelper, which knows the placeholder value and the second key.
+    var baseUrl = IPRO.Utility.WebAppUrlHelper.GetWebAppBaseUrl(configuration);
     if (Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) &&
         string.Equals(host, uri.Host, StringComparison.OrdinalIgnoreCase))
     {
         return false;
     }
 
-    var temporaryRoot = (configuration["App:TemporarySiteRootDomain"] ?? "247advisers.com")
-        .Trim()
-        .Trim('.')
-        .ToLowerInvariant();
-
-    return host.EndsWith("." + temporaryRoot, StringComparison.OrdinalIgnoreCase) || !platformDomains.Contains(host);
+    // 683 (audit 2026-11-26, W10-22): this read "a free address, or not a platform domain", and a platform domain has
+    // already returned above: it was always true. Every host that reaches this line is an adviser's.
+    return true;
 }
 
 static string EnsureMySqlMigrationOptions(string connectionString)

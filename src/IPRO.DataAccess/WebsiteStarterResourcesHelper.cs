@@ -32,9 +32,18 @@ public static class WebsiteStarterResourcesHelper
         // copy of every article page at "-2" addresses. AgentWebsites.ResourcesProvisionedAt records the
         // first build; a website that already has the page is marked here (and at start-up).
         if (await db.AgentWebsites.Where(w => w.Id == website.Id).Select(w => w.ResourcesProvisionedAt).FirstOrDefaultAsync() != null) return;
+
+        // 683 (audit 2026-11-26, D02-14): all of it or none of it, one request at a time, as the starter pages are
+        // (WebsiteStarterPagesHelper). The articles were saved before the pages: a page save that failed left the
+        // articles behind, and two visits that overlapped each built the tree. The website's row is held, and what
+        // was looked at above is looked at again once the hold is given.
+        await using var ownTransaction = db.Database.CurrentTransaction == null ? await db.Database.BeginTransactionAsync() : null;
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT `Id` FROM `AgentWebsites` WHERE `Id` = {website.Id} FOR UPDATE");
+        if (await db.AgentWebsites.Where(w => w.Id == website.Id).Select(w => w.ResourcesProvisionedAt).FirstOrDefaultAsync() != null) return;
         if (await db.WebsitePages.AnyAsync(p => p.AgentWebsiteId == website.Id && p.Slug == ResourcesSlug))
         {
             await MarkProvisionedAsync(db, website.Id);
+            if (ownTransaction != null) await ownTransaction.CommitAsync();
             return;
         }
 
@@ -311,6 +320,7 @@ public static class WebsiteStarterResourcesHelper
 
         await db.SaveChangesAsync();
         await MarkProvisionedAsync(db, website.Id);
+        if (ownTransaction != null) await ownTransaction.CommitAsync();
     }
 
     private static Task<int> MarkProvisionedAsync(IPRODbContext db, int websiteId) =>

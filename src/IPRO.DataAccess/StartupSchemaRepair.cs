@@ -1024,6 +1024,8 @@ public static class StartupSchemaRepair
             // read and held every adviser's rows; the sync also finds each copy by adviser and event.
             await EnsureUniqueIndexAsync(db, "ExternalCalendarEvents", "IX_ExternalCalendarEvents_AgentUserId_GoogleEventId",
                 "ALTER TABLE `ExternalCalendarEvents` ADD INDEX `IX_ExternalCalendarEvents_AgentUserId_GoogleEventId` (`AgentUserId`, `GoogleEventId`)");
+            // 683 (audit 2026-11-26, D03-11): one Google Calendar connection per adviser, made only when no adviser has two.
+            await GoogleConnectionSchema.EnsureOnePerAdviserAsync(db);
             // 652: a client's documents are read by client, in the portal and on the client's page.
             await EnsureUniqueIndexAsync(db, "PortalDocuments", "IX_PortalDocuments_ClientId",
                 "ALTER TABLE `PortalDocuments` ADD INDEX `IX_PortalDocuments_ClientId` (`ClientId`)");
