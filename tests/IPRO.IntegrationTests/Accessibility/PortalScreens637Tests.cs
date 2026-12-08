@@ -493,7 +493,7 @@ public class PortalScreens637Tests : IClassFixture<EdgeFixture>
         var css = SiteCss() + (clientPortal ? LayoutCss("_ClientPortalLayout.cshtml") : LayoutCss("_Layout.cshtml"));
         var main = clientPortal ? "<main id=\"main-content\" class=\"container-fluid py-4\">" : "<main id=\"main-content\" class=\"agent-content\">";
         return "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" +
-               "<title>" + title + "</title><link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css\">" +
+               "<title>" + title + "</title><link rel=\"stylesheet\" href=\"" + IPRO.Utility.LocalLibraries.BootstrapCss + "\">" +
                "<style>" + css + "</style></head><body>" + main + "<h1 class=\"visually-hidden\">" + title + "</h1>" + fragment + "</main></body></html>";
     }
 

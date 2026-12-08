@@ -68,7 +68,7 @@ part you care about is the website system:
 | Runtime | .NET 8 (`net8.0`), ASP.NET Core MVC + Razor views | Same — .NET 8, MVC + Razor (SDK 10.x installed is fine; target `net8.0`) |
 | ORM | EF Core 8 via Pomelo MySQL `8.0.2` | EF Core 8 via `Microsoft.EntityFrameworkCore.Sqlite` |
 | Database | MySQL 8.0.36 (Azure Flexible Server in prod, local MySQL for dev) | **SQLite** — zero-install, file-based; same EF idioms |
-| Front-end | Bootstrap 5.3 + Font Awesome (CDN), vanilla JS, CSP nonces, **no SPA framework** | Same base + **GrapesJS** (pin a version; BSD-3 licensed) |
+| Front-end | Bootstrap 5.3 + Font Awesome (iPro's own copies under `wwwroot/lib`), vanilla JS, CSP nonces, **no SPA framework** | Same base + **GrapesJS** (pin a version; BSD-3 licensed) |
 | Files | Azure Blob Storage | Local folder under the app (e.g. `App_Data/assets/`) |
 | Email/Jobs/Payments | SendGrid `9.28.1`, Hangfire `1.8.23`, PayPal | **None** — out of scope |
 | HTML hygiene | HtmlSanitizer (Ganss) `9.2.995` | Same package, same allow-list philosophy, at import/preview |

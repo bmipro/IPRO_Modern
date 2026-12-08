@@ -844,7 +844,7 @@ public class TwelfthBatch683DTests
         // on disk has no server, so the frame is made a plain box (the script only sets its address).
         var fragment = (await LetterPageAsync()).Replace("<iframe id=\"letterPreview\"", "<div id=\"letterPreview\"").Replace("</iframe>", "</div>");
         var html = "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Write a Letter</title>" +
-                   "<link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css\"></head><body><main>" + fragment + "</main></body></html>";
+                   "<link rel=\"stylesheet\" href=\"" + IPRO.Utility.LocalLibraries.BootstrapCss + "\"></head><body><main>" + fragment + "</main></body></html>";
         var file = PublicSitePages.WriteToDisk(html, "letter-select-all-w0508");
         try
         {

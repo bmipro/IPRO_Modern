@@ -21,8 +21,7 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
-using CdnFile = IPRO.Utility.CdnFile;
-using CdnFiles = IPRO.Utility.CdnFiles;
+using LocalLibraries = IPRO.Utility.LocalLibraries;
 
 namespace IPRO.IntegrationTests;
 
@@ -36,8 +35,10 @@ namespace IPRO.IntegrationTests;
 // hidden for three hours. The "two runs" here are two contexts on one database: the second run is started from
 // inside the first run's email send (or its number request), which is the moment the old code was open.
 //
-// W10-06: the Content-Security-Policy named two whole public file hosts. It now names the four files the pages
-// load (IPRO.Utility.CdnFiles), each tag carries the file's hash, and base-uri and object-src are set.
+// W10-06: the Content-Security-Policy named two whole public file hosts; base-uri and object-src are set.
+// Batch 27 (W10-18) went further than W10-06 did: the four files are iPro's own copies now (wwwroot/lib,
+// IPRO.Utility.LocalLibraries), so the policy names no other site for a script, a stylesheet or a font, and no
+// view loads one from another site. The W10-06 tests below say that; Batch27LibraryTests holds the files' hashes.
 public class ThirteenthBatch683HTests
 {
     // ================================================================== S01-10: the invoice reminder ==
@@ -374,12 +375,13 @@ public class ThirteenthBatch683HTests
     // ============================================================== W10-06: the two policies, exactly ==
 
     // What production sends, word for word (the nonce changes with every request).
+    // Batch 27 (W10-18): scripts, stylesheets and fonts from this site only; the two outside file hosts are gone.
     private const string PortalPolicy =
         "default-src 'self'; " +
-        "script-src 'self' 'nonce-N' https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js; " +
-        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css; " +
+        "script-src 'self' 'nonce-N'; " +
+        "style-src 'self' 'unsafe-inline'; " +
         "img-src 'self' data: blob: https://*.blob.core.windows.net; " +
-        "font-src 'self' https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/webfonts/; " +
+        "font-src 'self'; " +
         "connect-src 'self'; " +
         "frame-src 'self' https://www.google.com https://www.youtube-nocookie.com; " +
         "base-uri 'self'; " +
@@ -388,10 +390,10 @@ public class ThirteenthBatch683HTests
 
     private const string AdminPolicy =
         "default-src 'self'; " +
-        "script-src 'self' 'nonce-N' https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js; " +
-        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css; " +
+        "script-src 'self' 'nonce-N'; " +
+        "style-src 'self' 'unsafe-inline'; " +
         "img-src 'self' data: blob: https://portal.example.test https://*.blob.core.windows.net; " +
-        "font-src 'self' https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/webfonts/; " +
+        "font-src 'self'; " +
         "connect-src 'self'; " +
         "frame-src 'none'; " +
         "base-uri 'self'; " +
@@ -401,22 +403,21 @@ public class ThirteenthBatch683HTests
     [Theory]
     [InlineData("Production")]
     [InlineData("Staging")]
-    public async Task W1006_both_policies_name_the_exact_files_and_nothing_else_on_those_hosts(string environment)
+    public async Task W1006_both_policies_word_for_word_with_scripts_styles_and_fonts_from_this_site_only(string environment)
     {
         Assert.Equal(PortalPolicy, await PortalPolicyAsync(environment));
         Assert.Equal(AdminPolicy, await AdminPolicyAsync(environment));
     }
 
     [Fact]
-    public async Task W1006_no_whole_file_host_no_tiny_cloud_and_the_two_new_directives()
+    public async Task W1006_no_file_host_no_tiny_cloud_and_the_two_new_directives()
     {
         var portal = await PortalPolicyAsync("Production");
         var admin = await AdminPolicyAsync("Production");
         foreach (var policy in new[] { portal, admin })
         {
-            // A host with no path after it allows every file on it.
-            Assert.DoesNotMatch(new Regex(@"https://cdn\.jsdelivr\.net(?!/)"), policy);
-            Assert.DoesNotMatch(new Regex(@"https://cdnjs\.cloudflare\.com(?!/)"), policy);
+            Assert.DoesNotContain("cdn.jsdelivr.net", policy);
+            Assert.DoesNotContain("cdnjs.cloudflare.com", policy);
             Assert.DoesNotContain("tiny.cloud", policy);
             Assert.Contains("; base-uri 'self';", policy);
             Assert.Contains("; object-src 'none';", policy);
@@ -425,30 +426,29 @@ public class ThirteenthBatch683HTests
             // PublicWebsiteController rewrites this literal for the embedded lead form: it stays last, word for word.
             Assert.EndsWith(" frame-ancestors 'self';", policy);
             Assert.Single(Regex.Matches(policy, "frame-ancestors"));
-            Assert.Contains("style-src 'self' 'unsafe-inline' " + CdnFiles.BootstrapCss.Url + " " + CdnFiles.FontAwesomeCss.Url + ";", policy);
-            Assert.Contains("font-src 'self' " + CdnFiles.FontAwesomeFontsFolder + ";", policy);
+            // Scripts, stylesheets and fonts: this site and nothing else (no address, no scheme, no wildcard).
+            Assert.Contains("; script-src 'self' 'nonce-N'; ", policy);
+            Assert.Contains("; style-src 'self' 'unsafe-inline'; ", policy);
+            Assert.Contains("; font-src 'self'; ", policy);
+            foreach (var directive in new[] { "script-src", "style-src", "font-src" })
+            {
+                var sources = Regex.Match(policy, "(?:^|; )" + directive + " ([^;]*);");
+                Assert.True(sources.Success, $"{directive} is missing");
+                Assert.DoesNotMatch(new Regex(@"https?:|//|\*|\bdata:|\bblob:"), sources.Groups[1].Value);
+            }
         }
-        // Every source on the two hosts is a file of CdnFiles, or Font Awesome's fonts folder.
-        var allowed = Files.Select(f => f.File.Url).Append(CdnFiles.FontAwesomeFontsFolder).ToHashSet(StringComparer.Ordinal);
-        foreach (var policy in new[] { portal, admin })
-            foreach (Match source in Regex.Matches(policy, @"https://(?:cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com)[^ ;]*"))
-                if (!allowed.Contains(source.Value)) Assert.Fail($"the policy allows {source.Value}, which is not a file of IPRO.Utility.CdnFiles");
-
-        Assert.Contains("script-src 'self' 'nonce-N' " + CdnFiles.BootstrapJs.Url + ";", portal);
-        Assert.DoesNotContain("chart.js", portal);   // only SuperAdmin draws charts
-        Assert.Contains("script-src 'self' 'nonce-N' " + CdnFiles.BootstrapJs.Url + " " + CdnFiles.ChartJs.Url + ";", admin);
-        Assert.EndsWith("/", CdnFiles.FontAwesomeFontsFolder);           // a folder: what is under it
-        Assert.All(Files, f => Assert.False(f.File.Url.EndsWith('/')));   // a file: that one file
+        Assert.DoesNotContain("chart", portal);
+        Assert.DoesNotContain("chart", admin);   // SuperAdmin's Chart.js is its own file too: 'self' covers it
     }
 
     // ===================================================== W10-06: every tag in every view, by source ==
 
+    // Was "every tag that loads a file from another site is a listed file with its hash". Since batch 27 no tag loads
+    // a script, a stylesheet or a font from another site at all: the library tags name IPRO.Utility.LocalLibraries.
     [Fact]
-    public async Task W1006_every_tag_that_loads_a_file_from_another_site_is_a_listed_file_with_its_hash()
+    public void W1006_no_view_loads_a_script_a_stylesheet_or_a_font_from_another_site()
     {
-        var portal = await PortalPolicyAsync("Production");
-        var admin = await AdminPolicyAsync("Production");
-        var byUrl = Files.ToDictionary(f => f.File.Url, f => f.Name, StringComparer.Ordinal);
+        var byName = Files.ToDictionary(f => f.Name, f => f.Path, StringComparer.Ordinal);
         var problems = new List<string>();
         var seen = new Dictionary<string, int>(StringComparer.Ordinal);
         var tags = 0;
@@ -458,38 +458,46 @@ public class ThirteenthBatch683HTests
             var isAdmin = rel.Replace('\\', '/').StartsWith("src/IPRO.Admin/", StringComparison.Ordinal);
             foreach (Match tag in Regex.Matches(source, @"<(script|link)\b[^>]*>", RegexOptions.IgnoreCase))
             {
-                var address = Regex.Match(tag.Value, "\\b(?:src|href)=\"((?:https?:)?//[^\"]+)\"", RegexOptions.IgnoreCase);
-                if (!address.Success) continue;
                 // A page's own address for search engines is not a file the page loads.
                 if (Regex.IsMatch(tag.Value, "\\brel=\"(?:canonical|alternate)\"", RegexOptions.IgnoreCase)) continue;
-                tags++;
-                var url = address.Groups[1].Value;
-                if (!byUrl.TryGetValue(url, out var name))
+                var outside = Regex.Match(tag.Value, "\\b(?:src|href)=\"((?:https?:)?//[^\"]+)\"", RegexOptions.IgnoreCase);
+                if (outside.Success)
                 {
-                    problems.Add($"{rel}: loads {url}, which IPRO.Utility.CdnFiles does not list (the policy will refuse it)");
+                    problems.Add($"{rel}: loads {outside.Groups[1].Value} from another site (the policy will refuse it; put the file under wwwroot/lib and name it in IPRO.Utility.LocalLibraries)");
+                    continue;
+                }
+                // A library address is written once, in LocalLibraries, so that no view repeats a version number.
+                if (Regex.IsMatch(tag.Value, "\\b(?:src|href)=\"~?/lib/", RegexOptions.IgnoreCase))
+                    problems.Add($"{rel}: writes a /lib address by hand; use @IPRO.Utility.LocalLibraries.<name>: {tag.Value}");
+
+                var library = Regex.Match(tag.Value, "\\b(?:src|href)=\"@IPRO\\.Utility\\.LocalLibraries\\.(\\w+)\"");
+                if (!library.Success) continue;
+                tags++;
+                var name = library.Groups[1].Value;
+                if (!byName.ContainsKey(name))
+                {
+                    problems.Add($"{rel}: names LocalLibraries.{name}, which is not one of the four files a tag may load");
                     continue;
                 }
                 seen[name] = seen.GetValueOrDefault(name) + 1;
-                if (!tag.Value.Contains($" integrity=\"@IPRO.Utility.CdnFiles.{name}.Integrity\"", StringComparison.Ordinal))
-                    problems.Add($"{rel}: the tag for {url} has no integrity=\"@IPRO.Utility.CdnFiles.{name}.Integrity\"");
-                if (!tag.Value.Contains($" crossorigin=\"@IPRO.Utility.CdnFiles.{name}.CrossOrigin\"", StringComparison.Ordinal))
-                    problems.Add($"{rel}: the tag for {url} has no crossorigin=\"@IPRO.Utility.CdnFiles.{name}.CrossOrigin\"");
-                if (!(isAdmin ? admin : portal).Contains(" " + url, StringComparison.Ordinal))
-                    problems.Add($"{rel}: {url} is not in the policy this page is sent with");
+                // Those two attributes are for a file from another site; on iPro's own file they only add a way to break the page.
+                if (Regex.IsMatch(tag.Value, "\\b(?:integrity|crossorigin)\\s*=", RegexOptions.IgnoreCase))
+                    problems.Add($"{rel}: the tag for LocalLibraries.{name} carries integrity or crossorigin");
+                if (name == "ChartJs" && !isAdmin)
+                    problems.Add($"{rel}: Chart.js is SuperAdmin's file only (the portal app's wwwroot does not have it)");
             }
 
-            // No other mention of a public file host either (a tag written another way, a script that adds one).
+            // No mention of a public file host either (a tag written another way, a script that adds one). Google Fonts stays banned.
             foreach (Match host in Regex.Matches(source, @"(?:https?:)?//(?:cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|unpkg\.com|cdn\.tiny\.cloud|fonts\.googleapis\.com|fonts\.gstatic\.com|ajax\.googleapis\.com|code\.jquery\.com)[^""'\s)<>]*"))
-                if (!byUrl.ContainsKey(host.Value))
-                    problems.Add($"{rel}: mentions {host.Value}, which is not a file of IPRO.Utility.CdnFiles");
+                problems.Add($"{rel}: mentions {host.Value}; no page loads anything from a public file host");
             if (source.Contains("tiny.cloud", StringComparison.OrdinalIgnoreCase) || source.Contains("tinymce", StringComparison.OrdinalIgnoreCase))
                 problems.Add($"{rel}: mentions TinyMCE, which nothing loads");
         }
 
         Assert.True(problems.Count == 0, string.Join("\n", problems));
-        // The scan really met the tags (48 when this was written), and each of the four files.
-        Assert.True(tags >= 40, $"only {tags} tags found: the scan is not reading the views");
-        Assert.All(Files, f => Assert.True(seen.GetValueOrDefault(f.Name) > 0, $"no view loads {f.File.Url}"));
+        // The scan really met the tags (47 when this was written), and each of the four files.
+        Assert.True(tags >= 40, $"only {tags} library tags found: the scan is not reading the views");
+        Assert.All(Files, f => Assert.True(seen.GetValueOrDefault(f.Name) > 0, $"no view loads {f.Path}"));
     }
 
     [Fact]
@@ -512,107 +520,84 @@ public class ThirteenthBatch683HTests
         Assert.True(problems.Count == 0, string.Join("\n", problems));
     }
 
-    // ============================================================ W10-06: the hashes and the two attributes ==
+    // ============================================================ W10-06: the four files and their addresses ==
 
+    // The four addresses a tag may name, pinned, each with its exact version in the folder's name. That is what makes a
+    // year's cache life safe: a file never changes under its address, and an upgrade is a new folder.
     [Fact]
-    public void W1006_a_hash_not_yet_taken_from_its_file_renders_neither_attribute()
+    public void W1006_the_four_library_files_are_these_exact_addresses_on_iPros_own_site()
     {
-        var waiting = new CdnFile("https://files.example.test/a.css", "sha384-TODO_a_css");
-        Assert.False(waiting.HasHash);
-        Assert.Null(waiting.Integrity);     // Razor leaves an attribute whose value is null out of the tag
-        Assert.Null(waiting.CrossOrigin);
-        Assert.StartsWith(CdnFile.NotFilledPrefix, waiting.Hash);
+        Assert.Equal("/lib/bootstrap-5.3.0/bootstrap.min.css", LocalLibraries.BootstrapCss);
+        Assert.Equal("/lib/bootstrap-5.3.0/bootstrap.bundle.min.js", LocalLibraries.BootstrapJs);
+        Assert.Equal("/lib/font-awesome-6.6.0/css/all.min.css", LocalLibraries.FontAwesomeCss);
+        Assert.Equal("/lib/chart.js-4.4.0/chart.umd.js", LocalLibraries.ChartJs);
+        Assert.Equal("/lib/font-awesome-6.6.0/webfonts/", LocalLibraries.FontAwesomeFontsFolder);
+        Assert.Equal("/lib/", LocalLibraries.Folder);
 
-        var filled = new CdnFile("https://files.example.test/a.css", "sha384-" + new string('A', 64));
-        Assert.True(filled.HasHash);
-        Assert.Equal("sha384-" + new string('A', 64), filled.Integrity);
-        Assert.Equal("anonymous", filled.CrossOrigin);
-    }
-
-    // The four addresses, pinned. Each is a file its package SHIPS. jsDelivr also answers for names a package does
-    // not ship (it minifies on request: chart.js has no dist/chart.umd.min.js), says in such a file's first lines
-    // not to use integrity with it, and may build it differently one day: its hash would stop matching and the
-    // browser would refuse the file. That cannot be told from a name, so a new address is checked by a person
-    // (open the file: a generated one says so at its top) and then written here.
-    [Fact]
-    public void W1006_the_four_outside_files_are_these_exact_addresses()
-    {
-        Assert.Equal("https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css", CdnFiles.BootstrapCss.Url);
-        Assert.Equal("https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js", CdnFiles.BootstrapJs.Url);
-        Assert.Equal("https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css", CdnFiles.FontAwesomeCss.Url);
-        Assert.Equal("https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js", CdnFiles.ChartJs.Url);
-        Assert.Equal("https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/webfonts/", CdnFiles.FontAwesomeFontsFolder);
-
-        foreach (var (name, file) in Files)
+        foreach (var (name, path) in Files)
         {
-            // Where the name does tell: a version with no number ("@latest", a bare package) can change under its
-            // hash, and jsDelivr's combined and GitHub addresses are built on request.
-            Assert.DoesNotContain("@latest", file.Url);
-            Assert.DoesNotContain("/combine/", file.Url);
-            Assert.DoesNotContain("/gh/", file.Url);
-            Assert.True(Regex.IsMatch(file.Url, @"(@\d+\.\d+\.\d+/|/\d+\.\d+\.\d+/)"), $"{name}: the address names no exact version");
+            // From the site's root on whatever host name the page was asked for: no host, no scheme, no "~".
+            Assert.True(Regex.IsMatch(path, @"^/lib/[a-z.-]+-\d+\.\d+\.\d+/[A-Za-z0-9./-]+$"), $"{name}: {path} is not /lib/<name>-<exact version>/<file>");
+            Assert.DoesNotContain("//", path);
+            Assert.DoesNotContain("latest", path);
         }
-        // The one that was generated: the package ships dist/chart.umd.js, already minified.
-        Assert.DoesNotContain("chart.umd.min.js", CdnFiles.ChartJs.Url);
-    }
-
-    [Fact]
-    public void W1006_every_listed_file_has_a_real_hash()
-    {
-        foreach (var (name, file) in Files)
-        {
-            Assert.False(file.Hash.StartsWith(CdnFile.NotFilledPrefix, StringComparison.Ordinal), $"{name}: the hash was never taken from the file");
-            Assert.DoesNotContain("TODO", file.Hash);
-            // SHA-384 is 48 bytes: 64 base64 characters, no padding.
-            Assert.Matches("^sha384-[A-Za-z0-9+/]{64}$", file.Hash);
-            Assert.Equal(48, Convert.FromBase64String(file.Hash["sha384-".Length..]).Length);
-            Assert.Equal(file.Hash, file.Integrity);
-            Assert.Equal("anonymous", file.CrossOrigin);
-            Assert.StartsWith("https://", file.Url);
-        }
-        Assert.Equal(4, Files.Select(f => f.File.Hash).Distinct().Count());
-        Assert.Equal(4, Files.Select(f => f.File.Url).Distinct().Count());
+        Assert.Equal(4, Files.Select(f => f.Path).Distinct().Count());
+        // Font Awesome's stylesheet asks for ../webfonts/<name>: its css folder and the fonts folder are side by side.
+        Assert.Equal("/lib/font-awesome-6.6.0/css/", LocalLibraries.FontAwesomeCss[..(LocalLibraries.FontAwesomeCss.LastIndexOf('/') + 1)]);
+        Assert.StartsWith("/lib/font-awesome-6.6.0/", LocalLibraries.FontAwesomeFontsFolder);
     }
 
     public static IEnumerable<object[]> Designs() => PublicSitePages.Designs.Select(d => new object[] { d });
 
     [Theory]
     [MemberData(nameof(Designs))]
-    public async Task W1006_a_public_site_page_is_sent_with_the_hash_on_each_outside_file(string design)
+    public async Task W1006_a_public_site_page_loads_its_two_library_files_from_its_own_site_with_no_hash_attribute(string design)
     {
         var site = PublicSitePages.Build(design);
-        var html = WebUtility.HtmlDecode(await PublicSitePages.RenderAsync(site.Model("home")));
+        var rendered = await PublicSitePages.RenderAsync(site.Model("home"));
+        var html = WebUtility.HtmlDecode(rendered);
 
-        var outside = Regex.Matches(html, @"<(?:script|link)\b[^>]*>", RegexOptions.IgnoreCase)
+        var library = Regex.Matches(html, @"<(?:script|link)\b[^>]*>", RegexOptions.IgnoreCase)
             .Select(m => m.Value)
-            .Where(t => Regex.IsMatch(t, "\\b(?:src|href)=\"https?://(?:cdn\\.jsdelivr\\.net|cdnjs\\.cloudflare\\.com)/"))
+            .Where(t => Regex.IsMatch(t, "\\b(?:src|href)=\"/lib/"))
             .ToList();
-        Assert.Equal(2, outside.Count);   // Bootstrap's stylesheet and Font Awesome's; a public site loads no outside script
-        foreach (var file in new[] { CdnFiles.BootstrapCss, CdnFiles.FontAwesomeCss })
+        Assert.Equal(2, library.Count);   // Bootstrap's stylesheet and Font Awesome's; a public site loads no library script
+        foreach (var path in new[] { LocalLibraries.BootstrapCss, LocalLibraries.FontAwesomeCss })
         {
-            var tag = Assert.Single(outside, t => t.Contains("href=\"" + file.Url + "\"", StringComparison.Ordinal));
-            Assert.Contains(" integrity=\"" + file.Hash + "\"", tag);
-            Assert.Contains(" crossorigin=\"anonymous\"", tag);
+            var tag = Assert.Single(library, t => t.Contains("href=\"" + path + "\"", StringComparison.Ordinal));
+            Assert.DoesNotContain("integrity", tag);
+            Assert.DoesNotContain("crossorigin", tag);
             Assert.Contains("rel=\"stylesheet\"", tag);
         }
-        Assert.DoesNotContain("TODO", string.Join(" ", outside));
+        Assert.DoesNotContain("cdn.jsdelivr.net", html);
+        Assert.DoesNotContain("cdnjs.cloudflare.com", html);
 
-        // The page the browser tests open from disk carries neither attribute (PublicSitePages.WriteToDisk): its
-        // Bootstrap is a local copy of another version, which no hash matches.
-        var onDisk = PublicSitePages.StripIntegrity(await PublicSitePages.RenderAsync(site.Model("home")));
-        Assert.DoesNotContain(" integrity=", onDisk);
-        Assert.DoesNotContain(" crossorigin=", onDisk);
-        Assert.Contains("href=\"" + CdnFiles.BootstrapCss.Url + "\" rel=\"stylesheet\"", onDisk);
+        // The page the browser tests open from disk (PublicSitePages.WriteToDisk) has no site to ask: Bootstrap's
+        // stylesheet is the copy put beside the page, Font Awesome's is taken out, and no /lib address is left.
+        var file = PublicSitePages.WriteToDisk(rendered, "w1006-page");
+        try
+        {
+            var onDisk = File.ReadAllText(file);
+            Assert.Contains("href=\"bootstrap.min.css\" rel=\"stylesheet\"", onDisk);
+            Assert.True(File.Exists(Path.Combine(Path.GetDirectoryName(file)!, "bootstrap.min.css")));
+            Assert.DoesNotContain("\"/lib/", onDisk);
+            Assert.DoesNotContain("all.min.css", onDisk);
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(file)!, recursive: true);
+        }
     }
 
     // ================================================================================== harness ==
 
-    private static readonly (string Name, CdnFile File)[] Files =
+    // The four files a <link> or <script> tag may name, by their names in IPRO.Utility.LocalLibraries.
+    private static readonly (string Name, string Path)[] Files =
     {
-        ("BootstrapCss", CdnFiles.BootstrapCss),
-        ("BootstrapJs", CdnFiles.BootstrapJs),
-        ("FontAwesomeCss", CdnFiles.FontAwesomeCss),
-        ("ChartJs", CdnFiles.ChartJs),
+        ("BootstrapCss", LocalLibraries.BootstrapCss),
+        ("BootstrapJs", LocalLibraries.BootstrapJs),
+        ("FontAwesomeCss", LocalLibraries.FontAwesomeCss),
+        ("ChartJs", LocalLibraries.ChartJs),
     };
 
     // Every Razor view of both apps, as (path from the repository's root, text).

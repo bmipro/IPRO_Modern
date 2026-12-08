@@ -24,16 +24,18 @@ public class LocalStorageImages585Tests
     // The policies production sends, word for word (the nonce changes with every request).
     // 683 batch 13 (W10-06): the policies name the exact outside files now (no whole host, no tiny.cloud) and carry
     // base-uri and object-src; what 585 adds in Development still sits directly before "; font-src".
+    // 683 batch 27 (W10-18): scripts, stylesheets and fonts come from iPro's own site only (wwwroot/lib); the two
+    // outside file hosts are gone from both policies.
     private const string PortalPolicy =
-        "default-src 'self'; script-src 'self' 'nonce-N' https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js; " +
-        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css; " +
+        "default-src 'self'; script-src 'self' 'nonce-N'; " +
+        "style-src 'self' 'unsafe-inline'; " +
         "img-src 'self' data: blob: https://*.blob.core.windows.net; " +
-        "font-src 'self' https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/webfonts/; connect-src 'self'; frame-src 'self' https://www.google.com https://www.youtube-nocookie.com; base-uri 'self'; object-src 'none'; frame-ancestors 'self';";
+        "font-src 'self'; connect-src 'self'; frame-src 'self' https://www.google.com https://www.youtube-nocookie.com; base-uri 'self'; object-src 'none'; frame-ancestors 'self';";
     private const string AdminPolicy =
-        "default-src 'self'; script-src 'self' 'nonce-N' https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.js; " +
-        "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css; " +
+        "default-src 'self'; script-src 'self' 'nonce-N'; " +
+        "style-src 'self' 'unsafe-inline'; " +
         "img-src 'self' data: blob: https://portal.example.test https://*.blob.core.windows.net; " +
-        "font-src 'self' https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/webfonts/; connect-src 'self'; frame-src 'none'; base-uri 'self'; object-src 'none'; frame-ancestors 'self';";
+        "font-src 'self'; connect-src 'self'; frame-src 'none'; base-uri 'self'; object-src 'none'; frame-ancestors 'self';";
 
     [Theory]
     [InlineData(Emulator)]

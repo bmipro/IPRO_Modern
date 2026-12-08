@@ -56,10 +56,13 @@ public class SecurityHeadersMiddleware
         }
 
         // Content Security Policy
-        // 683 (audit 2026-11-26, W10-06): scripts, stylesheets and fonts from another site are the files the pages
-        // really load (IPRO.Utility.CdnFiles), each by its full address. script-src and style-src allowed all of
-        // cdn.jsdelivr.net (any npm package, any GitHub repository) and all of cdnjs, and cdn.tiny.cloud and a
-        // Chart.js address that no portal page loads. base-uri and object-src are new: no page has a <base>, an
+        // 683 (audit 2026-11-26, W10-18): scripts, stylesheets and fonts come from this site only. Bootstrap and
+        // Font Awesome are iPro's own copies under wwwroot/lib (IPRO.Utility.LocalLibraries), so script-src,
+        // style-src and font-src name no other site: a tag that asks another site for a script, a stylesheet or
+        // a font is refused by the browser. (W10-06 had narrowed two whole public file hosts to four exact files;
+        // those files are now served from here.) img-src still allows the storage host the pictures live on, and
+        // frame-src the map and the video an adviser may add to a page.
+        // base-uri and object-src (W10-06): no page has a <base>, an
         // <object> or an <embed>. form-action is left out on purpose: browsers also apply it to the redirect that
         // follows a form post, and sign-up, Billing, the payment connection, Google Calendar and "open the
         // builder" all leave iPro after a post; a list with one address missing would break a checkout.
@@ -67,10 +70,10 @@ public class SecurityHeadersMiddleware
         // lead form an adviser embeds in their own website.
         headers["Content-Security-Policy"] =
             "default-src 'self'; " +
-            $"script-src 'self' 'nonce-{nonce}' {IPRO.Utility.CdnFiles.PortalScriptSources}; " +
-            $"style-src 'self' 'unsafe-inline' {IPRO.Utility.CdnFiles.StyleSources}; " +
+            $"script-src 'self' 'nonce-{nonce}'; " +
+            "style-src 'self' 'unsafe-inline'; " +
             "img-src 'self' data: blob: https://*.blob.core.windows.net" + _localImages + "; " +
-            $"font-src 'self' {IPRO.Utility.CdnFiles.FontSources}; " +
+            "font-src 'self'; " +
             "connect-src 'self'; " +
             "frame-src 'self' https://www.google.com https://www.youtube-nocookie.com; " +
             "base-uri 'self'; " +

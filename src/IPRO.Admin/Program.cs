@@ -181,6 +181,14 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     }
 });
 
+// 683 (audit 2026-11-26, W10-18): Bootstrap, Font Awesome and Chart.js are served from wwwroot/lib, not from two
+// outside file hosts; a file there goes out with a year's cache life (see IPRO.Web's Program.cs).
+builder.Services.Configure<StaticFileOptions>(IPRO.Utility.LocalLibraries.LongCacheLife);
+// The same files go out compressed (Brotli or gzip) when the browser asks: Bootstrap's stylesheet is 233 KB as
+// it sits on disk. Only /lib is compressed (see UseCompression below), never a page, so nothing a signed-in
+// person sees is compressed over HTTPS.
+builder.Services.AddResponseCompression(IPRO.Utility.LocalLibraries.Compression);
+
 var app = builder.Build();
 // 683 (audit 2026-11-26, A02-07): a setup-fee waiver's last day ends on the platform's clock (BillingRule.IsSetupFeeWaivedOn).
 IPRO.Entities.BillingRule.WaiverZone = IPRO.DataAccess.AgentLocalTime.Zone(app.Configuration["Admin:TimeZone"]);
@@ -212,6 +220,7 @@ if (StagingGuard.IsStaging(app.Configuration))
 app.UseSecurityHeaders();
 app.UseIpRateLimiting();
 app.UseHttpsRedirection();
+IPRO.Utility.LocalLibraries.UseCompression(app);   // /lib only; must come before static files
 app.UseStaticFiles();
 app.UseRouting();
 app.UseRateLimiter();

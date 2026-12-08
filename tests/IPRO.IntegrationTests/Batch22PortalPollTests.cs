@@ -428,8 +428,9 @@ public class Batch22PortalPollTests
         // W03-24 (fixed by D02-06): a right password with an older hash signs in.
         Assert.Contains("_hasher.VerifyHashedPassword(c, c.PortalPasswordHash!, password) != PasswordVerificationResult.Failed",
             Lock583.Read(@"src\IPRO.Web\Controllers\ClientPortalAccountController.cs"));
-        // W03-26 (fixed by W10-06): the sign-in page's script carries its hash.
-        Assert.Contains("integrity=\"@IPRO.Utility.CdnFiles.BootstrapJs.Integrity\"", Lock583.Read(@"src\IPRO.Web\Views\ClientPortalAccount\Login.cshtml"));
+        // W03-26 (fixed by W10-06, then by W10-18 in batch 27): the sign-in page's script is iPro's own copy, served
+        // from this site (Batch27LibraryTests pins its bytes), so no other site can change what it runs.
+        Assert.Contains("<script src=\"@IPRO.Utility.LocalLibraries.BootstrapJs\"></script>", Lock583.Read(@"src\IPRO.Web\Views\ClientPortalAccount\Login.cshtml"));
         // W03-20 (fixed by W03-01): the hour's notice is one claim on the adviser's account, not a count after saving.
         Assert.Contains("AdviserSendAllowances.TryTakeAsync(db, adviserId, AdviserSendAllowances.ClientPortalNotice,",
             Lock583.Read(@"src\IPRO.Web\Infrastructure\ClientPortalActivity.cs"));

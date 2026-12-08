@@ -353,7 +353,8 @@ public class RateLimitByAction582Tests : IClassFixture<RateLimitByAction582Tests
 
         using var settings = JsonDocument.Parse(Read(@"src\IPRO.Web\appsettings.json"));
         // 683 (W06-05): and the two mail providers' report doors (their own test is the next one).
-        Assert.Equal(new[] { "*:/builder-api/*", "post:/sesemailevents", "post:/azureemailevents" },
+        // 683 batch 27 (W10-18): and iPro's own library files under /lib (Batch27LibraryTests sends the requests).
+        Assert.Equal(new[] { "*:/builder-api/*", "post:/sesemailevents", "post:/azureemailevents", "get:/lib/*" },
             settings.RootElement.GetProperty("IpRateLimiting").GetProperty("EndpointWhitelist").EnumerateArray().Select(e => e.GetString()).ToArray());
     }
 
@@ -389,7 +390,7 @@ public class RateLimitByAction582Tests : IClassFixture<RateLimitByAction582Tests
         if (File.Exists(development))
         {
             using var settings = JsonDocument.Parse(File.ReadAllText(development));
-            Assert.Equal(new[] { "*:/builder-api/*", "post:/sesemailevents", "post:/azureemailevents" },
+            Assert.Equal(new[] { "*:/builder-api/*", "post:/sesemailevents", "post:/azureemailevents", "get:/lib/*" },
                 settings.RootElement.GetProperty("IpRateLimiting").GetProperty("EndpointWhitelist").EnumerateArray().Select(e => e.GetString()).ToArray());
         }
     }

@@ -339,6 +339,15 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     }
 });
 
+// 683 (audit 2026-11-26, W10-18): Bootstrap and Font Awesome are served from wwwroot/lib, not from two outside file
+// hosts. A file there never changes under its address (the version is in the folder's name), so it goes out with a
+// year's cache life; every other static file keeps what it had. app.UseStaticFiles() below reads these options.
+builder.Services.Configure<StaticFileOptions>(IPRO.Utility.LocalLibraries.LongCacheLife);
+// The same files go out compressed (Brotli or gzip) when the browser asks: Bootstrap's stylesheet is 233 KB as
+// it sits on disk. Only /lib is compressed (see UseCompression below), never a page, so nothing a signed-in
+// person sees is compressed over HTTPS.
+builder.Services.AddResponseCompression(IPRO.Utility.LocalLibraries.Compression);
+
 var app = builder.Build();
 // 683 (audit 2026-11-26, A02-07): a setup-fee waiver's last day ends on the platform's clock (BillingRule.IsSetupFeeWaivedOn).
 IPRO.Entities.BillingRule.WaiverZone = IPRO.DataAccess.AgentLocalTime.Zone(app.Configuration["Admin:TimeZone"]);
@@ -416,6 +425,7 @@ app.Use(async (context, next) =>
 
 app.UseIpRateLimiting();
 app.UseHttpsRedirection();
+IPRO.Utility.LocalLibraries.UseCompression(app);   // /lib only; must come before static files
 app.UseStaticFiles();
 // 649: scanners' addresses (.git/config, wp-login.php, proc/self/environ) end here, before the URL-space
 // rule hands them to a customer site and its database. See ScannerProbes for the shapes and why.

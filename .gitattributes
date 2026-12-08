@@ -1,3 +1,6 @@
 # Bash scripts keep LF line endings on every checkout: with core.autocrlf=true a fresh clone would
 # otherwise hand Git Bash CRLF files that fail on their first line (ops/domain-switch/*.sh).
 *.sh text eol=lf
+# Library files under wwwroot/lib are served byte for byte (their SHA-384 is pinned by a test): never convert line endings.
+src/IPRO.Web/wwwroot/lib/** -text
+src/IPRO.Admin/wwwroot/lib/** -text

@@ -278,20 +278,29 @@ internal static class PublicSitePages
         var vendor = Path.Combine(AppContext.BaseDirectory, "Accessibility", "vendor");
         File.Copy(Path.Combine(vendor, "bootstrap-5.3.3.min.css"), Path.Combine(folder, "bootstrap.min.css"));
         File.WriteAllBytes(Path.Combine(folder, "photo.png"), Photo);
-        // 683 batch 13 (W10-06): the pages' outside files now carry integrity and crossorigin. A page opened from
-        // disk loads a local copy of another Bootstrap version, which no hash matches and a file: page may not ask
-        // for with crossorigin: the page would open without its styling. Both attributes are taken off here.
-        html = StripIntegrity(html);
-        html = html.Replace("https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css", "bootstrap.min.css", StringComparison.Ordinal);
-        html = Regex.Replace(html, "<link[^>]+(cdnjs\\.cloudflare\\.com|fonts\\.googleapis\\.com)[^>]*>", string.Empty);
+        // 683 batch 27 (W10-18): the pages name their library files on iPro's own site (/lib/..., from
+        // IPRO.Utility.LocalLibraries). A page opened from disk has no site, so each is put beside the page:
+        //   - Bootstrap's stylesheet is the vendored copy above, as before (the axe results were taken with it);
+        //   - Bootstrap's script and SuperAdmin's Chart.js are the apps' own files, copied from wwwroot/lib (they used
+        //     to be fetched from an outside file host while the test ran);
+        //   - Font Awesome's stylesheet is taken out, as before (icons are not part of what is checked).
+        html = html.Replace(IPRO.Utility.LocalLibraries.BootstrapCss, "bootstrap.min.css", StringComparison.Ordinal);
+        foreach (var (app, path) in new[] { ("IPRO.Web", IPRO.Utility.LocalLibraries.BootstrapJs), ("IPRO.Admin", IPRO.Utility.LocalLibraries.ChartJs) })
+        {
+            if (!html.Contains(path, StringComparison.Ordinal)) continue;
+            var fileName = Path.GetFileName(path);
+            File.Copy(Path.Combine(RepoRoot(), "src", app, "wwwroot", path.TrimStart('/').Replace('/', Path.DirectorySeparatorChar)), Path.Combine(folder, fileName));
+            html = html.Replace(path, fileName, StringComparison.Ordinal);
+        }
+        html = Regex.Replace(html, "<link[^>]+(" + Regex.Escape(IPRO.Utility.LocalLibraries.FontAwesomeCss) + "|fonts\\.googleapis\\.com)[^>]*>", string.Empty);
+        // A library address left in the page would ask the disk's root for it and find nothing: the page would be
+        // checked without its styling or its script, and pass or fail for the wrong reason.
+        if (html.Contains("\"" + IPRO.Utility.LocalLibraries.Folder, StringComparison.Ordinal))
+            throw new InvalidOperationException("WriteToDisk: the page still names a file under " + IPRO.Utility.LocalLibraries.Folder + " that was not put beside it.");
         var file = Path.Combine(folder, name + ".html");
         File.WriteAllText(file, html);
         return file;
     }
-
-    // 683 batch 13 (W10-06): a tag as the views render it, without its integrity and crossorigin attributes.
-    internal static string StripIntegrity(string html) =>
-        Regex.Replace(html, " integrity=\"[^\"]*\" crossorigin=\"anonymous\"", string.Empty);
 
     public static string AxeSource() => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Accessibility", "vendor", "axe.min.js"));
 

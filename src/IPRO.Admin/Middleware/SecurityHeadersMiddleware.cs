@@ -4,7 +4,7 @@ namespace IPRO.Admin.Middleware;
 
 /// <summary>
 /// Same protections as IPRO.Web's SecurityHeadersMiddleware, scoped to what this app actually
-/// loads (no rich-text-editor CDN, no Google Maps frame-src).
+/// loads (no Google Maps or video frame-src).
 /// </summary>
 public class SecurityHeadersMiddleware
 {
@@ -44,16 +44,17 @@ public class SecurityHeadersMiddleware
             headers["Pragma"] = "no-cache";
         }
 
-        // 683 (audit 2026-11-26, W10-06): the files SuperAdmin really loads from another site, each by its full
-        // address (IPRO.Utility.CdnFiles: Bootstrap, Font Awesome, and Chart.js for the two report charts), in
-        // place of all of cdn.jsdelivr.net and all of cdnjs. base-uri and object-src are new; form-action is left
-        // out (the Microsoft sign-in leaves this site). See IPRO.Web's SecurityHeadersMiddleware.
+        // 683 (audit 2026-11-26, W10-18): scripts, stylesheets and fonts come from this site only. Bootstrap, Font
+        // Awesome, and Chart.js for the two report charts are SuperAdmin's own copies under wwwroot/lib
+        // (IPRO.Utility.LocalLibraries), so script-src, style-src and font-src name no other site. base-uri and
+        // object-src came with W10-06; form-action is left out (the Microsoft sign-in leaves this site). See
+        // IPRO.Web's SecurityHeadersMiddleware.
         headers["Content-Security-Policy"] =
             "default-src 'self'; " +
-            $"script-src 'self' 'nonce-{nonce}' {IPRO.Utility.CdnFiles.AdminScriptSources}; " +
-            $"style-src 'self' 'unsafe-inline' {IPRO.Utility.CdnFiles.StyleSources}; " +
+            $"script-src 'self' 'nonce-{nonce}'; " +
+            "style-src 'self' 'unsafe-inline'; " +
             _imgSrc +
-            $"font-src 'self' {IPRO.Utility.CdnFiles.FontSources}; " +
+            "font-src 'self'; " +
             "connect-src 'self'; " +
             "frame-src 'none'; " +
             "base-uri 'self'; " +
