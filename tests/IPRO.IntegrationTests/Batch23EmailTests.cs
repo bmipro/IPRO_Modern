@@ -317,31 +317,8 @@ public class Batch23EmailTests
 
     // ---- S01-15 -----------------------------------------------------------------------------------------------
 
-    [Fact]
-    public async Task A_pending_legacy_drip_scheduler_row_is_not_mailed()
-    {
-        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
-        await using var db = testDb.CreateContext();
-        var agentId = await SeedAgentAsync(db);
-        var campaign = new DripCampaign { AgentUserId = agentId, Name = "Old", IsActive = true };
-        db.Add(campaign);
-        await db.SaveChangesAsync();
-        db.Add(new DripCampaignStep { DripCampaignId = campaign.Id, SortOrder = 0, Subject = "S1", HtmlBody = "<p>one</p>", DelayDays = 0 });
-        var legacy = new IPRO.Entities.Scheduler
-        {
-            AgentUserId = agentId, Type = SchedulerType.DripCampaign, ReferenceId = campaign.Id,
-            Status = SchedulerStatus.Pending, ScheduledAt = DateTime.UtcNow.AddHours(-1)
-        };
-        db.Schedulers.Add(legacy);
-        await db.SaveChangesAsync();
-
-        var dispatcher = new CountingDispatcher(db);
-        await new IPRO.Scheduler.DripCampaignJob(new UnitOfWork(db), db, dispatcher, Consent(db), NullLogger<IPRO.Scheduler.DripCampaignJob>.Instance).RunAsync();
-
-        Assert.Equal(0, dispatcher.Calls);
-        await using var check = testDb.CreateContext();
-        Assert.Equal(SchedulerStatus.Pending, (await check.Schedulers.AsNoTracking().SingleAsync(s => s.Id == legacy.Id)).Status);
-    }
+    // The test that put a Pending Scheduler row in front of the drip job went with the Schedulers table (batch 28,
+    // D03-15): Batch28Tests.The_drip_job_reads_no_scheduler_row pins the source instead.
 
     // ---- S01-21 -----------------------------------------------------------------------------------------------
 

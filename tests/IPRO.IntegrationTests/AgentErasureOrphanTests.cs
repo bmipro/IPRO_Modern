@@ -198,8 +198,8 @@ public class AgentErasureOrphanTests
         "WebsiteContentBlocks", "WebsitePages", "WebsiteMediaAssets", "WebsitePageViews",
         "WebsiteSpamAttempts", "AgentWebsites",
         "ClientInvoiceLineItems", "ClientInvoices", "RecurringInvoiceLineItems", "RecurringInvoiceSchedules",
-        "Testimonials", "TestimonialSubmissions", "SocialPosts", "MarketingCalendarEntries",
-        "CalendarEvents", "Appointments", "Tasks", "AgentDocuments", "AgentDailyInsights",
+        "TestimonialSubmissions", "SocialPosts", "MarketingCalendarEntries",
+        "Appointments", "Tasks", "AgentDocuments", "AgentDailyInsights",
         "AiUsageDailyLogs", "Articles", "Forms", "TrialInviteCodeRedemptions",
         "InvoiceLineItems", "Invoices", "Billings", "SubscriptionChanges", "AgentUsers",
     };

@@ -35,11 +35,7 @@ public class UnitOfWork : IUnitOfWork, IDisposable, IAsyncDisposable
     private IRepository<DripCampaignStep>? _dripCampaignSteps;
     private IRepository<DripCampaignStepSend>? _dripCampaignStepSends;
     private IRepository<DripCampaignEnrollment>? _dripCampaignEnrollments;
-    private IRepository<Scheduler>? _schedulers;
     private IRepository<Article>? _articles;
-    private IRepository<Coupon>? _coupons;
-    private IRepository<CalendarEvent>? _calendarEvents;
-    private IRepository<Testimonial>? _testimonials;
     private IRepository<OperateLog>? _operateLogs;
     private IRepository<AdminUser>? _adminUsers;
     private IRepository<AdminAuditLogEntry>? _adminAuditLogEntries;
@@ -88,11 +84,7 @@ public class UnitOfWork : IUnitOfWork, IDisposable, IAsyncDisposable
     public IRepository<DripCampaignStep> DripCampaignSteps => _dripCampaignSteps ??= new Repository<DripCampaignStep>(_context);
     public IRepository<DripCampaignStepSend> DripCampaignStepSends => _dripCampaignStepSends ??= new Repository<DripCampaignStepSend>(_context);
     public IRepository<DripCampaignEnrollment> DripCampaignEnrollments => _dripCampaignEnrollments ??= new Repository<DripCampaignEnrollment>(_context);
-    public IRepository<Scheduler> Schedulers => _schedulers ??= new Repository<Scheduler>(_context);
     public IRepository<Article> Articles => _articles ??= new Repository<Article>(_context);
-    public IRepository<Coupon> Coupons => _coupons ??= new Repository<Coupon>(_context);
-    public IRepository<CalendarEvent> CalendarEvents => _calendarEvents ??= new Repository<CalendarEvent>(_context);
-    public IRepository<Testimonial> Testimonials => _testimonials ??= new Repository<Testimonial>(_context);
     public IRepository<OperateLog> OperateLogs => _operateLogs ??= new Repository<OperateLog>(_context);
     public IRepository<AdminUser> AdminUsers => _adminUsers ??= new Repository<AdminUser>(_context);
     public IRepository<AdminAuditLogEntry> AdminAuditLogEntries => _adminAuditLogEntries ??= new Repository<AdminAuditLogEntry>(_context);

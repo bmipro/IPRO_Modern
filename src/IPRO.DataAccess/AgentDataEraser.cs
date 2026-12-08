@@ -162,14 +162,13 @@ public static class AgentDataEraser
         ("Articles",                    "AgentUserId = @agentId"),
         // BannerSlides was listed here until 2026-08-15. No such table has ever existed -- TableExistsAsync
         // skipped it silently, so it read as coverage that was never real. Do not re-add it.
-        ("Schedulers",                  "AgentUserId = @agentId"),
-        ("Coupons",                     "AgentUserId = @agentId"),
-        ("CalendarEvents",              "AgentUserId = @agentId"),
+        // 683 (D03-15, batch 28): Schedulers, Coupons, CalendarEvents and Testimonials were listed here until
+        // 2026-12-08. No code used the four tables, production's were empty (counted 2026-12-07), and
+        // StartupSchemaRepair.DropUnusedEmptyTablesAsync drops them. Do not re-add them.
         ("ExternalCalendarEvents",      "AgentUserId = @agentId"),
         ("GoogleCalendarConnections",   "AgentUserId = @agentId"),
         // 632: which Google account the follow-ups were written to (a hash, kept past Disconnect).
         ("AgentGoogleCalendarAccounts", "AgentUserId = @agentId"),
-        ("Testimonials",                "AgentUserId = @agentId"),
         ("TestimonialSubmissions",      "AgentUserId = @agentId"),
         ("SocialPostDrafts",            "AgentUserId = @agentId"),
         ("AgentDailyInsights",          "AgentUserId = @agentId"),

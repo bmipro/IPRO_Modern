@@ -958,6 +958,8 @@ using (var scope = app.Services.CreateScope())
     await StartupGuard.RunStepAsync("StartupSchemaRepair.CorrectClientCountriesThatMeanCanadaAsync", () => StartupSchemaRepair.CorrectClientCountriesThatMeanCanadaAsync(db), db, app.Logger);
     // 481: after both send tables exist -- marks recipient rows left Queued under a finished letter or card.
     await StartupGuard.RunStepAsync("StartupSchemaRepair.RepairRecipientsStrandedUnderFinishedSendsAsync", () => StartupSchemaRepair.RepairRecipientsStrandedUnderFinishedSendsAsync(db), db, app.Logger);
+    // 683 (D03-15, batch 28): four tables nothing uses are dropped, each only while it holds no row.
+    await StartupGuard.RunStepAsync("StartupSchemaRepair.DropUnusedEmptyTablesAsync", () => StartupSchemaRepair.DropUnusedEmptyTablesAsync(db), db, app.Logger);
     // Must run AFTER the three CREATE TABLE passes above (E-Card, E-Letter, Poll) -- it adds the
     // delivery-tracking columns to tables those create. Shared with IPRO.Admin/Program.cs so the
     // column list cannot drift between the two apps; see INVARIANTS.md rule 4.

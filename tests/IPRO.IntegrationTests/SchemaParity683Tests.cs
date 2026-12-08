@@ -98,6 +98,7 @@ public class SchemaParity683Tests
         ("StartupSchemaRepair.EnsureReferralSchemaAsync", db => StartupSchemaRepair.EnsureReferralSchemaAsync(db)),
         ("StartupSchemaRepair.CorrectClientCountriesThatMeanCanadaAsync", db => StartupSchemaRepair.CorrectClientCountriesThatMeanCanadaAsync(db)),
         ("StartupSchemaRepair.RepairRecipientsStrandedUnderFinishedSendsAsync", db => StartupSchemaRepair.RepairRecipientsStrandedUnderFinishedSendsAsync(db)),
+        ("StartupSchemaRepair.DropUnusedEmptyTablesAsync", db => StartupSchemaRepair.DropUnusedEmptyTablesAsync(db)),
         ("EmailDeliverySchema.EnsureAsync", db => EmailDeliverySchema.EnsureAsync(db)),
         ("FinancialLedgerSchemaGuard.EnsureAsync", db => FinancialLedgerSchemaGuard.EnsureAsync(db)),
     };

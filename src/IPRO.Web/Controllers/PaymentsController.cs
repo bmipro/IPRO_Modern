@@ -173,7 +173,7 @@ public class PaymentsController : Controller
             connection.UpdatedAt = DateTime.UtcNow;
             await _db.SaveChangesAsync();
 
-            TempData["Success"] = $"Stripe connected{(string.IsNullOrWhiteSpace(account.DisplayName) ? string.Empty : " as " + account.DisplayName)}. Card payments will settle your invoices on their own.";
+            TempData["Success"] = $"Stripe connected{(string.IsNullOrWhiteSpace(account.DisplayName) ? string.Empty : " as " + account.DisplayName)}.";
             await NotifyOwnerAsync(new[] { new PaymentChangeNotice.Line("Stripe account (card payments)", null,
                 string.IsNullOrWhiteSpace(account.DisplayName) ? "connected" : $"connected: {account.DisplayName}") });
         }

@@ -444,6 +444,8 @@ using (var scope = app.Services.CreateScope())
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureReferralSchemaAsync", () => StartupSchemaRepair.EnsureReferralSchemaAsync(db), db, app.Logger);
     // 481: after both send tables exist -- marks recipient rows left Queued under a finished letter or card.
     await StartupGuard.RunStepAsync("StartupSchemaRepair.RepairRecipientsStrandedUnderFinishedSendsAsync", () => StartupSchemaRepair.RepairRecipientsStrandedUnderFinishedSendsAsync(db), db, app.Logger);
+    // 683 (D03-15, batch 28): four tables nothing uses are dropped, each only while it holds no row.
+    await StartupGuard.RunStepAsync("StartupSchemaRepair.DropUnusedEmptyTablesAsync", () => StartupSchemaRepair.DropUnusedEmptyTablesAsync(db), db, app.Logger);
     // Same shared call as IPRO.Web/Program.cs -- see the note there. Admin needs it too because
     // CardLetterActivity reads DeliveredAt, and because whichever app starts first must find the
     // schema complete (INVARIANTS.md rule 4).

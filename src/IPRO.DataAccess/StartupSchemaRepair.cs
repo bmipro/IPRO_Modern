@@ -2754,4 +2754,51 @@ public static class StartupSchemaRepair
         }
     }
 
+    // 683 (audit 2026-11-26, D03-15; batch 28): four tables from the first migration that no code reads or writes
+    // any more (their entity classes and DbSets went in the same change). Production's were counted empty on
+    // 2026-12-07. A table is dropped ONLY when it holds no row: one that does is left alone and named in the log,
+    // because its rows are then no longer in AgentDataEraser's map and somebody has to look. None of the four has a
+    // foreign key in either direction. Runs at every start; after the first it finds nothing and does nothing. An
+    // older release runs without the tables (nothing queries them, the eraser skips a table that is not there,
+    // and the migration that made them is recorded, so it does not make them again).
+    public static readonly string[] UnusedTables = { "Schedulers", "Coupons", "CalendarEvents", "Testimonials" };
+
+    public static async Task DropUnusedEmptyTablesAsync(IPRODbContext db)
+    {
+        foreach (var table in UnusedTables)
+        {
+            try
+            {
+                if (!await AdviserTableExistsAsync(db, table)) continue;
+                if (await TableHasARowAsync(db, table))
+                {
+                    Console.Error.WriteLine($"[SchemaRepair] D03-15: the unused table {table} holds rows and was NOT dropped. Look at them; no code reads it and deleting an adviser no longer clears it.");
+                    continue;
+                }
+                var drop = "DROP TABLE IF EXISTS `" + table + "`";   // a name from the list above, never input
+                await db.Database.ExecuteSqlRawAsync(drop);
+            }
+            catch (MySqlConnector.MySqlException ex) when (ex.ErrorCode == MySqlConnector.MySqlErrorCode.NoSuchTable)
+            {
+                // The other app dropped it between the look and here: done, go on to the next table.
+            }
+        }
+    }
+
+    private static async Task<bool> TableHasARowAsync(IPRODbContext db, string table)
+    {
+        var ownsConnection = db.Database.GetDbConnection().State != System.Data.ConnectionState.Open;
+        if (ownsConnection) await db.Database.OpenConnectionAsync();
+        try
+        {
+            await using var command = db.Database.GetDbConnection().CreateCommand();
+            command.CommandText = $"SELECT 1 FROM `{table}` LIMIT 1";
+            return await command.ExecuteScalarAsync() != null;
+        }
+        finally
+        {
+            if (ownsConnection) await db.Database.CloseConnectionAsync();
+        }
+    }
+
 }

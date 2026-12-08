@@ -167,11 +167,13 @@
 
 @if (Model.StripeConfigured || stripe != null)
 {
-  @* Slice 1 (2026-09-27), dormant until the platform has Stripe keys: the connection that lets an invoice settle itself. *@
+  @* Slice 1 (2026-09-27), dormant until the platform has Stripe keys. Decision 57 (2026-12-07): nothing in iPro creates
+     the card payment that would mark an invoice paid yet, so the card promises nothing of the kind. Do not set Stripe
+     keys before that step is built. *@
   <div class="card border-0 shadow-sm mt-4" id="processor-stripe">
     <div class="card-body p-4">
-      <h5 class="fw-bold mb-2">Automatic settlement with Stripe</h5>
-      <p class="text-muted small">Connect your Stripe account and a card payment marks the invoice paid on its own; the money still goes straight to your account.</p>
+      <h5 class="fw-bold mb-2">Stripe account connection</h5>
+      <p class="text-muted small">Connects your Stripe account to iPro. It changes nothing on your invoices yet: you still mark an invoice paid yourself.</p>
       @if (stripe != null)
       {
         <div class="mb-3">
@@ -185,7 +187,7 @@
         </div>
         <form method="post" action="/portal/Payments/StripeDisconnect">
           @Html.AntiForgeryToken()
-          <button type="submit" class="btn btn-outline-danger btn-sm js-confirm-submit" data-confirm-message="Disconnect Stripe? Invoices go back to the payment methods you entered above.">Disconnect</button>
+          <button type="submit" class="btn btn-outline-danger btn-sm js-confirm-submit" data-confirm-message="Disconnect Stripe? Your invoices and the payment methods above stay as they are.">Disconnect</button>
         </form>
       }
       else

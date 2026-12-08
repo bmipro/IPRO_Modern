@@ -83,13 +83,9 @@ public class IPRODbContext : DbContext
     public DbSet<DripCampaignStep> DripCampaignSteps => Set<DripCampaignStep>();
     public DbSet<DripCampaignEnrollment> DripCampaignEnrollments => Set<DripCampaignEnrollment>();
     public DbSet<DripCampaignStepSend> DripCampaignStepSends => Set<DripCampaignStepSend>();
-    public DbSet<Scheduler> Schedulers => Set<Scheduler>();
     public DbSet<Article> Articles => Set<Article>();
     public DbSet<DidYouKnowEmailQueueItem> DidYouKnowEmailQueueItems => Set<DidYouKnowEmailQueueItem>();
     public DbSet<BillingCancellationClaim> BillingCancellationClaims => Set<BillingCancellationClaim>();
-    public DbSet<Coupon> Coupons => Set<Coupon>();
-    public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
-    public DbSet<Testimonial> Testimonials => Set<Testimonial>();
     public DbSet<TestimonialSubmission> TestimonialSubmissions => Set<TestimonialSubmission>();
     public DbSet<OperateLog> OperateLogs => Set<OperateLog>();
     public DbSet<AdminUser> AdminUsers => Set<AdminUser>();
