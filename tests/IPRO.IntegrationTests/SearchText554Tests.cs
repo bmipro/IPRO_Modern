@@ -23,9 +23,9 @@ public class SearchText554Tests
 {
     private static AgentWebsite Bakery(string tagLine = PublicSeoText.StarterTagLine) => new()
     {
-        SiteTitle = "L'Avenue Boulangerie Inc.",
+        SiteTitle = "L'Erable Boulangerie Inc.",
         TagLine = tagLine,
-        AgentUser = new AgentUser { FirstName = "Lena", LastName = "Baker", City = "North York", Province = "Ontario" },
+        AgentUser = new AgentUser { FirstName = "Lena", LastName = "Baker", City = "Orleans", Province = "Ontario" },
     };
 
     private static WebsitePage Page(string title, string slug, bool home = false, params WebsiteContentBlock[] blocks) => new()
@@ -45,18 +45,18 @@ public class SearchText554Tests
         var site = Bakery();
         var name = PublicSeoText.SiteName(site);
         var home = Page("Home", "home", home: true,
-            Block(WebsiteBlockTypes.Hero, "L'Avenue Boulangerie", "Simplicity, Quality &amp; Excellence", "<p>Your Local P&acirc;tisserie in the GTA.</p>"));
+            Block(WebsiteBlockTypes.Hero, "L'Erable Boulangerie", "Fresh Bread, Butter &amp; Hot Coffee", "<p>Your Daily P&acirc;tisserie in Orleans.</p>"));
 
         // The bakery's home page: its name, and its own opening words.
-        Assert.Equal("L'Avenue Boulangerie Inc.", PublicSeoText.Title(home, name));
-        Assert.Equal("Simplicity, Quality & Excellence. Your Local Pâtisserie in the GTA.", PublicSeoText.Description(home, site));
+        Assert.Equal("L'Erable Boulangerie Inc.", PublicSeoText.Title(home, name));
+        Assert.Equal("Fresh Bread, Butter & Hot Coffee. Your Daily Pâtisserie in Orleans.", PublicSeoText.Description(home, site));
 
         // An inner page: "<Page> | <Business>".
         var gallery = Page("Gallery", "gallery");
-        Assert.Equal("Gallery | L'Avenue Boulangerie Inc.", PublicSeoText.Title(gallery, name));
+        Assert.Equal("Gallery | L'Erable Boulangerie Inc.", PublicSeoText.Title(gallery, name));
         // No words of its own and only the starter tagline: plain facts, never "professional service".
-        Assert.Equal("Gallery - L'Avenue Boulangerie Inc., North York, Ontario", PublicSeoText.Description(gallery, site));
-        Assert.Equal("L'Avenue Boulangerie Inc., North York, Ontario", PublicSeoText.Description(Page("Home", "home", home: true), site));
+        Assert.Equal("Gallery - L'Erable Boulangerie Inc., Orleans, Ontario", PublicSeoText.Description(gallery, site));
+        Assert.Equal("L'Erable Boulangerie Inc., Orleans, Ontario", PublicSeoText.Description(Page("Home", "home", home: true), site));
 
         Assert.False(PublicSeoText.HasOwnTitle(home));
         Assert.False(PublicSeoText.HasOwnDescription(home));
@@ -67,7 +67,7 @@ public class SearchText554Tests
     [Fact]
     public void What_the_owner_typed_is_always_used()
     {
-        var site = Bakery("Fresh bread on Avenue Road since 2019");
+        var site = Bakery("Fresh bread on Example Road since 2019");
         var page = Page("Bread & Pastries", "bread-pastries");
         page.MetaTitle = "Bread & Pastries menu";
         page.MetaDescription = "Baguettes, sourdough and croissants, baked every morning.";
@@ -78,7 +78,7 @@ public class SearchText554Tests
         Assert.True(PublicSeoText.HasOwnDescription(page));
 
         // A tagline the owner wrote stands in for a page with no words of its own.
-        Assert.Equal("Fresh bread on Avenue Road since 2019", PublicSeoText.Description(Page("Contact", "contact"), site));
+        Assert.Equal("Fresh bread on Example Road since 2019", PublicSeoText.Description(Page("Contact", "contact"), site));
 
         // A site with no title of its own goes by the person's name; a missing page says so.
         var unnamed = new AgentWebsite { AgentUser = new AgentUser { FirstName = "Lena", LastName = "Baker" } };
@@ -93,7 +93,7 @@ public class SearchText554Tests
         // The first block's lines; a line the next block repeats is said once; hidden blocks and
         // blocks that hold no sentences (a map's address, a video's link) are not read.
         var menu = Page("Menu", "menu", false,
-            Block(WebsiteBlockTypes.Maps, "Find us", "", "1850 Avenue Road", 0),
+            Block(WebsiteBlockTypes.Maps, "Find us", "", "12 Example Road", 0),
             Block(WebsiteBlockTypes.PriceList, "Bread", "Our menu", "", 1),
             Block(WebsiteBlockTypes.PriceList, "Drinks", "Our menu", "Seasonal pastries made fresh every day, and coffee from our house espresso.", 2),
             Block(WebsiteBlockTypes.Text, "More", "", "This third block is not needed.", 3));

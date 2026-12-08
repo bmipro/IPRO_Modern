@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 namespace IPRO.Web.Infrastructure;
 
 // 558 (2026-10-09). A block's button may open a page, dial a number or start an email (549). The
-// bakery writes its number "(416)-886-0458"; "tel:(416)-886-0458" was not accepted because the rule
+// bakery writes its number "(416)-555-0142"; "tel:(416)-555-0142" was not accepted because the rule
 // wanted a digit straight after "tel:", so the link was dropped WITHOUT A WORD and every "Give us a
 // call" button fell back to /contact. A number may now start with a bracket, a number or an address
 // typed on its own becomes a tel: or mailto: link, and a link that is not kept is said so.

@@ -57,8 +57,8 @@ two `asuid` verification records are there and right, and whether CAA allows Dig
   `MSYS_NO_PATHCONV=1 az webapp config appsettings list -n ipro-prod-web -g ipro-production --query "[?name=='App__AliasHosts'].value" -o tsv`
 - **How the owner reaches the DNS panel and his mail.** If either goes through the bare name
   (`https://<domain>:2083`, a mail app whose server is `<domain>`), it stops working when the bare name
-  moves. Here cPanel is `res-cp9.yyz2.websiteservername.com:2083` (independent of the zone), and mail
-  apps must say `mail.<domain>`.
+  moves. Here the DNS panel has its own login address that does not depend on the zone (it is in the
+  private notes), and mail apps must say `mail.<domain>`.
 
 ## 1. Protect the mail -- BEFORE any name moves (owner, DNS panel)
 

@@ -3,11 +3,9 @@
 **iPro Advisers Inc.**
 Effective date: **15 February 2012** · Last updated: 18 September 2026
 
-> **Not yet legal advice.** This document was drafted from the existing Online Subscription
-> Agreement (`src/IPRO.Web/wwwroot/content/ipro_agreement.txt`) plus what the platform
-> verifiably does. It has not been reviewed by a lawyer. See
-> `DOCS/legal/README-review-notes.md` for the specific clauses that need professional
-> review before this is published — one of them is material.
+> **Working copy for maintainers.** This is the text published at `/terms` and accepted at sign-up; what the
+> site shows is `src/IPRO.Web/Views/Shared/_LegalTerms.cshtml`, and the two are kept in step.
+> Reviewed by counsel and released 17 August 2026; later edits are dated in the reviewer's change log.
 
 ---
 

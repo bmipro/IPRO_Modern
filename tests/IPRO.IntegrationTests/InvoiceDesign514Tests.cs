@@ -103,13 +103,13 @@ public class InvoiceDesign514Tests
     {
         var old = Paid();
         old.BillToName = old.BillToCompany = old.BillToEmail = old.BillToAddress = string.Empty;
-        var agent = new AgentUser { FirstName = "Michael", LastName = "Tran", CompanyName = "Tran Financial Group", Email = "michaeltran@alladvisers.com", CompanyAddress = "1 King St W", City = "Toronto", Province = "Ontario", PostalCode = "M5H 1A1", Country = "Canada" };
+        var agent = new AgentUser { FirstName = "Michael", LastName = "Tran", CompanyName = "Tran Financial Group", Email = "michaeltran@example.test", CompanyAddress = "1 King St W", City = "Toronto", Province = "Ontario", PostalCode = "M5H 1A1", Country = "Canada" };
 
         var view = InvoicePresentation.From(old, agent, Gold);
 
         Assert.Equal("Michael Tran", view.BillToName);
         Assert.Equal("Tran Financial Group", view.BillToCompany);
-        Assert.Equal("michaeltran@alladvisers.com", view.BillToEmail);
+        Assert.Equal("michaeltran@example.test", view.BillToEmail);
         Assert.Equal(new[] { "1 King St W", "Toronto, Ontario M5H 1A1", "Canada" }, view.BillToAddressLines);   // 516: one city line
     }
 

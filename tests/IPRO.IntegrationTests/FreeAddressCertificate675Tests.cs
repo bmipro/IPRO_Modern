@@ -295,7 +295,7 @@ public class FreeAddressCertificate675Tests : IDisposable
         Assert.Equal("247advisers.com", FreeAddressCertificateService.RootDomain(Config(null)));
         Assert.True(FreeAddressCertificateService.IsOurs("ipro-free-address-20261201-063000"));
         Assert.False(FreeAddressCertificateService.IsOurs(Sectigo));
-        Assert.False(FreeAddressCertificateService.IsOurs("managed--www-maison1850-com-ea1544ef92f3fdc8"));
+        Assert.False(FreeAddressCertificateService.IsOurs("managed--www-maison595-test-e3e4eaad09d55fc6"));
     }
 
     [Fact]

@@ -19,7 +19,7 @@ public class ClientDocumentDesign515Tests
 {
     private static readonly AgentUser Agent = new()
     {
-        FirstName = "Michael", LastName = "Tran", CompanyName = "Tran Financial Group", Email = "michaeltran@alladvisers.com", Phone = "416-555-0100",
+        FirstName = "Michael", LastName = "Tran", CompanyName = "Tran Financial Group", Email = "michaeltran@example.test", Phone = "416-555-0100",
         CompanyAddress = "1 King St W", City = "Toronto", Province = "Ontario", PostalCode = "M5H 1A1", Country = "Canada",
         TimeZone = "(GMT-05:00) Eastern Time (US & Canada)"
     };
@@ -49,7 +49,7 @@ public class ClientDocumentDesign515Tests
         Assert.Equal("Tran Financial Group", view.SupplierName);
         Assert.Equal(new[] { "1 King St W", "Toronto, Ontario M5H 1A1", "Canada" }, view.SupplierAddressLines);   // 516: one city line
         Assert.Equal("416-555-0100", view.SupplierPhone);
-        Assert.Equal("michaeltran@alladvisers.com", view.SupplierEmail);
+        Assert.Equal("michaeltran@example.test", view.SupplierEmail);
         Assert.Equal("/media/logos/tran.png", view.LogoUrl);
         Assert.Equal("September 22, 2026", view.IssueDate);
         Assert.Equal("October 6, 2026", view.DueDate);

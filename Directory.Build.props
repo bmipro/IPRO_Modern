@@ -1,0 +1,22 @@
+<Project>
+  <!-- 683 (audit 2026-11-26, O01-07): a package with a known High or Critical advisory stops the build
+       (restore), on the work PC and on GitHub alike, instead of printing a warning nobody reads. The audit
+       itself was already on (the .NET 10 SDK checks direct and transitive packages); it is written here so a
+       later SDK default cannot switch it off quietly. To get past it: pin the fixed version in
+       Directory.Packages.props.
+
+       The one switch: IproFailOnVulnerablePackage. It is true unless something sets it. With false the
+       advisories are warnings again and nothing else changes, for one build:
+           dotnet build IPRO.sln -p:IproFailOnVulnerablePackage=false
+       (or the environment variable IproFailOnVulnerablePackage=false). That is for an advisory with no fixed
+       version yet; it is not for a release. -->
+  <PropertyGroup>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>low</NuGetAuditLevel>
+    <IproFailOnVulnerablePackage Condition="'$(IproFailOnVulnerablePackage)' == ''">true</IproFailOnVulnerablePackage>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(IproFailOnVulnerablePackage)' == 'true'">
+    <WarningsAsErrors>$(WarningsAsErrors);NU1903;NU1904</WarningsAsErrors>
+  </PropertyGroup>
+</Project>

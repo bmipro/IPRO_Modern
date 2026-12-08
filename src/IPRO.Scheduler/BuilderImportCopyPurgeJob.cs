@@ -25,8 +25,16 @@ namespace IPRO.Scheduler;
 // the 90 days from: it is left as it is, not guessed).
 //
 // A little at a time: BatchRows rows an UPDATE, each its own short transaction, by rising Id so a run always moves
-// on; the whole run stops after TimeBudget and the next night goes on. Running it twice does no harm: an emptied row
-// is not found again. A failure is logged and ends the run; nothing else needs this job.
+// on; the whole run stops after TimeBudget and the next night goes on. A failure is logged and ends the run; nothing
+// else needs this job.
+//
+// 683 (TODO 738 (3)): the nightly SELECT no longer looks at the stored copy. Neither long column is indexed, so with
+// the "still has a copy" test in it MySQL read both long values of every dropped row before it could test anything.
+// The SELECT now reads short columns only, and the UPDATE asks "still has a copy" for the (at most BatchRows) rows it
+// is handed. What follows from that: every run finds the already-emptied old rows again and walks their ids, BatchRows
+// at a time; the UPDATE matches none of them, so nothing is written and they are not counted (the number returned is
+// still "copies emptied"). That walk is cheap (ids only), ends because the Id only rises, and is inside TimeBudget
+// too. Running the job twice still does no harm.
 public class BuilderImportCopyPurgeJob
 {
     public const int KeepDays = 90;
@@ -62,7 +70,6 @@ public class BuilderImportCopyPurgeJob
                 var ids = await _db.WebsiteBuilderImports.AsNoTracking()
                     .Where(i => i.Id > afterId
                                 && i.Status == WebsiteBuilderImportStatus.Discarded
-                                && (i.TemplateJson != BuilderImportService.NoTemplate || i.AssetMapJson != BuilderImportService.NoImages)
                                 && ((i.Source == WebsiteBuilderImportSources.Customer && i.FileName == WebsiteBuilderImportSources.LookFileName)
                                     || (i.ClosedAt != null && i.ClosedAt < cutoff)))
                     .OrderBy(i => i.Id)
@@ -73,9 +80,11 @@ public class BuilderImportCopyPurgeJob
                 after = ids[^1];
                 // Discarded is an end state (nothing brings a dropped package or a closed look back), so the rows
                 // just read are still the ones to empty; the status is asked again all the same, so a row that
-                // something did bring back in between keeps its copy.
+                // something did bring back in between keeps its copy. The copy itself is tested here and not in the
+                // SELECT above (TODO 738 (3)): an already-emptied row is passed over and not counted.
                 rows += await _db.WebsiteBuilderImports
-                    .Where(i => ids.Contains(i.Id) && i.Status == WebsiteBuilderImportStatus.Discarded)
+                    .Where(i => ids.Contains(i.Id) && i.Status == WebsiteBuilderImportStatus.Discarded
+                                && (i.TemplateJson != BuilderImportService.NoTemplate || i.AssetMapJson != BuilderImportService.NoImages))
                     .ExecuteUpdateAsync(s => s
                         .SetProperty(i => i.TemplateJson, BuilderImportService.NoTemplate)
                         .SetProperty(i => i.AssetMapJson, BuilderImportService.NoImages));

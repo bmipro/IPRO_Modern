@@ -28,8 +28,8 @@ using Xunit;
 
 namespace IPRO.IntegrationTests;
 
-// 553 (2026-10-06). The first customer with an EXISTING website moved in: L'Avenue Boulangerie, whose
-// site had lived for years on the short address (lavenuebakery.com, no www) with pages at
+// 553 (2026-10-06). The first customer with an EXISTING website moved in: L'Erable Boulangerie, whose
+// site had lived for years on the short address (lerablebakery.test, no www) with pages at
 // /bread-%26-pastries, /drinks-and-meals, /gallery and /about-us. The setup steps knew one way to
 // make a short address work -- the registrar's forwarding -- and GoDaddy's forwarder answers 404 for
 // everything but the home address (measured that morning on three domains already on the platform:
@@ -137,13 +137,13 @@ public class ShortAddress553Tests : IDisposable
     // ------------------------------------------------- addresses of the previous website --
 
     [Theory]
-    [InlineData("https://lavenuebakery.com/bread-%26-pastries", "bread-&-pastries")]
-    [InlineData("lavenuebakery.com/About-Us/", "about-us")]
+    [InlineData("https://lerablebakery.test/bread-%26-pastries", "bread-&-pastries")]
+    [InlineData("lerablebakery.test/About-Us/", "about-us")]
     [InlineData("/about-us?ref=maps#hours", "about-us")]
     [InlineData("about-us", "about-us")]
     [InlineData("about.html", "about.html")]
     [InlineData("Services//Tax.html", "services/tax.html")]
-    [InlineData("https://lavenuebakery.com", "")]
+    [InlineData("https://lerablebakery.test", "")]
     [InlineData("   ", "")]
     public void An_old_address_is_kept_as_its_path_however_it_was_pasted(string pasted, string kept) =>
         Assert.Equal(kept, OldAddresses.Normalize(pasted));
@@ -288,7 +288,7 @@ public class ShortAddress553Tests : IDisposable
 
         var controller = NewPagesController(db, agentId);
         await controller.SavePage(about.Id, "About", "about", "About", "", "", null, true, true, false,
-            oldAddresses: "https://lavenuebakery.com/About-Us/\nabout\ngallery\nabout-us");
+            oldAddresses: "https://lerablebakery.test/About-Us/\nabout\ngallery\nabout-us");
 
         db.ChangeTracker.Clear();
         // Its own address and a live page's address are not old addresses; the paste and the retyped
@@ -599,10 +599,13 @@ public class ShortAddress553Tests : IDisposable
         }
     }
 
-    // 683 (U01-01): only a FULLY connected name is spared. One whose certificate is still on its way is marked
-    // as waiting when the look fails, as it always was.
+    // 683 (U01-01): only a FULLY connected name is spared the note and the counted try. One whose certificate is
+    // still on its way is still told "could not be checked yet" when the look fails.
+    // 683 (TODO 738 (5); U01-20, decision 51), changed on purpose in batch 26: its BINDING is no longer taken back.
+    // This test used to assert BindingPending here: a failed look (SuperAdmin's Recheck, whose app has no
+    // automation) wrote "binding pending" over a binding the portal's automation had made.
     [Fact]
-    public async Task A_name_not_yet_fully_connected_is_still_marked_as_waiting_when_the_look_fails()
+    public async Task A_bound_name_whose_certificate_is_on_its_way_keeps_its_binding_when_the_look_fails()
     {
         var azure = new ScriptedAzure { Configured = false };   // no automation: the look is all there is
         Dns553(("www.half683.example.test", Platform));
@@ -612,10 +615,29 @@ public class ShortAddress553Tests : IDisposable
         domain.SslStatus = AgentDomainStatus.BindingPending;
 
         Assert.False(await service.CheckAsync(domain));
-        Assert.Equal(AgentDomainStatus.BindingPending, domain.AzureBindingStatus);
+        Assert.Equal((AgentDomainStatus.Bound, AgentDomainStatus.Bound, AgentDomainStatus.BindingPending),
+            (domain.DnsStatus, domain.AzureBindingStatus, domain.SslStatus));
         Assert.Equal("DNS is ready, but the site could not be checked yet.", domain.LastError);
         Assert.Equal(1, domain.RetryCount);
         Assert.Empty(azure.DomainCalls);
+    }
+
+    // Its twin: a name with no binding on record is marked as waiting when the look fails, as it always was.
+    [Fact]
+    public async Task A_name_with_no_binding_is_still_marked_as_waiting_when_the_look_fails()
+    {
+        var azure = new ScriptedAzure { Configured = false };
+        Dns553(("www.none738.example.test", Platform));
+        var service = new DomainCheckService(new NoHttp(), azure, NullLogger<DomainCheckService>.Instance);
+        var domain = NewDomain("none738.example.test");
+        domain.AzureBindingStatus = AgentDomainStatus.Failed;   // an earlier try that Azure refused
+        domain.SslStatus = AgentDomainStatus.BindingPending;
+
+        Assert.False(await service.CheckAsync(domain));
+        Assert.Equal((AgentDomainStatus.BindingPending, AgentDomainStatus.BindingPending), (domain.AzureBindingStatus, domain.SslStatus));
+        Assert.Equal("DNS is ready, but the site could not be checked yet.", domain.LastError);
+        Assert.Equal(1, domain.RetryCount);
+        Assert.Single(azure.DomainCalls);   // asked once, and answered "no automation here": the look then decided
     }
 
     // ------------------------------------------------------------------ taking it away --
@@ -724,7 +746,7 @@ public class ShortAddress553Tests : IDisposable
         var agent = new AgentUser
         {
             UserName = ($"t553-{Guid.NewGuid():N}")[..20], Email = ($"t553-{Guid.NewGuid():N}")[..14] + "@example.test",
-            FirstName = "Lena", LastName = "Baker", CompanyName = "L'Avenue Boulangerie",
+            FirstName = "Lena", LastName = "Baker", CompanyName = "L'Erable Boulangerie",
             DomainName = ($"t553-{Guid.NewGuid():N}")[..24], Country = "Canada", Province = "Ontario",
             PackageId = rule.Id, TrialEndsAt = null,
         };

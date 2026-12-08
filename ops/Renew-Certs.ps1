@@ -9,31 +9,36 @@
 # DOCS/20_CERTIFICATES.md, "When a managed certificate does not renew", first). -Preflight still
 # runs without the switch: it changes nothing.
 #
-# WHAT THIS REPLACES
-# Renewal used to be: run run_app.ps1, watch for a TXT value, paste it into cPanel, wait, then
-# separately upload the PFX to Azure and bind it -- remembering which app lives in which resource
-# group. Several of those steps were only in someone's head. This does the whole sequence and
-# stops with a clear message if any part of it fails.
+# WHAT IT DOES (only with -ReplaceManagedCertificate)
+# For each platform name in $Targets that is close to its end it runs New-AgentCert.ps1, which sits
+# beside this script: that one asks Let's Encrypt, shows the DNS TXT record to publish, waits, uploads
+# the certificate to Azure and binds it, and stops with a clear message if any part fails.
+# TODO 738 (18): it used to run two wrapper scripts on this PC (run_app.ps1, run_admin.ps1) that held the
+# certificate-file password in plain text, and read the password out of them. It needs neither any
+# more: New-AgentCert.ps1 makes a one-time password for each run and forgets it (that script never prints
+# or saves it; it is on lego's and az's command line while they run).
 #
 # WHAT IT STILL NEEDS A HUMAN FOR
-# lego is configured with --dns manual, so it prints a DNS TXT record that must be published in
-# cPanel before validation can continue. This script surfaces that record prominently and waits.
-# Making it fully unattended means switching to lego's cPanel DNS provider (--dns cpanel), which
-# needs a cPanel API token. See DOCS/20_CERTIFICATES.md.
+# lego is run with --dns manual, so it prints a DNS TXT record that must be published in the DNS
+# panel before validation can continue. New-AgentCert.ps1 shows that record and waits.
+# See DOCS/20_CERTIFICATES.md.
 #
 # USAGE
 #   powershell -File Renew-Certs.ps1 -Preflight     # check everything without contacting Let's Encrypt
-#   powershell -File Renew-Certs.ps1                # renew every domain that is within -WithinDays
-#   powershell -File Renew-Certs.ps1 -Domain app.iproadvisers.com -Force
+#   powershell -File Renew-Certs.ps1 -ReplaceManagedCertificate -Email certificates@example.com
+#   powershell -File Renew-Certs.ps1 -ReplaceManagedCertificate -Email certificates@example.com -Domain app.iproadvisers.com -Force
+# -Email is the Let's Encrypt account address (or set IPRO_ACME_EMAIL on this PC once), as in New-AgentCert.ps1.
+# -Preflight checks it too, so give it there as well when IPRO_ACME_EMAIL is not set.
 #
-# TO ADD A DOMAIN: add an entry to $Targets. RunScript is the existing per-domain lego wrapper.
+# TO ADD A DOMAIN: add an entry to $Targets.
 
 param(
     [string]$Domain,
     [int]$WithinDays = 30,
     [switch]$Force,
     [switch]$Preflight,
-    [switch]$ReplaceManagedCertificate
+    [switch]$ReplaceManagedCertificate,
+    [string]$Email = $env:IPRO_ACME_EMAIL
 )
 
 $ErrorActionPreference = "Continue"
@@ -61,8 +66,6 @@ $Targets = @(
         Domain        = "app.iproadvisers.com"
         WebApp        = "ipro-prod-web"
         ResourceGroup = "ipro-production"
-        RunScript     = "run_app.ps1"
-        ChallengeFile = "challenge.txt"
         # Newsletter image URLs point here. An expiry breaks images in already-delivered mail.
         Critical      = $true
     },
@@ -70,24 +73,11 @@ $Targets = @(
         Domain        = "admin.iproadvisers.com"
         WebApp        = "ipro-prod-admin"
         ResourceGroup = "ipro-prod-admin_group"
-        RunScript     = "run_admin.ps1"
-        ChallengeFile = "admin-challenge.txt"
         Critical      = $false
     }
 )
 
 function Write-Step { param([string]$Text) Write-Output "`n=== $Text ===" }
-
-# The PFX password is read out of the existing run_*.ps1 rather than restated here, so there is
-# exactly one copy of it on disk instead of three.
-function Get-PfxPassword {
-    param([string]$ScriptName)
-    $path = Join-Path $LegoDir $ScriptName
-    if (-not (Test-Path $path)) { return $null }
-    $m = Select-String -Path $path -Pattern '--pfx\.password\s+"([^"]+)"' | Select-Object -First 1
-    if ($null -eq $m) { return $null }
-    return $m.Matches[0].Groups[1].Value
-}
 
 function Get-RemainingDays {
     param([string]$HostName)
@@ -125,15 +115,17 @@ try {
 $selected = if ($Domain) { $Targets | Where-Object { $_.Domain -eq $Domain } } else { $Targets }
 if (-not $selected) { Write-Output "  FAIL  no target matching '$Domain'"; $fail = $true }
 
+# TODO 738 (18): the request, the upload and the bind are New-AgentCert.ps1's work now; it must sit beside
+# this script, and it needs the Let's Encrypt account address.
+$agentCert = Join-Path $PSScriptRoot "New-AgentCert.ps1"
+if (Test-Path $agentCert) { Write-Output "  ok    New-AgentCert.ps1 present beside this script" }
+else { Write-Output "  FAIL  New-AgentCert.ps1 missing from $PSScriptRoot (copy it beside this script)"; $fail = $true }
+
+$Email = ([string]$Email).Trim()
+if ($Email -match '^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$') { Write-Output "  ok    Let's Encrypt account address given" }
+else { Write-Output "  FAIL  give the Let's Encrypt account address with -Email (or set IPRO_ACME_EMAIL)"; $fail = $true }
+
 foreach ($t in $selected) {
-    $pw = Get-PfxPassword -ScriptName $t.RunScript
-    if ($pw) { Write-Output "  ok    $($t.Domain): PFX password readable from $($t.RunScript)" }
-    else { Write-Output "  FAIL  $($t.Domain): could not read PFX password from $($t.RunScript)"; $fail = $true }
-
-    if (-not (Test-Path (Join-Path $LegoDir $t.RunScript))) {
-        Write-Output "  FAIL  $($t.Domain): $($t.RunScript) missing"; $fail = $true
-    }
-
     if ($azOk) {
         $hostnames = az webapp config hostname list --webapp-name $t.WebApp --resource-group $t.ResourceGroup --query "[].name" -o tsv 2>$null
         if ($LASTEXITCODE -eq 0 -and $hostnames -match [regex]::Escape($t.Domain)) {
@@ -161,93 +153,16 @@ foreach ($t in $selected) {
         continue
     }
 
-    Write-Step "$($t.Domain): requesting certificate"
-    $challengePath = Join-Path $LegoDir $t.ChallengeFile
-    Remove-Item $challengePath -ErrorAction SilentlyContinue
-
-    # The wrapper is launched as a job so this script can watch for the challenge file and show the
-    # TXT record the moment lego emits it, instead of the operator tailing a log by hand.
-    $job = Start-Job -ScriptBlock {
-        param($dir, $script)
-        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir $script)
-    } -ArgumentList $LegoDir, $t.RunScript
-
-    Write-Output "  waiting for the DNS challenge value..."
-    $shown = $false
-    for ($i = 0; $i -lt 60; $i++) {
-        if (Test-Path $challengePath) {
-            $content = Get-Content $challengePath -Raw
-            if ($content -match 'RECORD_NAME=(\S+)' ) {
-                $rn = $matches[1]
-                if ($content -match 'RECORD_VALUE=(\S+)') {
-                    $rv = $matches[1]
-                    Write-Output ""
-                    Write-Output "  ############################################################"
-                    Write-Output "  PUBLISH THIS TXT RECORD IN cPANEL DNS, THEN WAIT:"
-                    Write-Output ""
-                    Write-Output "    Name:  $rn"
-                    Write-Output "    Type:  TXT"
-                    Write-Output "    Value: $rv"
-                    Write-Output ""
-                    Write-Output "  The wrapper polls Google DNS and continues on its own once the"
-                    Write-Output "  record resolves (up to 25 minutes)."
-                    Write-Output "  ############################################################"
-                    Write-Output ""
-                    $shown = $true
-                    break
-                }
-            }
-            if ($content -match 'NO_CHALLENGE_FOUND') {
-                Write-Output "  FAIL  lego did not emit a challenge -- see $($t.RunScript) log"
-                break
-            }
-        }
-        Start-Sleep -Seconds 5
-    }
-    if (-not $shown) { Write-Output "  warn  never saw a challenge value; letting the wrapper run on" }
-
-    Wait-Job $job -Timeout 2400 | Out-Null
-    Receive-Job $job | Out-Null
-    Remove-Job $job -Force -ErrorAction SilentlyContinue
-
-    $pfx = Join-Path $LegoDir "certs\certificates\$($t.Domain).pfx"
-    if (-not (Test-Path $pfx)) {
-        Write-Output "  FAIL  no PFX produced at $pfx -- renewal did not complete."
-        continue
-    }
-    # A stale PFX from the previous renewal would upload happily and change nothing, so require
-    # that the file was actually written during this run.
-    $age = (Get-Date) - (Get-Item $pfx).LastWriteTime
-    if ($age.TotalMinutes -gt 60) {
-        Write-Output "  FAIL  $pfx is $([math]::Round($age.TotalHours,1))h old -- that is the previous cert, not a new one."
+    # TODO 738 (18): one child PowerShell per name, so New-AgentCert.ps1's own "exit" ends only itself. What it
+    # prints (the TXT record to publish included) goes straight to this window. It makes its own
+    # one-time certificate-file password; none is read or passed here.
+    Write-Step "$($t.Domain): requesting, uploading and binding (New-AgentCert.ps1)"
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $agentCert -Domain $t.Domain -WebApp $t.WebApp -ResourceGroup $t.ResourceGroup -Email $Email
+    if ($LASTEXITCODE -ne 0) {
+        Write-Output "  FAIL  $($t.Domain): New-AgentCert.ps1 ended with code $LASTEXITCODE -- nothing more was done for this name."
         continue
     }
 
-    Write-Step "$($t.Domain): uploading to Azure"
-    $pw = Get-PfxPassword -ScriptName $t.RunScript
-    $thumb = az webapp config ssl upload `
-        --certificate-file $pfx `
-        --certificate-password $pw `
-        --name $t.WebApp `
-        --resource-group $t.ResourceGroup `
-        --query thumbprint -o tsv 2>$null
-
-    if ($LASTEXITCODE -ne 0 -or -not $thumb) {
-        Write-Output "  FAIL  upload failed for $($t.Domain)"
-        continue
-    }
-    Write-Output "  uploaded, thumbprint $thumb"
-
-    Write-Step "$($t.Domain): binding"
-    az webapp config ssl bind `
-        --certificate-thumbprint $thumb `
-        --ssl-type SNI `
-        --name $t.WebApp `
-        --resource-group $t.ResourceGroup 2>$null | Out-Null
-
-    if ($LASTEXITCODE -ne 0) { Write-Output "  FAIL  bind failed for $($t.Domain)"; continue }
-
-    Start-Sleep -Seconds 15
     $newDays = Get-RemainingDays -HostName $t.Domain
     if ($null -ne $newDays -and $newDays -gt 60) {
         Write-Output "  DONE  $($t.Domain) now has $newDays days remaining."

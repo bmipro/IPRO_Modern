@@ -11,9 +11,8 @@
     If a provider is added or removed, THIS TABLE MUST BE UPDATED -- an undisclosed cross-border
     processor is a PIPEDA problem, not a documentation gap.
 
-    Markdown source and the reviewer's change log:
-      DOCS/legal/privacy-policy.md
-      DOCS/legal/README-review-notes.md
+    Markdown source: DOCS/legal/privacy-policy.md
+    The reviewer's change log is in the private notes (683, O02-19); every edit here is dated there.
 *@
 @{
     var effDate = PrivacyConfig["Legal:EffectiveDate"];
@@ -100,10 +99,7 @@ closed in that browser for seven days or until you change the message. If you sh
 sets <code>ipro_popup_seen</code>, which keeps it from showing again in that browser for the number of days
 you choose, or for a year once the visitor has signed up through it; a changed pop-up shows again. Voting in one of your polls sets
 <code>ipro_poll_voted</code> for a year, so the visitor is shown the results rather than asked to vote again.</p>
-@* Added 16 Aug 2026: the platform's Website Analytics existed but was not disclosed here.
-   Cookieless by design -- WebsitePageView stores path, referrer host, a one-way VisitorHash and a
-   timestamp; no raw address in the analytics store. Flagged to the reviewing lawyer as an
-   addition after the first hand-off. *@
+@* Analytics paragraph added 16 Aug 2026; see the reviewer's change log (private notes). *@
 <p>We also count page views so your adviser can see how their site is performing &mdash; the page
 visited, the referring site, and the date. Visitors are counted with a one-way hashed identifier;
 the analytics keep no raw address and set no cookie.</p>
@@ -221,10 +217,7 @@ anything else, write to
 else { <a href="mailto:@privacyEmail">@IPRO.Email.BrandText.WithCapitals(privacyEmail)</a> }
 and we will respond within <strong>30 days</strong>. We may need to verify who you are first. Withdrawing consent to
 something the subscription depends on may mean we can no longer provide it.</p>
-@* Bahman's wording, 15 Aug 2026. I had retained a sentence pointing to the Office of the Privacy
-   Commissioner; he asked for it removed after that was flagged, so it is out. The point is recorded
-   in DOCS/legal/README-review-notes.md 2b(a) for the reviewing lawyer -- not to reopen the decision,
-   but because a reviewer should know it was a considered removal rather than an omission. *@
+@* Wording settled with the owner, 15 Aug 2026; see the reviewer's change log (private notes). *@
 <p>If you are unhappy with how we have handled your information, tell us first &mdash; we try our best to
 help you out. You could also cancel your services with us under &ldquo;Cancel anytime&rdquo;.</p>
 

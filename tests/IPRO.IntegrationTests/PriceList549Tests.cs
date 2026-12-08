@@ -16,7 +16,7 @@ using Xunit;
 
 namespace IPRO.IntegrationTests;
 
-// 549 (2026-10-04). The owner hopes to sign a bakery (L'Avenue Boulangerie: a Bread & Pastries menu and a
+// 549 (2026-10-04). The owner hopes to sign a bakery (L'Erable Boulangerie: a Bread & Pastries menu and a
 // Drinks and Meals menu, prices like "$3.50 / $3.75 / $4.10") and asked about a menu option. He chose a
 // generic block "that would looks as good for a bakery and accountant", with three layouts. The website
 // builder had no price anywhere: Services is a list of names. The Price List / Menu block is sections of
@@ -161,18 +161,18 @@ public class PriceList549Tests
     }
 
     [Theory]
-    [InlineData("tel:416 333-4455", "tel:416 333-4455")]
-    [InlineData("tel:+1 (416) 333-4455", "tel:+1 (416) 333-4455")]
-    [InlineData("mailto:info@lavenuebakery.example", "mailto:info@lavenuebakery.example")]
+    [InlineData("tel:416 555-0143", "tel:416 555-0143")]
+    [InlineData("tel:+1 (416) 555-0143", "tel:+1 (416) 555-0143")]
+    [InlineData("mailto:info@lerablebakery.example", "mailto:info@lerablebakery.example")]
     // 558: the bakery writes its number with a bracket first; a number or an address typed on its own is a link too.
-    [InlineData("tel:(416)-886-0458", "tel:(416)-886-0458")]
-    [InlineData("(416)-886-0458", "tel:(416)-886-0458")]
-    [InlineData("416 886 0458", "tel:416 886 0458")]
-    [InlineData("info@lavenuebakery.example", "mailto:info@lavenuebakery.example")]
+    [InlineData("tel:(416)-555-0142", "tel:(416)-555-0142")]
+    [InlineData("(416)-555-0142", "tel:(416)-555-0142")]
+    [InlineData("416 555 0142", "tel:416 555 0142")]
+    [InlineData("info@lerablebakery.example", "mailto:info@lerablebakery.example")]
     [InlineData("12345", "")]
     [InlineData("call us", "")]
     [InlineData("/contact", "/contact")]
-    [InlineData("https://order.example.test/lavenue", "https://order.example.test/lavenue")]
+    [InlineData("https://order.example.test/lerable", "https://order.example.test/lerable")]
     [InlineData("javascript:alert(1)", "")]
     [InlineData("tel:javascript:alert(1)", "")]
     [InlineData("mailto:<script>@x.y", "")]

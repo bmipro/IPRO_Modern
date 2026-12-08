@@ -32,7 +32,7 @@ using static IPRO.Utility.DomainSetupGuide;
 
 namespace IPRO.IntegrationTests;
 
-// 595 (2026-10-21). The owner connected a customer's new domain (www.maison1850.com, for the L'Avenue bakery) himself
+// 595 (2026-10-21). The owner connected a customer's new domain (www.maison595.test, for the L'Erable bakery) himself
 // and found it confusing even as a developer: the adviser already had a connected domain, so the registrar steps were
 // folded away behind "Show the setup steps (for adding another domain)"; only the 592 proof record showed beside the
 // new name; "Check now" said to wait. He asked for it to be "very smooth and idiot proof":
@@ -166,11 +166,11 @@ public class DomainGuide595Tests : IDisposable
         Assert.Contains("could not check", noAnswer.Steps[0].Seen);
 
         // Seen: step 1 ticks at once, step 2 opens and says exactly what www points at today, and what to change it to.
-        var elsewhere = Describe(domain, Look(proof: new[] { Token }, wwwCname: "lavenuebakery.myshopify.com", wwwAddresses: new[] { "23.227.38.65" }), Expected, DateTime.UtcNow);
+        var elsewhere = Describe(domain, Look(proof: new[] { Token }, wwwCname: "lerablebakery.old-shop.test", wwwAddresses: new[] { "23.227.38.65" }), Expected, DateTime.UtcNow);
         Assert.Equal(StepState.Done, elsewhere.Steps[0].State);
         Assert.Equal(2, elsewhere.CurrentStep);
         Assert.Equal("Step 2 of 4: Point www at iPro", elsewhere.Heading);
-        Assert.Contains("lavenuebakery.myshopify.com", elsewhere.Steps[1].Seen);
+        Assert.Contains("lerablebakery.old-shop.test", elsewhere.Steps[1].Seen);
         Assert.Contains(Target, elsewhere.Steps[1].Seen);
         Assert.Contains("Edit", elsewhere.Steps[1].Seen);
 

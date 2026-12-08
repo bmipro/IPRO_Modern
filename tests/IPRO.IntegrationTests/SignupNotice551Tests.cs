@@ -16,7 +16,7 @@ using Xunit;
 
 namespace IPRO.IntegrationTests;
 
-// 551 (2026-10-05). L'Avenue Boulangerie signed up and nobody at iPro heard about it -- the owner: "as an admin
+// 551 (2026-10-05). L'Erable Boulangerie signed up and nobody at iPro heard about it -- the owner: "as an admin
 // to this system I did not get any email saying that someone has registered ... Lets do it so I/admin get an
 // email". Two notices to iPro's own mailbox: one when an adviser registers (before PayPal), one when the
 // subscription starts. Neither may ever fail a sign-up or a payment.
@@ -45,10 +45,10 @@ public class SignupNotice551Tests
     {
         var notice = SignupNotice.ForRegistration(Registration(), Config());
 
-        Assert.Equal("New sign-up: L'Avenue Boulangerie (Jane Doe)", notice.Subject);
+        Assert.Equal("New sign-up: L'Erable Boulangerie (Jane Doe)", notice.Subject);
         foreach (var expected in new[]
                  {
-                     "Jane Doe of L&#39;Avenue Boulangerie signed up on October 5, 2026 at 10:42 a.m.",
+                     "Jane Doe of L&#39;Erable Boulangerie signed up on October 5, 2026 at 10:42 a.m.",
                      "Generic", "IPro Gold, monthly", "$60.00 a month", "setup fee $200.00", "WELCOME10",
                      "jane@example.test", "416-555-0100", "Toronto, Ontario", "Google (organic)",
                      "They are on their way to PayPal.", "a second email when their subscription starts",
@@ -57,7 +57,7 @@ public class SignupNotice551Tests
         {
             Assert.Contains(expected, notice.Html);
         }
-        Assert.Contains("Jane Doe of L'Avenue Boulangerie signed up on October 5, 2026 at 10:42 a.m.", notice.Text);
+        Assert.Contains("Jane Doe of L'Erable Boulangerie signed up on October 5, 2026 at 10:42 a.m.", notice.Text);
         Assert.Contains("https://admin.iproadvisers.com/Agents/Details/42", notice.Text);
     }
 
@@ -103,7 +103,7 @@ public class SignupNotice551Tests
     public void The_start_notice_says_the_plan_is_active_and_what_the_first_bill_was()
     {
         var notice = SignupNotice.ForStart(Started(), Config());
-        Assert.Equal("Subscription started: L'Avenue Boulangerie (Jane Doe)", notice.Subject);
+        Assert.Equal("Subscription started: L'Erable Boulangerie (Jane Doe)", notice.Subject);
         Assert.Contains("IPro Gold, monthly", notice.Html);
         Assert.Contains("First bill: $67.80 (tax included)", notice.Html);
         Assert.Contains("PayPal approved it on October 5, 2026 at 10:42 a.m.", notice.Html);
@@ -111,7 +111,7 @@ public class SignupNotice551Tests
         Assert.Contains("href=\"https://admin.iproadvisers.com/Agents/Details/42\"", notice.Html);
 
         var again = SignupNotice.ForStart(Started() with { Again = true }, Config());
-        Assert.Equal("Subscription restarted: L'Avenue Boulangerie (Jane Doe)", again.Subject);
+        Assert.Equal("Subscription restarted: L'Erable Boulangerie (Jane Doe)", again.Subject);
         Assert.Contains("They have had a subscription before", again.Html);
 
         var free = SignupNotice.ForStart(Started() with { NoCost = true, FirstBillTotal = 0m, Code = "FREE551" }, Config());
@@ -185,7 +185,7 @@ public class SignupNotice551Tests
         var agent = new AgentUser
         {
             UserName = $"sn-{Guid.NewGuid():N}"[..20], DomainName = $"sn-{Guid.NewGuid():N}"[..24],
-            FirstName = "Jane", LastName = "Doe", CompanyName = "L'Avenue Boulangerie", Email = "jane@example.test",
+            FirstName = "Jane", LastName = "Doe", CompanyName = "L'Erable Boulangerie", Email = "jane@example.test",
             PackageId = package.Id, PromotionCode = "FREE551",
         };
         db.Add(agent);
@@ -202,19 +202,19 @@ public class SignupNotice551Tests
 
         Assert.True(result.Success, result.Message);
         var notice = Assert.Single(email.Sent, s => s.To == "support@example.test");
-        Assert.Equal("Subscription started: L'Avenue Boulangerie (Jane Doe)", notice.Subject);
+        Assert.Equal("Subscription started: L'Erable Boulangerie (Jane Doe)", notice.Subject);
         Assert.Contains("No charge: code FREE551 covers it.", notice.Html);
         Assert.Contains("A new customer.", notice.Html);
     }
 
     private static SignupNotice.Registration Registration() => new(
-        AgentId: 42, FirstName: "Jane", LastName: "Doe", CompanyName: "L'Avenue Boulangerie", BusinessType: "Generic",
+        AgentId: 42, FirstName: "Jane", LastName: "Doe", CompanyName: "L'Erable Boulangerie", BusinessType: "Generic",
         Email: "jane@example.test", Phone: "416-555-0100", City: "Toronto", Province: "Ontario",
         PackageName: "IPro Gold", Period: "Monthly", RecurringPrice: 60m, SetupFee: 200m, Code: "WELCOME10",
         TrialCode: null, TrialEndsAt: null, CameFrom: "Google (organic)", RegisteredAtUtc: When);
 
     private static SignupNotice.Started Started() => new(
-        AgentId: 42, FirstName: "Jane", LastName: "Doe", CompanyName: "L'Avenue Boulangerie", Email: "jane@example.test",
+        AgentId: 42, FirstName: "Jane", LastName: "Doe", CompanyName: "L'Erable Boulangerie", Email: "jane@example.test",
         PackageName: "IPro Gold", Period: "Monthly", FirstBillTotal: 67.80m, Code: "", Again: false, NoCost: false, StartedAtUtc: When);
 
     private static string Read(string relative)

@@ -10,12 +10,14 @@ namespace IPRO.IntegrationTests;
 // calendar data, and one table row did not say; and production has sent through Azure Communication
 // Services since 30 August while the table still named SendGrid as the deliverer. The policy has two
 // copies -- the rendered partial and the Markdown source the reviewer works from -- and these tests
-// keep both in step, along with the reviewer's change log.
+// keep both in step.
+// 683 (audit 2026-11-26, O02-19): the reviewer's change log left this public repository for the private notes, so
+// the test that read it is gone (a test run on GitHub cannot read the notes). Logging each policy edit there is
+// part of making the edit; Batch26DocsTests keeps the log from coming back here.
 public class PrivacyPolicyTests
 {
     private const string Partial = @"src\IPRO.Web\Views\Shared\_LegalPrivacy.cshtml";
     private const string Markdown = @"DOCS\legal\privacy-policy.md";
-    private const string ReviewNotes = @"DOCS\legal\README-review-notes.md";
 
     [Theory]
     [InlineData(Partial)]
@@ -77,19 +79,6 @@ public class PrivacyPolicyTests
         Assert.DoesNotContain("Last updated: 26 October 2026", text);
         Assert.DoesNotContain("Last updated: 17 September 2026", text);
         Assert.DoesNotContain("Last updated: 15 August 2026", text);
-    }
-
-    [Fact]
-    public void The_reviewers_change_log_records_the_edit()
-    {
-        var text = Read(ReviewNotes);
-        Assert.Contains("17 September 2026", text);
-        Assert.Contains("Azure Communication Services", text);
-        Assert.Contains("Google Calendar", text);
-        Assert.Contains("26 October 2026 (604)", text);
-        Assert.Contains("Amazon SES", text);
-        Assert.Contains("18 November 2026 (528)", text);
-        Assert.Contains("19 November 2026 (529)", text);
     }
 
     private static string Read(string relative)

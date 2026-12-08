@@ -7,8 +7,8 @@ namespace IPRO.IntegrationTests;
 
 // 558 (2026-10-09). The owner, on the bakery's home page: "when I change it to tel:(the) number and
 // click on save block. It does not get saved", then "all the give us a calls even in the menu/submenu
-// have changed". The bakery writes its number "(416)-886-0458"; the rule for a tel: link wanted a
-// digit straight after "tel:", so "tel:(416)-886-0458" was dropped without a word, the page said
+// have changed". The bakery writes its number "(416)-555-0142"; the rule for a tel: link wanted a
+// digit straight after "tel:", so "tel:(416)-555-0142" was dropped without a word, the page said
 // "Content block saved.", and each button fell back to /contact.
 public class ButtonLinks558Tests
 {
@@ -16,13 +16,13 @@ public class ButtonLinks558Tests
         value != null && (value.StartsWith("https://") || value.StartsWith("http://")) ? value : string.Empty;
 
     [Theory]
-    [InlineData("tel:(416)-886-0458", "tel:(416)-886-0458")]          // the bakery's own way of writing it
-    [InlineData("tel:+1 (416) 886-0458", "tel:+1 (416) 886-0458")]
-    [InlineData("TEL:416-886-0458", "TEL:416-886-0458")]
-    [InlineData("  (416)-886-0458 ", "tel:(416)-886-0458")]           // a number typed on its own
-    [InlineData("+1 416 886 0458", "tel:+1 416 886 0458")]
-    [InlineData("info@lavenuebakery.example", "mailto:info@lavenuebakery.example")]
-    [InlineData("mailto:info@lavenuebakery.example", "mailto:info@lavenuebakery.example")]
+    [InlineData("tel:(416)-555-0142", "tel:(416)-555-0142")]          // the bakery's own way of writing it
+    [InlineData("tel:+1 (416) 555-0142", "tel:+1 (416) 555-0142")]
+    [InlineData("TEL:416-555-0142", "TEL:416-555-0142")]
+    [InlineData("  (416)-555-0142 ", "tel:(416)-555-0142")]           // a number typed on its own
+    [InlineData("+1 416 555 0142", "tel:+1 416 555 0142")]
+    [InlineData("info@lerablebakery.example", "mailto:info@lerablebakery.example")]
+    [InlineData("mailto:info@lerablebakery.example", "mailto:info@lerablebakery.example")]
     [InlineData("/contact", "/contact")]
     [InlineData("https://order.example.test/", "https://order.example.test/")]
     [InlineData("", "")]

@@ -127,14 +127,14 @@ public class BusinessHours556Tests
     public void Hours_live_beside_the_phone_and_the_address_and_an_older_site_has_none()
     {
         // A footer saved before 556.
-        var older = WebsiteFooterSettings.FromJson("{\"Phone\":\"(416)-886-0458\",\"SocialLinks\":[]}");
+        var older = WebsiteFooterSettings.FromJson("{\"Phone\":\"(416)-555-0142\",\"SocialLinks\":[]}");
         Assert.False(older.Hours.IsSet);
         Assert.Equal(string.Empty, older.BusinessKind);
         Assert.Equal(7, older.Hours.Days.Count);
 
-        var settings = new WebsiteFooterSettings { Phone = "(416)-886-0458", Hours = Bakery(), BusinessKind = "Bakery" };
+        var settings = new WebsiteFooterSettings { Phone = "(416)-555-0142", Hours = Bakery(), BusinessKind = "Bakery" };
         var back = WebsiteFooterSettings.FromJson(settings.ToJson());
-        Assert.Equal("(416)-886-0458", back.Phone);
+        Assert.Equal("(416)-555-0142", back.Phone);
         Assert.Equal(Bakery().Lines(), back.Hours.Lines());
         Assert.Equal("Closed on statutory holidays", back.Hours.Note);
         Assert.Equal("Bakery", back.BusinessKind);
@@ -219,7 +219,7 @@ public class BusinessHours556Tests
     [Fact]
     public void A_form_names_the_business_it_goes_to()
     {
-        Assert.Equal("L'Avenue Boulangerie Inc.", BusinessHoursClock.ConsentParty(new AgentUser { CompanyName = " L'Avenue Boulangerie Inc. ", FirstName = "Lena" }));
+        Assert.Equal("L'Erable Boulangerie Inc.", BusinessHoursClock.ConsentParty(new AgentUser { CompanyName = " L'Erable Boulangerie Inc. ", FirstName = "Lena" }));
         Assert.Equal("Lena Baker", BusinessHoursClock.ConsentParty(new AgentUser { FirstName = "Lena", LastName = "Baker" }));
         Assert.Equal("this business", BusinessHoursClock.ConsentParty(new AgentUser()));
         Assert.Equal("this business", BusinessHoursClock.ConsentParty(null));

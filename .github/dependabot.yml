@@ -1,0 +1,26 @@
+# 683 (audit 2026-11-26, O01-05, O01-07). Nothing here deploys anything: a Dependabot pull request is a
+# branch, and the workflows start only on a push to main or by hand.
+version: 2
+updates:
+  # The Actions in .github/workflows are pinned to a commit; this proposes the next one, once a month, in ONE request.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 2
+    groups:
+      actions:
+        patterns: ["*"]
+    # A new major version of an Action is its own change with its own staging run: not proposed here.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  # NuGet: limit 0 = no routine version requests (the versions in Directory.Packages.props are exact on purpose,
+  # EF Core stays on 8 until Pomelo moves). A security request for an advisory opens ONLY once the owner has
+  # switched on "Dependabot alerts" and "Dependabot security updates" in the repository's settings on GitHub;
+  # until then this entry does nothing.
+  - package-ecosystem: "nuget"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0

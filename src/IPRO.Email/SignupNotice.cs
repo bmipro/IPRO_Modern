@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 
 namespace IPRO.Email;
 
-// 551 (2026-10-05): L'Avenue Boulangerie signed up and nobody at iPro was told -- the owner: "as an admin to
+// 551 (2026-10-05): A bakery signed up and nobody at iPro was told -- the owner: "as an admin to
 // this system I did not get any email saying that someone has registered ... Lets do it so I/admin get an
 // email". Two notices to iPro's own mailbox: one when an adviser registers (sent before PayPal, so a
 // registrant who never pays is still news), one when their subscription starts. The address is

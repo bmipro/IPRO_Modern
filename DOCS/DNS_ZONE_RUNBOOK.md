@@ -113,7 +113,7 @@ A brand name for the Accountants landing page; nothing sends mail from it.
 
 | Name | Type | Value | Purpose |
 |---|---|---|---|
-| `*` (wildcard) | CNAME | `ipro-prod-web.azurewebsites.net` | ALL agent subdomains (`michaeltran.247advisers.com`, etc.) resolve through this single wildcard — there are no per-agent records. Verified: `michaeltran` and `bahmanmotamed` both resolve via it, and even undefined names (e.g. `_dmarc`) fall through to it, which is how we know it is a wildcard |
+| `*` (wildcard) | CNAME | `ipro-prod-web.azurewebsites.net` | ALL agent subdomains (`name.247advisers.com`, etc.) resolve through this single wildcard — there are no per-agent records. Verified: two advisers' names both resolve via it, and even undefined names (e.g. `_dmarc`) fall through to it, which is how we know it is a wildcard |
 
 ### The rest
 
@@ -231,8 +231,8 @@ hours; when Microsoft raises the quota the two limit settings above are the whol
 
 ## Production paging (TODO 445, in place 2026-09-01)
 
-- **Action group** `ipro-prod-oncall` (rg `ipro-production`): owner email (Yahoo -- deliberately not
-  the cPanel mailbox, whose filter bounced Microsoft) + owner SMS. Test it from the group's **Test**
+- **Action group** `ipro-prod-oncall` (rg `ipro-production`): owner email + owner SMS (which mailbox and
+  which number are in the private notes). Test it from the group's **Test**
   button, sample type *Metric alert -- static threshold*.
 - **Availability tests**: `app-health` on `ipro-prod-web-insights`, `admin-health` on
   `ipro-prod-admin-insights`; GET `/health`, 5 regions, every 5 min, HTTP 200, retries on, SSL

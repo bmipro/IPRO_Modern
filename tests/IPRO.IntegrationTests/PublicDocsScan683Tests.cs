@@ -49,8 +49,9 @@ public class PublicDocsScan683Tests
     private static readonly string[] ScannedExtensions = { ".md", ".ps1", ".sh", ".yml", ".cs", ".cshtml" };
     private static readonly string[] PasswordRuleExtensions = { ".md", ".ps1", ".sh", ".yml" };
 
-    // TODO 725: the owner's word first. This script holds his own address; it waits for his decision, not for this scan.
-    private static readonly string[] NotScanned = { Path.Combine("ops", "New-AgentCert.ps1") };
+    // TODO 738 (10), batch 26: empty. ops/New-AgentCert.ps1 was left out by name while it held a person's own
+    // address (TODO 725); the address went in batch 25, so the script is read like every other.
+    private static readonly string[] NotScanned = { };
 
     [Fact]
     public void No_public_document_holds_a_key_a_live_token_a_real_password_or_a_personal_email_address()
@@ -99,7 +100,7 @@ public class PublicDocsScan683Tests
 
         var allowed = new[]
         {
-            "server=HOSTNAME;user=iproadmin;password=<password>;SslMode=Required",
+            "server=HOSTNAME;user=ADMIN;password=<password>;SslMode=Required",
             "password=YOUR_PASSWORD;",
             "Password=***",
             "Pwd=...;",
@@ -112,8 +113,8 @@ public class PublicDocsScan683Tests
             Assert.False(Scan(line).Any(), $"the scan flagged a placeholder: {line}");
     }
 
-    // TODO 725: the code, the scripts and the workflows are read too; tests/ and build output are not, and the one
-    // script waiting for the owner's word is left out by its exact name.
+    // TODO 725: the code, the scripts and the workflows are read too; tests/ and build output are not. No script
+    // is left out by name any more (TODO 738 (10)).
     [Fact]
     public void The_scan_reads_code_scripts_and_workflows_but_not_tests_or_build_output()
     {
@@ -126,7 +127,7 @@ public class PublicDocsScan683Tests
         Assert.Contains(Path.Combine("ops", "Start-LocalEnv.ps1"), files);
         Assert.DoesNotContain(files, f => f.StartsWith("tests" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(files, f => IsBuildOutput(root, Path.Combine(root, f)));
-        Assert.DoesNotContain(Path.Combine("ops", "New-AgentCert.ps1"), files);
+        Assert.Contains(Path.Combine("ops", "New-AgentCert.ps1"), files);
 
         // In code the password rule is off ("Password = null" is code, not a password); in a script it is on.
         Assert.Empty(Scan("var password = Convert.ToBase64String(bytes);", checkPasswords: false));

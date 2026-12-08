@@ -774,7 +774,13 @@ public class DomainCheckService : IDomainCheckService
                 return;
             }
 
-            domain.AzureBindingStatus = AgentDomainStatus.BindingPending;
+            // 683 (TODO 738 (5); U01-20, decision 51): a failed look lowers nothing either. This line wrote "binding
+            // pending" over a binding the portal's automation had made (the certificate still to come) whenever
+            // SuperAdmin's Recheck, whose app has no automation settings, timed out: the domain showed one step back
+            // until the portal's next run, and for good while automation is off. A binding on record stays; a name
+            // with none is marked as waiting, as before. With automation on this line is not reached for such a name.
+            if (domain.AzureBindingStatus == AgentDomainStatus.Bound) domain.DnsStatus = AgentDomainStatus.Bound;   // the name resolved in this very check
+            else domain.AzureBindingStatus = AgentDomainStatus.BindingPending;
             domain.LastError = "DNS is ready, but the site could not be checked yet.";
             _logger.LogInformation(ex, "Azure binding check failed for custom domain {Domain}", domain.DomainName);
         }

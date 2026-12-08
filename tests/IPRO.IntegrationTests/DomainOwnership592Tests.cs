@@ -907,18 +907,18 @@ public class DomainOwnership592Tests : IDisposable
         await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
         await using var db = testDb.CreateContext();
         var (aId, aSite) = await AdviserAsync(db);
-        db.Add(Row(aId, aSite, "www.lavenuebakery.com", "lavenuebakery.com"));
+        db.Add(Row(aId, aSite, "www.named592.example.test", "named592.example.test"));
         await db.SaveChangesAsync();
-        await db.Database.ExecuteSqlRawAsync("UPDATE `AgentWebsites` SET `CustomDomain` = 'www.4ipro.com' WHERE `Id` = {0}", aSite);
+        await db.Database.ExecuteSqlRawAsync("UPDATE `AgentWebsites` SET `CustomDomain` = 'www.sitefield592.example.test' WHERE `Id` = {0}", aSite);
         var (bId, _) = await AdviserAsync(db);
-        await db.Database.ExecuteSqlRawAsync("UPDATE `AgentUsers` SET `DomainName` = 'www.drhug.ca' WHERE `Id` = {0}", bId);
+        await db.Database.ExecuteSqlRawAsync("UPDATE `AgentUsers` SET `DomainName` = 'www.setup592.example.test' WHERE `Id` = {0}", bId);
 
         var found = (await RunAsync(db, sql)).Select(r => (string)r["host"]! + " | " + r["finding"]).ToList();
         Assert.Contains("www.411trades.com | bound in Azure, no domain row or website names it", found);
-        Assert.Contains("www.4ipro.com | bound in Azure, named only by a website's own field", found);    // no longer served (592)
-        Assert.Contains("www.drhug.ca | bound in Azure, named only by a setup address", found);
-        Assert.DoesNotContain(found, f => f.StartsWith("www.lavenuebakery.com |", StringComparison.Ordinal));   // a row names it
-        Assert.DoesNotContain(found, f => f.StartsWith("lavenuebakery.com |", StringComparison.Ordinal));       // that row's short address
+        Assert.Contains("www.sitefield592.example.test | bound in Azure, named only by a website's own field", found);    // no longer served (592)
+        Assert.Contains("www.setup592.example.test | bound in Azure, named only by a setup address", found);
+        Assert.DoesNotContain(found, f => f.StartsWith("www.named592.example.test |", StringComparison.Ordinal));   // a row names it
+        Assert.DoesNotContain(found, f => f.StartsWith("named592.example.test |", StringComparison.Ordinal));       // that row's short address
         Assert.DoesNotContain(found, f => f.StartsWith("app.iproadvisers.com |", StringComparison.Ordinal));    // iPro's own
         Assert.DoesNotContain(found, f => f.StartsWith("*.247advisers.com |", StringComparison.Ordinal));
     }

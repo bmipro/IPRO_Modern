@@ -50,7 +50,7 @@ public class CanonicalEmailTests
 
     [Theory]
     [InlineData("john.smith@rogers.com",   "john.smith@rogers.com")]      // dots are significant elsewhere
-    [InlineData("john+tag@alladvisers.com", "john+tag@alladvisers.com")]  // so is a plus
+    [InlineData("john+tag@example.test",    "john+tag@example.test")]     // so is a plus
     [InlineData("  Support@IPROadvisers.COM ", "support@iproadvisers.com")] // case and whitespace are not
     [InlineData("x@mail.gmail.com",         "x@mail.gmail.com")]          // not gmail.com itself
     public void Every_other_domain_is_only_trimmed_and_lowercased(string input, string expected)

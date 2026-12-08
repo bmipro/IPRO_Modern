@@ -15,5 +15,8 @@ dotnet-tools.json
 
 appsettings.Development.json
 
-# 683 (audit 2026-11-26, O02-13): the passwords infra/docker/docker-compose.yml asks for live here, never in the repo.
-infra/docker/.env
+# 683 (audit 2026-11-26, O01-17): secrets files never belong in this public repository, wherever they are dropped.
+.env
+*.env
+*.pfx
+*.pem

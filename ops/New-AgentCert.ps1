@@ -4,16 +4,16 @@
 # Binding a custom domain in the agent portal gets you as far as "Azure: Bound" and then stops. The
 # site is HTTPS-only, Azure has no certificate for the new hostname, so the visitor is redirected to
 # HTTPS and hits SSL_ERROR_BAD_CERT_DOMAIN -- the served cert is Microsoft's *.azurewebsites.net.
-# Firefox blocks it outright. Observed on www.ouritems.ca, 2026-08-06.
+# Firefox blocks it outright. Observed on an adviser's own domain (say www.example.test), 2026-08-06.
 #
 # Azure's free App Service Managed Certificate is NOT an option on this subscription: it accepts the
 # create request (202) and never produces a certificate. Reproduced repeatedly in July 2026 across two
 # hostnames; that is why the platform domains ended up on lego in the first place. See
 # DOCS/20_CERTIFICATES.md.
 #
-# Renew-Certs.ps1 handles the two PLATFORM domains, whose lego wrappers are hardcoded. This script is
-# the general case: any domain, any app, any DNS provider -- because agent domains live wherever the
-# agent's registrar is (ouritems.ca is on GoDaddy; iproadvisers.com is on cPanel).
+# Renew-Certs.ps1 (retired, last resort) names the two PLATFORM domains and calls this script for each.
+# This script is the general case: any domain, any app, any DNS provider -- because agent domains live
+# wherever the agent's registrar is (example.test may be on GoDaddy; the platform's own zone is elsewhere).
 #
 # USAGE
 #   powershell -File New-AgentCert.ps1 -Domain www.example.com -Email certificates@example.com
@@ -26,6 +26,15 @@
 # -Email is the Let's Encrypt account address. 683 (audit 2026-11-26, O01-13): it used to default to a
 # person's own mailbox, in a public repository. Give it with -Email, or set IPRO_ACME_EMAIL on this
 # PC once; use a role address (for example certificates@example.com), never a personal one.
+#
+# THE CERTIFICATE FILE'S PASSWORD (TODO 738 (18))
+# lego writes the certificate as a password-protected .pfx file and Azure asks for that password at the
+# upload. Each run makes its own password, uses it for that run and forgets it; no script or file on
+# the PC holds one. The .pfx file is deleted once the upload has been tried (nobody knows its
+# password any more). This script never prints the password and never writes it to a file. It IS on
+# the command line of cmd.exe and lego.exe for as long as lego runs (the whole DNS wait) and of az
+# during the upload: a PC that records command lines (process auditing, security software) records it
+# there. lego keeps its own .crt and .key files in the certs folder: that folder is the thing to guard.
 
 param(
     [Parameter(Mandatory = $true)][string]$Domain,
@@ -79,16 +88,23 @@ if ($boundNames -contains $Domain) {
     $fail = $true
 }
 
-# Reuse the PFX password already used by the platform certs rather than introducing a second secret.
-$pfxPassword = $null
-$runApp = Join-Path $LegoDir "run_app.ps1"
-if (Test-Path $runApp) {
-    $m = Select-String -Path $runApp -Pattern '--pfx\.password\s+"([^"]+)"' | Select-Object -First 1
-    if ($m) { $pfxPassword = $m.Matches[0].Groups[1].Value }
-}
-if ($pfxPassword) { "  ok    PFX password read from run_app.ps1" } else { "  FAIL  could not read PFX password"; $fail = $true }
-
 if ($fail) { Write-Output "`nPreflight FAILED -- nothing was requested."; exit 1 }
+
+# TODO 738 (18): a fresh certificate-file password for THIS run. It used to be read out of a script on this
+# PC that held it in plain text. It is made here, lives in memory, goes to lego and to the Azure upload on
+# their command lines, and this script never writes it to a file or shows it. Letters and digits only: it
+# is pasted into the cmd.exe line below.
+$pfxBytes = New-Object byte[] 24
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$rng.GetBytes($pfxBytes)
+$rng.Dispose()
+$pfxPassword = [System.BitConverter]::ToString($pfxBytes).Replace('-', '')
+$pfxBytes = $null
+if ($pfxPassword -notmatch '^[0-9A-F]{48}$') {
+    Write-Output "`n  FAIL  could not make a certificate-file password. Nothing was requested."
+    exit 1
+}
+"  ok    a one-time certificate-file password was made for this run"
 
 Step "Requesting certificate for $Domain"
 "  lego will print a TXT record below. Publish it at the domain's registrar."
@@ -104,7 +120,7 @@ $requestStarted = Get-Date
 $env:MANUAL_PROPAGATION_TIMEOUT = ($DnsWaitMinutes * 60).ToString()
 $env:MANUAL_POLLING_INTERVAL = "15"
 
-# Driven through cmd.exe with stdin redirected, matching run_app.ps1: lego's --dns manual provider
+# Driven through cmd.exe with stdin redirected: lego's --dns manual provider
 # blocks on Enter, and MSYS pipes do not interoperate with a native Windows binary's stdin.
 # --dns.propagation.disable-ans/-rns skip lego's own propagation pre-check, which is unreliable in
 # this environment; Let's Encrypt still performs the real validation.
@@ -183,6 +199,7 @@ while (-not $reader.EndOfStream) {
     Add-Content -Path $logPath -Value $line -Encoding utf8
 }
 $proc.WaitForExit()
+$inner = $null; $psi.Arguments = $null
 
 $pfx = Join-Path $LegoDir "certs\certificates\$Domain.pfx"
 if (-not (Test-Path $pfx)) {
@@ -199,9 +216,35 @@ if ((Get-Item $pfx).LastWriteTime -lt $requestStarted) {
 }
 
 Step "Uploading to Azure"
-$thumb = az webapp config ssl upload --certificate-file $pfx --certificate-password $pfxPassword `
-    --name $WebApp --resource-group $ResourceGroup --query thumbprint -o tsv 2>$null
-if ($LASTEXITCODE -ne 0 -or -not $thumb) { Write-Output "  FAIL  upload failed"; exit 1 }
+# Batch 26 review C-2: one failed upload used to throw the new certificate file away (its password is
+# forgotten below), and a second run is a second DNS record and a second certificate from Let's Encrypt.
+# The upload is tried up to three times, and what az says is shown instead of hidden. Should az ever
+# repeat its arguments in an error, the password is masked before the line is printed.
+$thumb = $null
+$uploadExit = 1
+for ($uploadTry = 1; $uploadTry -le 3; $uploadTry++) {
+    $uploadOut = az webapp config ssl upload --certificate-file $pfx --certificate-password $pfxPassword `
+        --name $WebApp --resource-group $ResourceGroup --query thumbprint -o tsv 2>&1
+    $uploadExit = $LASTEXITCODE
+    $thumb = [string](@($uploadOut | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }) | Select-Object -Last 1)
+    if ($uploadExit -eq 0 -and $thumb) { break }
+    "  upload try $uploadTry of 3 failed (az ended with code $uploadExit)"
+    @($uploadOut | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] }) | ForEach-Object { "        az: " + ([string]$_).Replace($pfxPassword, '<the one-time password>') }
+    if ($uploadTry -lt 3) { Start-Sleep -Seconds 20 }
+}
+$uploadOut = $null
+# TODO 738 (18): the file's password is known to nobody once this run ends, so the file is of no use, whether
+# the upload worked or not; after a good upload Azure holds the certificate. lego keeps its own .crt and
+# .key beside it for the next run.
+$pfxPassword = $null
+Remove-Item $pfx -Force -ErrorAction SilentlyContinue
+if ($uploadExit -ne 0 -or -not $thumb) {
+    Write-Output "  FAIL  the upload failed three times: nothing was bound, and the .pfx file is deleted (its one-time password is gone)."
+    Write-Output "        lego's own $Domain.crt and $Domain.key remain in $(Join-Path $LegoDir 'certs\certificates')."
+    Write-Output "        Read az's words above, put that right, and run the script again for $Domain."
+    exit 1
+}
+$thumb = $thumb.Trim()
 "  uploaded, thumbprint $thumb"
 
 Step "Binding"

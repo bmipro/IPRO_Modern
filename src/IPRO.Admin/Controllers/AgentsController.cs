@@ -71,7 +71,11 @@ public class AgentsController : Controller
             ViewBag.CancelledDue = dueShown;
         }
 
-        ViewBag.PackageNames = (await _uow.BillingRules.GetAllAsync()).ToDictionary(p => p.Id, p => p.PackageName);   // 518: the name, not "Package 3"
+        // 683 (TODO 738 (7), decision 52): the list shows a package's name only, so only the id and the name are read
+        // (the whole rows carry prices and PayPal plan ids, which this page is open to a Support account without).
+        ViewBag.PackageNames = await _db.BillingRules.AsNoTracking()
+            .Select(p => new { p.Id, p.PackageName })
+            .ToDictionaryAsync(p => p.Id, p => p.PackageName);   // 518: the name, not "Package 3"
         ViewBag.Search     = search;
         ViewBag.Status     = status;
         ViewBag.TotalCount = all.Count();
@@ -142,8 +146,24 @@ public class AgentsController : Controller
             async () => (await _uow.SubscriptionChanges.FindAsync(c => c.AgentUserId == id)).OrderByDescending(c => c.CreatedAt).ToList(),
             "Subscription changes",
             warnings) ?? new List<SubscriptionChange>();
+        // 683 (audit 2026-11-26, D02-12): the ten shown are the ten read. Every invoice the adviser ever had was
+        // loaded and tracked to show ten; the list grows with each month billed. The page reads the subscription's
+        // status for an unpaid invoice ("Failed" or "Unpaid"), so each invoice is handed its subscription here, read
+        // on its own and not joined (review A-1): production has no foreign key from Invoices to Billings, and an
+        // invoice whose subscription row is not there must still be listed, as it always was.
         ViewBag.Invoices = !showsMoney ? Enumerable.Empty<Invoice>() : await LoadDetailsPanelAsync(
-            async () => (await _uow.Invoices.FindAsync(i => i.AgentUserId == id)).OrderByDescending(i => i.IssuedAt).Take(10),
+            async () =>
+            {
+                var shown = await _db.Invoices.AsNoTracking()
+                    .Where(i => i.AgentUserId == id)
+                    .OrderByDescending(i => i.IssuedAt).ThenByDescending(i => i.Id)
+                    .Take(10)
+                    .ToListAsync();
+                var subscriptionIds = shown.Select(i => i.BillingId).Distinct().ToList();   // a List: EF cannot translate an array's Contains (C# 14)
+                var subscriptions = await _db.Billings.AsNoTracking().Where(b => subscriptionIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id);
+                foreach (var invoice in shown) if (subscriptions.TryGetValue(invoice.BillingId, out var subscription)) invoice.Billing = subscription;
+                return shown;
+            },
             "Invoices",
             warnings) ?? Enumerable.Empty<Invoice>();
         ViewBag.OpenInvoices = !showsMoney ? new List<Invoice>() : await LoadDetailsPanelAsync(
@@ -159,8 +179,13 @@ public class AgentsController : Controller
                 .ToList(),
             "Failed payment invoices",
             warnings) ?? new List<Invoice>();
+        // 683 (TODO 738 (7), decision 52): for an admin account that is not a Super Admin the page uses a package's
+        // name only (the Profile card), so only ids and names are read for it: no price and no PayPal plan id.
         ViewBag.PackageLookup = (await LoadDetailsPanelAsync(
-            async () => (await _uow.BillingRules.GetAllAsync()).ToDictionary(p => p.Id),
+            async () => showsMoney
+                ? (await _uow.BillingRules.GetAllAsync()).ToDictionary(p => p.Id)
+                : (await _db.BillingRules.AsNoTracking().Select(p => new { p.Id, p.PackageName }).ToListAsync())
+                    .ToDictionary(p => p.Id, p => new BillingRule { Id = p.Id, PackageName = p.PackageName }),
             "Packages",
             warnings)) ?? new Dictionary<int, BillingRule>();
         // 595: the agent's custom domains, each with the step its guide on My Website is on.
@@ -179,21 +204,23 @@ public class AgentsController : Controller
             warnings);
         // Decision 52: the billing entries (invoice numbers, amounts, PayPal ids in their text) are left out of the
         // activity log for an admin account that is not a Super Admin.
+        // 683 (audit 2026-11-26, D02-12): the twenty shown are the twenty read, untracked. Every activity entry the
+        // adviser ever made was loaded and tracked to show twenty (and again for the billing entries below).
         ViewBag.Logs = await LoadDetailsPanelAsync(
-            async () => (showsMoney
-                    ? await _uow.OperateLogs.FindAsync(l => l.AgentUserId == id)
-                    : await _uow.OperateLogs.FindAsync(l => l.AgentUserId == id
+            () => (showsMoney
+                    ? _db.OperateLogs.AsNoTracking().Where(l => l.AgentUserId == id)
+                    : _db.OperateLogs.AsNoTracking().Where(l => l.AgentUserId == id
                         && !(l.Module == "Billing" || l.Action.Contains("Invoice") || l.Action.Contains("Billing"))))
-                .OrderByDescending(l => l.CreatedAt).Take(20),
+                .OrderByDescending(l => l.CreatedAt).ThenByDescending(l => l.Id).Take(20).ToListAsync(),
             "Activity log",
             warnings) ?? Enumerable.Empty<OperateLog>();
         ViewBag.BillingLogs = !showsMoney ? new List<OperateLog>() : await LoadDetailsPanelAsync(
-            async () => (await _uow.OperateLogs.FindAsync(l =>
+            () => _db.OperateLogs.AsNoTracking().Where(l =>
                     l.AgentUserId == id &&
-                    (l.Module == "Billing" || l.Action.Contains("Invoice") || l.Action.Contains("Billing"))))
-                .OrderByDescending(l => l.CreatedAt)
+                    (l.Module == "Billing" || l.Action.Contains("Invoice") || l.Action.Contains("Billing")))
+                .OrderByDescending(l => l.CreatedAt).ThenByDescending(l => l.Id)
                 .Take(25)
-                .ToList(),
+                .ToListAsync(),
             "Billing activity log",
             warnings) ?? new List<OperateLog>();
         // 683 (audit 2026-11-26, A01-21): the Email column reads the email entries of the invoices it shows, not
@@ -777,11 +804,14 @@ public class AgentsController : Controller
     // 683 (audit 2026-11-26, A01-18): the package the adviser's PayPal subscription bills, or null when nothing bills them.
     // While one does, it decides what the adviser gets (PackageEntitlementService reads the active billing row first, then
     // one cancelled but paid through), and the package chosen on Edit was saved and shown in the lists but changed nothing.
+    // 683 (TODO 738 (7), decision 52): only the package's id is read from the subscription row. Edit is open to a
+    // Support account, and the whole row carries the amount and the PayPal subscription id.
     internal async Task<(int RuleId, string Name)?> BilledPackageAsync(int agentId)
     {
         var billing = await _db.Billings.AsNoTracking()
             .Where(b => b.AgentUserId == agentId && b.Status == BillingStatus.Active)
             .OrderByDescending(b => b.Id)
+            .Select(b => new { b.BillingRuleId })
             .FirstOrDefaultAsync();
         if (billing == null)
         {
@@ -791,6 +821,7 @@ public class AgentsController : Controller
                             && (b.Status == BillingStatus.Cancelled || b.Status == BillingStatus.Expired)
                             && b.PaidThroughAt != null && b.PaidThroughAt > now)
                 .OrderByDescending(b => b.Id)
+                .Select(b => new { b.BillingRuleId })
                 .FirstOrDefaultAsync();
         }
         if (billing == null) return null;

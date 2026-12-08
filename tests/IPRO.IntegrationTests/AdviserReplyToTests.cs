@@ -53,10 +53,10 @@ public class AdviserReplyToTests
         var service = BuildAzure(m => { captured = m; return Task.FromResult("op-1"); });
 
         await service.SendAsync("client@example.com", "Client", "s", "<p>x</p>",
-            replyToEmail: "michaeltran@alladvisers.com", replyToName: "Michael Tran");
+            replyToEmail: "michaeltran@example.test", replyToName: "Michael Tran");
 
         var replyTo = Assert.Single(captured!.ReplyTo);
-        Assert.Equal("michaeltran@alladvisers.com", replyTo.Address);
+        Assert.Equal("michaeltran@example.test", replyTo.Address);
         Assert.Equal("Michael Tran", replyTo.DisplayName);
     }
 
@@ -98,9 +98,9 @@ public class AdviserReplyToTests
         var service = BuildSendGrid(client);
 
         await service.SendAsync("client@example.com", "Client", "s", "<p>x</p>",
-            replyToEmail: "michaeltran@alladvisers.com", replyToName: "Michael Tran");
+            replyToEmail: "michaeltran@example.test", replyToName: "Michael Tran");
 
-        Assert.Equal("michaeltran@alladvisers.com", client.LastMessage!.ReplyTo?.Email);
+        Assert.Equal("michaeltran@example.test", client.LastMessage!.ReplyTo?.Email);
         Assert.Equal("Michael Tran", client.LastMessage.ReplyTo?.Name);
     }
 

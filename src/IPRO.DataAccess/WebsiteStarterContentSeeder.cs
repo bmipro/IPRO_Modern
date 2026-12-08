@@ -57,7 +57,10 @@ public static class WebsiteStarterContentSeeder
             // back at the next release (a second Free Newsletter and Request Meeting for each business type) and
             // switched every Services page off again.
             if (await DoneBeforeAsync(db, NavV2Step)) return;
-            if (await db.WebsiteStarterPages.AnyAsync(p => p.Slug == "testimonials"))
+            // 683 (TODO 738 (16)): the Generic set has a Testimonials page of its own, so it is not a sign that this step
+            // ran. On a new database where this step failed at the first start and the Generic step went through, the
+            // next start took Generic's page as the mark, recorded this step as done and never added its twelve pages.
+            if (await db.WebsiteStarterPages.AnyAsync(p => p.Slug == "testimonials" && p.BusinessType != StarterBusinessTypes.Generic))
             {
                 await db.SaveChangesAsync();   // already there: recorded as it stands
                 return;

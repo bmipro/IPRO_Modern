@@ -260,7 +260,7 @@ public class SiteHandover572Tests
         // The contract's v0.4 has no value for any other kind of business yet.
         Assert.Equal("advisers", SiteHandoverBuilder.VerticalFor("Generic"));
 
-        Assert.Equal("l-avenue-boulangerie", SiteHandoverBuilder.TemplateNameFor("L'Avenue Boulangerie", 4));
+        Assert.Equal("l-erable-boulangerie", SiteHandoverBuilder.TemplateNameFor("L'Erable Boulangerie", 4));
         Assert.Equal("site-4", SiteHandoverBuilder.TemplateNameFor("!!", 4));
         Assert.True(SiteHandoverBuilder.TemplateNameFor(new string('a', 90), 4).Length <= 60);
 

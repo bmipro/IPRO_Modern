@@ -133,10 +133,6 @@ public class Batch25OpsTests
         // The workflows' header points at rule 6 for the shared queue's name: both must keep it.
         Assert.Contains("`deploy-ipro-production`", doc);
         Assert.Contains("group: deploy-ipro-production", Read(WebRelease));
-
-        // The old reconciliation called a buyer pass on production safe "because production PayPal is sandbox".
-        var old = Read(@"DOCS\AUDIT_RECONCILIATION_2026-08-17.md");
-        Assert.Contains("production PayPal is sandbox mode so the pass is safe. (NO LONGER TRUE, noted 2026-12-07, 683 O02-11:", old);
     }
 
     // ---- TODO 737 (18): the backup runbook says a dump and a start-up schema change wait for each other --------
@@ -209,9 +205,10 @@ public class Batch25OpsTests
         var block = code.Substring(stop, code.IndexOf("$Targets = @(", StringComparison.Ordinal) - stop);
         Assert.Contains("exit 3", block);
         // The exit is inside that "if", and everything that reaches Azure or Let's Encrypt comes after it: the
-        // preflight (its first az call), the renewal job, the upload and the bind.
+        // preflight (its first az call) and the call of New-AgentCert.ps1, which requests, uploads and binds
+        // (batch 26, TODO 738 (18): the script used to do those three itself).
         Assert.True(block.IndexOf("exit 3", StringComparison.Ordinal) < block.IndexOf("\n}\n", StringComparison.Ordinal), "exit 3 must be inside the retired block");
-        foreach (var later in new[] { "Write-Step \"Preflight\"", "az account show", "Start-Job -ScriptBlock", "az webapp config ssl upload", "az webapp config ssl bind" })
+        foreach (var later in new[] { "Write-Step \"Preflight\"", "az account show", "-File $agentCert" })
         {
             var at = code.IndexOf(later, StringComparison.Ordinal);
             Assert.True(at > stop, "the retired exit must come before: " + later);
@@ -329,7 +326,7 @@ public class Batch25OpsTests
     // ---- O02-13: no password printed in the local-development documents ----------------------------------------
 
     [Fact]
-    public void The_local_development_guide_and_the_compose_file_print_no_password()
+    public void The_local_development_guide_prints_no_password()
     {
         var guide = Read(@"DOCS\16_LOCAL_DEV.md");
         var rows = guide.Split('\n').Where(l => l.StartsWith("| Database |", StringComparison.Ordinal) || l.StartsWith("| Agent portal", StringComparison.Ordinal)).ToList();
@@ -339,20 +336,10 @@ public class Batch25OpsTests
         Assert.Contains("with a password you choose", rows[0]);
         Assert.Contains("**Passwords here are your own.**", guide);
 
-        var compose = Read(@"infra\docker\docker-compose.yml");
-        var passwordLines = compose.Split('\n').Where(l => !l.TrimStart().StartsWith("#", StringComparison.Ordinal)
-            && l.IndexOf("password", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
-        Assert.Equal(4, passwordLines.Count);
-        // Three places take the value from the operator's own variable and STOP when it is missing (":?"); a
-        // ":-default" form would put a known password back. The health check reads the container's own variable.
-        Assert.Equal(2, passwordLines.Count(l => l.Contains("${IPRO_DOCKER_DB_PASSWORD:?set IPRO_DOCKER_DB_PASSWORD}")));
-        Assert.Single(passwordLines, l => l.Contains("MYSQL_ROOT_PASSWORD: ${IPRO_DOCKER_DB_ROOT_PASSWORD:?set IPRO_DOCKER_DB_ROOT_PASSWORD}"));
-        Assert.Single(passwordLines, l => l.Contains("-p\\\"$$MYSQL_PASSWORD\\\""));
-        Assert.DoesNotContain(":-", string.Join("\n", passwordLines));
-        // MySQL answers on this PC only.
-        Assert.Contains("- \"127.0.0.1:3306:3306\"", compose);
-        Assert.DoesNotContain("- \"3306:3306\"", compose);
-        Assert.Contains("infra/docker/.env", Read(".gitignore"));
+        // 683 (O01-16, batch 26): the compose stack this test also read (infra/docker) is deleted: its Dockerfile
+        // could not build and nobody ran it. Batch26OpsTests keeps it deleted and pins the .gitignore lines.
+        Assert.False(Directory.Exists(Path.GetDirectoryName(FindRepoFile(@"infra\docker\docker-compose.yml"))!),
+            "infra/docker is back: it was an unused, unbuildable second way to run iPro");
     }
 
     // ---- O01-18: the browser smoke suite ---------------------------------------------------------------------

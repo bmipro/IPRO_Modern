@@ -198,20 +198,8 @@ public class StorageAndTruthTests
     }
 
     // --------------------------------------------------------------------- M20: doc truth --
-
-    [Fact]
-    public void M20_the_reconciliation_doc_no_longer_claims_resume_is_unguarded()
-    {
-        var text = File.ReadAllText(FindRepoFile(@"DOCS\AUDIT_RECONCILIATION_2026-08-17.md"));
-        Assert.Contains("CORRECTED 2026-08-27, M20", text);
-        // The correction deliberately QUOTES the stricken sentence for the record, so the claim
-        // may only appear inside that bracketed block. Remove the block, then nothing outside it
-        // may still assert the falsehood. Pre-fix: the bare sentence stood as fact.
-        var start = text.IndexOf("[CORRECTED 2026-08-27, M20", StringComparison.Ordinal);
-        var end = text.IndexOf(']', start);
-        var outside = text.Remove(start, end - start + 1);
-        Assert.DoesNotContain("ResumePayment deliberately not guarded", outside);
-    }
+    // 683 (audit 2026-11-26, O02-15): the old reconciliation document this test kept truthful left the public
+    // repository for the private notes (its M20 correction went with it, unchanged). Batch26DocsTests keeps it out.
 
     // ------------------------------------------------------------- invoice print (owner ask) --
 

@@ -117,10 +117,10 @@ public class DomainGuideProgress603Tests
 
     private static DomainSetupLook Look() => new()
     {
-        CheckedAtUtc = DateTime.UtcNow, FromZoneServers = true, Zone = "maison1850.com", NameServers = new[] { "ns25.domaincontrol.com", "ns26.domaincontrol.com" },
+        CheckedAtUtc = DateTime.UtcNow, FromZoneServers = true, Zone = "maison595.test", NameServers = new[] { "ns25.domaincontrol.com", "ns26.domaincontrol.com" },
         ProofValues = new[] { Token }, WwwCname = Target, WwwAddresses = new[] { "40.89.19.0" },
         RootAddresses = new[] { "40.89.19.0" }, AsuidValues = new[] { Asuid }, PlatformAddresses = new[] { "40.89.19.0" },
-        MailServers = new[] { "maison1850-com.mail.protection.outlook.com" }, MailOnShortAddress = false,
+        MailServers = new[] { "maison595-test.mail.protection.outlook.com" }, MailOnShortAddress = false,
     };
 
     private static string Read(string relative) =>

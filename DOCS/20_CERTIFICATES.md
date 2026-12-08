@@ -66,10 +66,10 @@ skipped, so alerts land on `support@iproadvisers.com` rather than disappearing.
 
 ## The watchdog on the maintenance machine (secondary)
 
-`C:\Users\admin\lego\Check-CertExpiry.ps1`, run daily at 09:00 by the scheduled task
+`C:\Users\admin\lego\Check-CertExpiry.ps1`, run daily at 08:00 by the scheduled task
 **"IPRO Certificate Expiry Watch"**. This duplicates the Azure job above and is kept deliberately: it
 is the signal that still works if the Azure app itself is down, which is exactly when you would not
-get the other one.
+get the other one. The task runs only while the owner is signed in to Windows on that PC.
 
 - Reads the live certificate over a raw TLS handshake, so it still reports when the site is down or
   mid-deploy
@@ -150,7 +150,7 @@ A bought certificate now lasts at most 200 days (the industry limit since 2026-0
    90 days, and the next watchdog run is green.
 
 **When the job's row is red** it says why, in Let's Encrypt's or Azure's words: most likely the CNAME or the NS records
-at GoDaddy (step 2), the zone (step 1), or the IPRO Domain Automation identity's secret (it ends 2028-07-10). The zone
+at GoDaddy (step 2), the zone (step 1), or the IPRO Domain Automation identity's secret (it has an end date; the date is in the private notes). The zone
 has no CAA record today, so any authority may issue; if one is ever added to 247advisers.com it must include
 `0 issue "letsencrypt.org"` (the same trap as DigiCert's above). There are
 21 days or more to fix it. To renew by hand meanwhile (the way it was done before 675; a purchase and a certificate
@@ -186,50 +186,16 @@ row on the Job Scheduler and an email to the operations address), check them in 
 
 The hand renewal below is retired; it is the last resort only if DigiCert itself could not issue.
 
-## Renewing by hand with lego (retired 2026-09-23; kept for history)
+## Renewing by hand with lego (retired 2026-09-23)
 
-Not part of any routine since TODO 505. The lego account, the scripts and the PFX password are still
-on the maintenance machine, and the two unbound Let's Encrypt certificate resources lapse in Azure on
-19 October 2026 with nothing to do.
-
-```bash
-powershell -File C:\Users\admin\lego\Renew-Certs.ps1
-```
-
-Since batch 25 (O01-10) the script stops with exit code 3 when run like this, because it would bind over the
-certificate that renews itself. `-Preflight` still runs; the last-resort renewal needs `-ReplaceManagedCertificate`.
-
-Sequence per domain: preflight, request the certificate via lego, upload the resulting PFX to the
-right App Service, bind it SNI, then re-read the live certificate to confirm the new expiry.
-
-`-Preflight` runs every check without contacting Let's Encrypt -- lego present, `az` signed in, PFX
-password readable, and the domain genuinely bound to the expected web app and resource group. Use it
-before a real run; it costs nothing and catches the boring failures.
-
-Other switches: `-Domain <name>` for one host, `-WithinDays N` to change the 30-day threshold,
-`-Force` to renew regardless of remaining time.
-
-**The manual step:** lego is configured `--dns manual`, so it prints a DNS TXT record that must be
-published in cPanel before validation continues. The script surfaces the record prominently and then
-waits; the underlying wrapper polls Google DNS and proceeds on its own once the record resolves (up
-to 25 minutes). Nothing else needs a human.
-
-**Two guards worth knowing about**, because both failure modes are quiet:
-
-- The PFX password is read out of `run_app.ps1` / `run_admin.ps1` at runtime rather than restated,
-  so there is one copy of it on disk instead of three.
-- A PFX older than an hour is rejected. Uploading a stale file from the previous renewal would
-  succeed and change nothing, leaving a cert that looks renewed and is not.
-
-## Making the lego route unattended (moot since 2026-09-23)
-
-DNS for `iproadvisers.com` is on `ns1/ns2.websiteservername.com` -- the cPanel host, not GoDaddy's
-nameservers, so GoDaddy's API is not the route. lego has a cPanel DNS provider; switching
-`--dns manual` to `--dns cpanel` with `CPANEL_USERNAME`, `CPANEL_TOKEN` and `CPANEL_BASE_URL` would
-remove the last manual step and let renewal run from the scheduled task directly.
-
-That needs a cPanel API token, which has to be created and stored by a person -- so it is a
-deliberate follow-up, not something to bolt on mid-incident.
+Not part of any routine since TODO 505, and the last resort only: `Renew-Certs.ps1` stops with exit code 3
+unless `-ReplaceManagedCertificate` is given, because it would bind a 90-day certificate over the one that
+renews itself. `-Preflight` still runs and changes nothing (it needs the Let's Encrypt account address too:
+give `-Email`, or set `IPRO_ACME_EMAIL` on the PC). With the switch it runs `New-AgentCert.ps1` for
+each of the two platform names: that script asks Let's Encrypt, shows the one DNS TXT record to publish,
+waits, uploads and binds, and refuses a certificate file left by an earlier run. Each run makes its own
+certificate-file password, uses it for that run and forgets it; no script or file on the PC holds one.
+How this was done before, and what is kept on the maintenance PC, is in the private notes.
 
 ## History
 

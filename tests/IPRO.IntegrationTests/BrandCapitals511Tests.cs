@@ -27,7 +27,7 @@ public class BrandCapitals511Tests
     }
 
     [Theory]
-    [InlineData("michaeltran@alladvisers.com")]
+    [InlineData("michaeltran@example.test")]
     [InlineData("someone@gmail.com")]
     [InlineData("www.iProAdvisers.com")]
     [InlineData("bahmanmotamed.247advisers.com")]

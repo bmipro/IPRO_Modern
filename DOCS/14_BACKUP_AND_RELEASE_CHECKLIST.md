@@ -65,7 +65,7 @@ Use this to recover data from any moment in the last 35 days without touching pr
 4. **Look at the data** (the owner, with the admin password; the assistant never handles it): add your IP on the copy
    (portal → the server → Networking → Add current client IP → Save), then from a terminal
    ```
-   & "C:\Users\admin\ipro-local\mysql-8.0.44-winx64\bin\mysql.exe" -h ipro-mysql-rehearsal.mysql.database.azure.com -u iproadmin -p --ssl-mode=REQUIRED ipro_crm
+   & "C:\Users\admin\ipro-local\mysql-8.0.44-winx64\bin\mysql.exe" -h ipro-mysql-rehearsal.mysql.database.azure.com -u <admin login> -p --ssl-mode=REQUIRED ipro_crm
    ```
    and compare counts (`SELECT COUNT(*) FROM Clients; SELECT COUNT(*) FROM AgentUsers; SELECT MAX(CreatedAt) FROM Clients;`) with production or the Admin figures. Production's own firewall blocks the same client unless a rule is added there; if one is added for a check, remove it afterwards.
 5. **Pull what you need.** For one agent's rows: `mysqldump` from the copy with `--where="AgentUserId=<id>"` per table (client-linked tables via `ClientId IN (...)`), then load into production with new ids. The client recycle bin (472) covers the common case, one deleted client, with no restore at all.
@@ -216,8 +216,8 @@ Assignment required = Yes and only the owner assigned (Microsoft Entra ID -> Ent
 applications -> the app -> Properties, then Users and groups). Adding a second administrator means
 assigning them there AND creating their SuperAdmin login.
 
-**The client secret expires 2028-09-11.** When it lapses the Microsoft sign-in stops with an error
-page and nothing warns beforehand. Before that date: Microsoft Entra ID -> App registrations ->
+**The client secret has an end date** (the date is in the private notes). When it lapses the
+Microsoft sign-in stops with an error page. Renew it before then: Microsoft Entra ID -> App registrations ->
 `IPRO SuperAdmin sign-in` -> Certificates & secrets -> new client secret, then on the admin site
 Authentication -> the Microsoft provider -> Edit -> paste the new secret (it is stored in the
 `MICROSOFT_PROVIDER_AUTHENTICATION_SECRET` app setting, never in the repo).
@@ -279,6 +279,16 @@ What a push to `main` starts (`.github/workflows/`):
    notes the same day. The to-do list and the hand-overs live in the private notes repository (`DOCS/README.md`).
 
 A run that was refused (step 5) is started again with **Run workflow** and the right SHA once the cause is fixed.
+
+**A red "Tests" run or staging build that stops at restore with NU1903 or NU1904** (683, O01-07) means a package iPro
+uses got a High or Critical security advisory; the code did not change. The advisory list is read at every build, so
+the same commit can pass in the morning and stop in the afternoon. Two ways out: (1) pin the fixed version of the
+package named in the error in `Directory.Packages.props`, run the tests, push; (2) for an advisory with no fixed
+version yet, a single build can be let through with `-p:IproFailOnVulnerablePackage=false` on the work PC
+(`dotnet build IPRO.sln -p:IproFailOnVulnerablePackage=false`); on GitHub the same is one line in the workflow or in
+`Directory.Build.props`, removed again with the fix. The two production release workflows already build with that
+switch off: a commit that passed its "Tests" run is never held back, and a rollback is never blocked, by an advisory
+published afterwards.
 
 **Production PayPal is live** (real money since the launch in September 2026). Anything that moves money is tried on staging, never
 on production.

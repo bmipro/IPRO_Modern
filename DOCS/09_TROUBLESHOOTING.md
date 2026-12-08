@@ -266,7 +266,7 @@ After fixing Bug 2, the URL correctly showed `/contact?submitted=contact` post-s
 
 **Fix** (commit `3ccc8b0`): the middleware now merges `slug` into the existing query string (`existingQuery.Add("slug", ...)`) instead of replacing it outright.
 
-**Verification**: all three fixes were confirmed against live production before *and* after deploying, by inspecting the actual rendered hidden-field values and page content via the browser tool (not just by reading the code) — e.g. navigating directly to `.../contact?submitted=contact` post-fix and confirming the success text rendered. A real end-to-end submission (`forthtest@gbssurveillance.com`) was confirmed to appear as a new CRM client afterward.
+**Verification**: all three fixes were confirmed against live production before *and* after deploying, by inspecting the actual rendered hidden-field values and page content via the browser tool (not just by reading the code) — e.g. navigating directly to `.../contact?submitted=contact` post-fix and confirming the success text rendered. A real end-to-end submission (`test@example.com`) was confirmed to appear as a new CRM client afterward.
 
 **Prevention rules**:
 - Any new field on a public form model that is legitimately allowed to be empty (honeypots, optional contact details) must be declared nullable (`string?`) in a project with `<Nullable>enable</Nullable>` — a non-nullable `string` with no visible `[Required]` attribute is still implicitly required by MVC's validation, which is easy to miss in review.
@@ -637,8 +637,8 @@ self-healing.
   requests, zero traces — nothing at all** for either app's resource, even in steady state. The
   connection string, instrumentation key, and `AppId` were all confirmed to match the correct
   resource, and the SDK is wired in code (`AddApplicationInsightsTelemetry()` in `Program.cs`), not
-  just via the codeless agent. **Telemetry for these two apps is not flowing at all, for reasons
-  still unknown** — treat "App Insights is empty" as a known blind spot for this project, not as
+  just via the codeless agent. **As of 2026-07-29, telemetry for these two apps was not flowing at all, for reasons
+  then unknown** — treat "App Insights is empty" as a known blind spot for this project, not as
   evidence about whatever you're investigating.
 - The container docker log carries orchestrator lines only; the app's own stdout/stderr is not in it.
 - No Docker and no MySQL on the dev machine, so startup could not be reproduced locally.
@@ -1314,7 +1314,7 @@ https://4ipro.com/about    ->  404  (GoDaddy's page)
 
 The portal's check asks only about the home address, so it was green. It did not matter while every domain
 was new; it mattered the day a bakery arrived whose site had lived on the short address for years
-(lavenuebakery.com: four menu and gallery pages in search results).
+(yourfirm.ca: four menu and gallery pages in search results).
 
 **Fix (553).** The short address can point straight at the platform: an A record to the app's inbound address
 and the `asuid` TXT record. `DomainCheckService` recognises it (the name resolves to what the CNAME target
@@ -1374,9 +1374,9 @@ reads duplicate-tolerantly (group by name, lowest Id wins, log a warning).
 
 ## Incident: A Fix Broke Agent Sign-In On Agent Domains, And Every Test Still Passed (2026-08-08)
 
-**Symptom.** An agent signed in at `bobmot.247advisers.com/portal/Account/Login`, and landed on
+**Symptom.** An agent signed in at `janeexample.247advisers.com/portal/Account/Login`, and landed on
 their own public site's **"Website not published yet"** page instead of the portal. The address bar
-read `bobmot.247advisers.com/Dashboard`.
+read `janeexample.247advisers.com/Dashboard`.
 
 **Root cause.** `813aa02` (the slug-collision fix) made a bare path on an agent host *always* resolve
 to the public website. `AccountController` still ended a successful login with a hard-coded
@@ -1448,7 +1448,7 @@ varies per send — two different pool IPs were seen blocked within one evening.
   never saw them.
 - **If it becomes chronic:** buy a dedicated SendGrid IP and warm it up. Only worth it at volume.
 - **Check first** that it is not just one harsh recipient. A cPanel/SpamAssassin host with SpamCop
-  enabled — like `gbssurveillance.com` — rejects far more than Gmail, Outlook or Yahoo, none of
+  enabled — such as a small business's own mail host — rejects far more than Gmail, Outlook or Yahoo, none of
   which use SpamCop.
 
 ### 2. `***SPAM***` in the subject, or it landed in the junk folder — it *did* arrive

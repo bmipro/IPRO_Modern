@@ -16,19 +16,19 @@ using Xunit;
 namespace IPRO.IntegrationTests;
 
 // 595 (2026-10-21): My Website, rendered from its real view with a real model -- the owner's own case of that day.
-// The adviser's first domain is live; the one just added (www.maison1850.com) needs its proof. Before 595 the
+// The adviser's first domain is live; the one just added (www.maison595.test) needs its proof. Before 595 the
 // registrar steps were folded away behind "Show the setup steps (for adding another domain)" because the FIRST
 // domain was done, and only the proof record showed beside the new one. Writes the markup to a folder when
 // DOMAIN_GUIDE_SCREENS_OUT is set (never in the gate), for the pictures.
 public class DomainGuideScreens595Tests
 {
     internal const string Target = "ipro-prod-web.azurewebsites.net";
-    internal const string Token = "ipro-ed01ef7bc81c8d709e6809e268aa3d2a";
+    internal const string Token = "ipro-0123456789abcdef0123456789abcdef";
 
     internal static AgentDomain LiveBakery() => new()
     {
-        Id = 41, AgentUserId = 7, AgentWebsiteId = 3, DomainName = "www.lavenuebakery.com", WwwDomain = "www.lavenuebakery.com",
-        RootDomain = "lavenuebakery.com", DnsTarget = Target, IsPrimary = true,
+        Id = 41, AgentUserId = 7, AgentWebsiteId = 3, DomainName = "www.lerablebakery.test", WwwDomain = "www.lerablebakery.test",
+        RootDomain = "lerablebakery.test", DnsTarget = Target, IsPrimary = true,
         DnsStatus = AgentDomainStatus.Bound, AzureBindingStatus = AgentDomainStatus.Bound, SslStatus = AgentDomainStatus.Bound,
         RootDnsStatus = AgentDomainStatus.Bound, RootAzureBindingStatus = AgentDomainStatus.Bound, RootSslStatus = AgentDomainStatus.Bound,
         RootRedirectsToWww = true, OwnershipVerifiedAt = new DateTime(2026, 10, 7, 13, 0, 0, DateTimeKind.Utc),
@@ -37,12 +37,12 @@ public class DomainGuideScreens595Tests
 
     internal static AgentDomain NewMaison() => new()
     {
-        Id = 58, AgentUserId = 7, AgentWebsiteId = 3, DomainName = "www.maison1850.com", WwwDomain = "www.maison1850.com",
-        RootDomain = "maison1850.com", DnsTarget = Target, IsPrimary = false, VerificationToken = Token,
+        Id = 58, AgentUserId = 7, AgentWebsiteId = 3, DomainName = "www.maison595.test", WwwDomain = "www.maison595.test",
+        RootDomain = "maison595.test", DnsTarget = Target, IsPrimary = false, VerificationToken = Token,
         DnsStatus = AgentDomainStatus.PendingDns, AzureBindingStatus = AgentDomainStatus.BindingPending, SslStatus = AgentDomainStatus.BindingPending,
         RootDnsStatus = AgentDomainStatus.PendingDns, RootAzureBindingStatus = AgentDomainStatus.NotConfigured, RootSslStatus = AgentDomainStatus.NotConfigured,
         CreatedAt = DateTime.UtcNow.AddMinutes(-1), LastCheckedAt = DateTime.UtcNow.AddMinutes(-1),
-        LastError = "Before maison1850.com can be connected, prove it is yours: add a TXT record named _ipro-verify with the value " + Token +
+        LastError = "Before maison595.test can be connected, prove it is yours: add a TXT record named _ipro-verify with the value " + Token +
                     " where the domain's DNS is managed, then click Check now. Nothing is connected until we see it.",
     };
 
@@ -75,7 +75,7 @@ public class DomainGuideScreens595Tests
         Assert.DoesNotContain("data-domain-guide", myWebsite);
         Assert.DoesNotContain("Custom Domain Setup", myWebsite);
         var card = myWebsite[myWebsite.IndexOf("data-domain-summary", StringComparison.Ordinal)..];
-        Assert.Contains("www.lavenuebakery.com", card);
+        Assert.Contains("www.lerablebakery.test", card);
         Assert.Contains("Live and secured", card);
         Assert.Contains("and 1 more", card);
         Assert.Contains("Manage domain", card);
@@ -99,8 +99,8 @@ public class DomainGuideScreens595Tests
         var guide = html[html.IndexOf("data-domain-guide=\"58\"", StringComparison.Ordinal)..];
         Assert.Contains("Your domain's DNS is managed at <strong data-guide-host-name>GoDaddy</strong>", guide);   // the view's own words are not encoded
         Assert.Contains("We don&#x27;t see this record yet.", guide);
-        Assert.Contains("www.maison1850.com already points to iPro, so this step is done.", guide);
-        Assert.Contains("GoDaddy&#x27;s domain forwarding is on: open the Forwarding tab for maison1850.com and delete the forwarding", guide);
+        Assert.Contains("www.maison595.test already points to iPro, so this step is done.", guide);
+        Assert.Contains("GoDaddy&#x27;s domain forwarding is on: open the Forwarding tab for maison595.test and delete the forwarding", guide);
         Assert.Contains("https://www.godaddy.com/help/manage-dns-records-680", guide);
         Assert.Contains("aria-current=\"step\"", guide);
         Assert.Contains("aria-expanded=\"true\" aria-controls=\"guide-58-step-1\"", guide);
@@ -113,10 +113,10 @@ public class DomainGuideScreens595Tests
         proven.OwnershipVerifiedAt = DateTime.UtcNow;
         html = await RenderMyWebsiteAsync(new[] { bakery, proven }, bakery, openGuideFor: proven.Id, page: "Domains", looks: new Dictionary<int, DomainSetupLook>
         {
-            [proven.Id] = Look(godaddy, proof: new[] { Token }, cname: "lavenuebakery.myshopify.com", root: new[] { "23.227.38.65" }, asuid: Array.Empty<string>()),
+            [proven.Id] = Look(godaddy, proof: new[] { Token }, cname: "lerablebakery.old-shop.test", root: new[] { "23.227.38.65" }, asuid: Array.Empty<string>()),
         });
         Write("guide-step2.html", html);
-        Assert.Contains("Right now www.maison1850.com points to lavenuebakery.myshopify.com. Edit that record and change its value to " + Target + ".", html);
+        Assert.Contains("Right now www.maison595.test points to lerablebakery.old-shop.test. Edit that record and change its value to " + Target + ".", html);
         Assert.Contains("GoDaddy already has a www record", html);
 
         // Connected; the padlock on its way; the short address being connected.
@@ -125,7 +125,7 @@ public class DomainGuideScreens595Tests
         finishing.DnsStatus = finishing.AzureBindingStatus = AgentDomainStatus.Bound;
         finishing.RootDnsStatus = finishing.RootAzureBindingStatus = AgentDomainStatus.Bound;
         finishing.RootSslStatus = AgentDomainStatus.BindingPending;
-        finishing.RootLastError = "We are securing maison1850.com. This usually takes a few minutes and happens automatically.";
+        finishing.RootLastError = "We are securing maison595.test. This usually takes a few minutes and happens automatically.";
         html = await RenderMyWebsiteAsync(new[] { bakery, finishing }, bakery, openGuideFor: finishing.Id, page: "Domains", looks: new Dictionary<int, DomainSetupLook>
         {
             [finishing.Id] = Look(godaddy, proof: new[] { Token }, cname: Target, root: new[] { "40.89.19.0" }, asuid: new[] { Asuid }),
@@ -135,21 +135,21 @@ public class DomainGuideScreens595Tests
         // For the eye: the endpoint's answers for the same three states, as the page receives them.
         var settings = DomainSetupGuide.Settings.From(Target, "40.89.19.0", Asuid);
         WriteJson("state1.json", DomainSetupGuide.Describe(maison, Look(godaddy, Array.Empty<string>(), Target, new[] { "15.197.225.128", "3.33.251.168" }, Array.Empty<string>()), settings, DateTime.UtcNow));
-        WriteJson("state2.json", DomainSetupGuide.Describe(proven, Look(godaddy, new[] { Token }, "lavenuebakery.myshopify.com", new[] { "23.227.38.65" }, Array.Empty<string>()), settings, DateTime.UtcNow));
+        WriteJson("state2.json", DomainSetupGuide.Describe(proven, Look(godaddy, new[] { Token }, "lerablebakery.old-shop.test", new[] { "23.227.38.65" }, Array.Empty<string>()), settings, DateTime.UtcNow));
         WriteJson("state4.json", DomainSetupGuide.Describe(finishing, Look(godaddy, new[] { Token }, Target, new[] { "40.89.19.0" }, new[] { Asuid }), settings, DateTime.UtcNow));
         Assert.Contains("Step 4 of 4: iPro finishes", html);
         Assert.Contains("Ordered. It usually arrives within a few minutes, and it renews itself.", html);
-        Assert.Contains("We are securing maison1850.com.", html);
+        Assert.Contains("We are securing maison595.test.", html);
     }
 
     private const string Asuid = "C6D5FC2CBD50987D0FF7FE648BC710D4B2454FA211AE9094BB2816A6505E8572";
 
     private static DomainSetupLook Look(string[] ns, string[] proof, string cname, string[] root, string[] asuid) => new()
     {
-        CheckedAtUtc = DateTime.UtcNow, FromZoneServers = true, Zone = "maison1850.com", NameServers = ns,
+        CheckedAtUtc = DateTime.UtcNow, FromZoneServers = true, Zone = "maison595.test", NameServers = ns,
         ProofValues = proof, WwwCname = cname, WwwAddresses = new[] { cname == Target ? "40.89.19.0" : "23.227.38.65" },
         RootAddresses = root, AsuidValues = asuid, PlatformAddresses = new[] { "40.89.19.0" },
-        MailServers = new[] { "maison1850-com.mail.protection.outlook.com" }, MailOnShortAddress = false,
+        MailServers = new[] { "maison595-test.mail.protection.outlook.com" }, MailOnShortAddress = false,
     };
 
     // ---------------------------------------------------------------- plumbing --
@@ -160,14 +160,14 @@ public class DomainGuideScreens595Tests
         var template = new WebsiteTemplate { Id = 1, Name = "Modern", TemplateKey = "modern", IsActive = true, IsDefault = true };
         var website = new AgentWebsite
         {
-            Id = 3, AgentUserId = 7, TemplateId = 1, SiteTitle = "L'Avenue Boulangerie", TagLine = "Since 1850", IsPublished = true,
+            Id = 3, AgentUserId = 7, TemplateId = 1, SiteTitle = "L'Erable Boulangerie", TagLine = "Since 1987", IsPublished = true,
             CustomDomain = primary?.DomainName ?? string.Empty, ThemeColor = "#1457d9",
         };
         var data = new Dictionary<string, object?>
         {
             ["Templates"] = new List<WebsiteTemplate> { template },
             ["TemplateRetired"] = false,
-            ["TemporaryDomain"] = "lavenue.247advisers.com",
+            ["TemporaryDomain"] = "lerable.247advisers.com",
             ["TemporaryRootDomain"] = "247advisers.com",
             ["WebsiteDnsTarget"] = Target,
             ["WebsiteAddress"] = "40.89.19.0",

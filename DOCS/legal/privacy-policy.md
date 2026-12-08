@@ -3,9 +3,9 @@
 **iPro Advisers Inc.**
 Effective date: **15 February 2012** · Last updated: 19 November 2026
 
-> **Not yet legal advice.** Drafted from what the platform verifiably does, not from a
-> template. Every third-party processor named below was confirmed in the codebase. Not
-> reviewed by a lawyer. See `DOCS/legal/README-review-notes.md` before publishing.
+> **Working copy for maintainers.** This is the text published at `/privacy`; what the site shows is
+> `src/IPRO.Web/Views/Shared/_LegalPrivacy.cshtml`, and the two are kept in step.
+> Reviewed by counsel and released 17 August 2026; later edits are dated in the reviewer's change log.
 
 ---
 
