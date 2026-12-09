@@ -93,8 +93,7 @@ jobs:
     # deleted (runbook A7c), a push to main, or any other job, gets no token that can deploy production.
     environment: production
     permissions:
-      # id-token is for the Azure login below, which the restart step needs. The deploy itself still
-      # uses the publish profile -- deliberately left alone rather than migrated in the same change.
+      # id-token is for the Azure login below: the deploy and the restart both use it (683, O01-02).
       id-token: write
       contents: read
     steps:
@@ -103,33 +102,26 @@ jobs:
         with:
           name: admin-app
 
+      # 683 (O01-02): SuperAdmin is deployed the way the portal is, with the production identity GitHub
+      # is trusted for in this environment only. Until 2026-12-09 it used a publish profile: a password
+      # that never expires, works from anywhere and needs basic sign-in left on for the app. The owner
+      # gave the identity Website Contributor on ipro-prod-admin on 2026-12-09, so the sign-in below is
+      # no longer best-effort: without it nothing is deployed, and the restart further down can reach
+      # the app (it could not before: AuthorizationFailed on restart, 2026-08-08).
+      - name: Login to Azure
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+        with:
+          client-id: ${{ secrets.AZUREAPPSERVICE_CLIENTID_125A52B329834373956E555A056DFA8A }}
+          tenant-id: ${{ secrets.AZUREAPPSERVICE_TENANTID_F94B3760110944BDB097E394CD3F9702 }}
+          subscription-id: ${{ secrets.AZUREAPPSERVICE_SUBSCRIPTIONID_2102CCD4C4DB4B7590BD6CA997D6A93C }}
+
       - name: Deploy to Azure Web App
         id: deploy-to-webapp
         uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3.0.8
         with:
           app-name: 'ipro-prod-admin'
           slot-name: 'Production'
-          # 585: an environment secret of "production" (runbook step A7d), so only this approved job reads it.
-          publish-profile: ${{ secrets.AZUREAPPSERVICE_PUBLISHPROFILE_IPRO_PROD_ADMIN }}
           package: .
-
-      # WEBSITE_RUN_FROM_PACKAGE=1 means the worker serves an already-mounted package: the deploy
-      # above can succeed while production keeps running the PREVIOUS build. Observed on 2026-08-08,
-      # three deploys in a row. Basic tier has no deployment slots, so a swap (which would restart by
-      # definition) is not available -- an explicit restart is.
-      # The web workflow's service principal is scoped to ipro-prod-web ONLY -- it cannot restart
-      # this app (AuthorizationFailed on Microsoft.Web/sites/restart/action, 2026-08-08). Granting it
-      # Website Contributor on ipro-prod-admin would fix that, but that is a production permissions
-      # change and the owner's call, so the restart is best-effort here and the verify step below is
-      # the real gate: if the admin app does NOT pick up the new package by itself, this job fails
-      # and we will know the grant is needed rather than assuming it.
-      - name: Login to Azure
-        continue-on-error: true
-        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
-        with:
-          client-id: ${{ secrets.AZUREAPPSERVICE_CLIENTID_125A52B329834373956E555A056DFA8A }}
-          tenant-id: ${{ secrets.AZUREAPPSERVICE_TENANTID_F94B3760110944BDB097E394CD3F9702 }}
-          subscription-id: ${{ secrets.AZUREAPPSERVICE_SUBSCRIPTIONID_2102CCD4C4DB4B7590BD6CA997D6A93C }}
 
       # WEBSITE_RUN_FROM_PACKAGE=1 means the worker serves an already-mounted package: the deploy
       # above can succeed while production keeps running the PREVIOUS build. Observed on 2026-08-08,
