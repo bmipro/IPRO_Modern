@@ -127,8 +127,11 @@ builder.Services.AddScoped<IWebsiteService, WebsiteService>();
 builder.Services.AddScoped<IClientInvoiceService, ClientInvoiceService>();
 builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection("Email"));
 // Email provider switch (2026-08-30, TODO 431): "Azure" = Azure Communication Services,
-// anything else = the historical SendGrid implementation. Both classes stay registered-able so
+// "SendGrid" = the historical SendGrid implementation. Both classes stay registered-able so
 // a provider incident is a config flip (Email__Provider), not a deploy.
+// 683 (audit 2026-11-26, X06-13): it was "anything but Azure means SendGrid", so a mistyped value or an app
+// without the setting started cleanly and sent nothing. No value now means Azure, and in Production a value
+// that is neither does not start the app (EmailProviderChoice says which, and why).
 // 491: one gate per process paces every Azure send to the subscription's limits (EmailSettings).
 builder.Services.AddSingleton<EmailSendGate>();
 // 531 (2026-09-30): Amazon SES for email an adviser sends to their clients, stream by stream
@@ -137,7 +140,7 @@ builder.Services.AddSingleton<EmailSendGate>();
 builder.Services.AddSingleton<SesPacer>();
 builder.Services.AddSingleton<SesTenants>();
 builder.Services.AddSingleton<SesEmailService>();
-var emailViaAzure = string.Equals(builder.Configuration["Email:Provider"], "Azure", StringComparison.OrdinalIgnoreCase);
+var emailViaAzure = EmailProviderChoice.Resolve(builder.Configuration["Email:Provider"], builder.Environment.IsProduction()) == EmailProviderChoice.Azure;
 if (emailViaAzure)
 {
     builder.Services.AddScoped<AzureEmailService>();
@@ -152,8 +155,8 @@ builder.Services.AddScoped<IEmailService>(sp => new RoutingEmailService(
     sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<EmailSettings>>(),
     sp.GetRequiredService<ILogger<RoutingEmailService>>()));
 // 593: on a developer's PC, Email__Provider=Folder keeps every email as a file in Email__Folder instead of
-// sending it (two-step set-up needs its emailed code). Development only; never set it anywhere else (any
-// value but "Azure" means the SendGrid provider above, so mail would stop). The files hold sign-in codes
+// sending it (two-step set-up needs its emailed code). Development only; never set it anywhere else (in
+// Production the app would not start: X06-13, EmailProviderChoice). The files hold sign-in codes
 // and reset links: with no folder named they go under the user's local app data, never into the repository.
 if (builder.Environment.IsDevelopment() && string.Equals(builder.Configuration["Email:Provider"], "Folder", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddScoped<IEmailService>(_ => new FolderEmailService(builder.Configuration["Email:Folder"] is { Length: > 0 } folder
@@ -190,6 +193,9 @@ builder.Services.AddScoped<IStripeConnectService, StripeConnectService>();
 builder.Services.Configure<AiSettings>(builder.Configuration.GetSection("Ai"));
 builder.Services.AddScoped<IAiSuggestionService, AnthropicAiSuggestionService>();
 builder.Services.AddHttpClient();
+// 683 (X04-01): the erase call to the builder follows no redirect (the shared service key would travel with it).
+builder.Services.AddHttpClient(IPRO.Scheduler.BuilderBetaJob.BuilderClientName)
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<IBlobStorageService, AzureBlobStorageService>();
 // 683 (audit 2026-11-26, U01-15): newsletter pictures are served from iPro's address only when they are on iPro's own storage account.
 IPRO.Utility.NewsletterMediaProxy.UseStorageAccount(builder.Configuration["Azure:StorageAccountName"]);

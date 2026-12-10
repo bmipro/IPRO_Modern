@@ -9,6 +9,22 @@ using Microsoft.Extensions.Logging;
 
 namespace IPRO.Scheduler;
 
+// 683 (audit 2026-11-26, X05-05): one run of a job at a time, with nothing waiting. Why not Hangfire's
+// DisableConcurrentExecution: in this storage (Hangfire.Storage.MySql) the number given to it is both how long a
+// second copy WAITS, holding a background worker, and how OLD a lock may be before it is treated as free (as
+// AiDailyDigestJob's comment says). A short number would let the next copy in beside any run longer than it; a
+// long one makes every copy that starts meanwhile hold a worker. A gate in the process waits for nothing: a copy
+// that finds it taken returns at once. It covers one app instance, which is what runs the jobs; and it holds however
+// long the run is, where the storage lock let a second copy in after its ten minutes. One gate per job and
+// database, so runs against different databases (each test has its own) never skip one another.
+internal static class OneRunAtATime
+{
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> Gates = new(StringComparer.Ordinal);
+
+    public static SemaphoreSlim For(string job, IPRODbContext db) =>
+        Gates.GetOrAdd(job + " " + db.Database.GetDbConnection().Database, _ => new SemaphoreSlim(1, 1));
+}
+
 public class DomainAutomationJob
 {
     private readonly IPRODbContext _db;
@@ -34,13 +50,39 @@ public class DomainAutomationJob
         _azureDomains = azureDomains;
     }
 
-    // 592: one run at a time. A run asks DNS resolvers and Azure, each with a timeout, for up to 75 rows; a slow
-    // run must not overlap the next one and ask Azure for the same removals twice.
+    // 592: one run at a time. A run asks DNS resolvers and Azure for up to 75 rows; a slow run must not overlap the
+    // next one and ask Azure for the same removals twice.
     // No automatic retries either: the next run is five minutes away, and a run that waited for the lock and gave
     // up would otherwise be queued again, up to ten times.
-    [Hangfire.DisableConcurrentExecution(timeoutInSeconds: 10 * 60)]
+    // 683 (audit 2026-11-26, X05-05): a copy that finds a run under way is skipped at once (OneRunAtATime, below).
+    // The guard was Hangfire's DisableConcurrentExecution with ten minutes: a copy waited that long for a job that
+    // starts every five, so during a slow run two background workers of five stood waiting behind the one at
+    // work. A skipped run costs nothing: the next one takes the same rows. And each call now does have a time
+    // limit: the DNS lookups and the probe had theirs (DomainCheckService), the calls to Azure had only the client's
+    // 100 seconds and have their own since this change (AzureDomainAutomationService).
+    // The gate this run uses when a test gives one; otherwise the app's own for its database.
+    internal SemaphoreSlim? RunGate { get; init; }
+
     [Hangfire.AutomaticRetry(Attempts = 0)]
     public async Task RunAsync()
+    {
+        var gate = RunGate ?? OneRunAtATime.For("domain-automation", _db);
+        if (!await gate.WaitAsync(0))
+        {
+            _logger.LogWarning("The domain run was skipped: the run before it is still going. The next one is in five minutes.");
+            return;
+        }
+        try
+        {
+            await RunOnceAsync();
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task RunOnceAsync()
     {
         // 592: first, the addresses that stopped being an adviser's and are still to be removed from Azure.
         if (_azureDomains != null)

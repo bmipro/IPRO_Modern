@@ -330,6 +330,14 @@ public class PollsController : Controller
         }
 
         ValidateSendRequest(model);
+        // X06-20: "Schedule for later" needs a time that has not gone by, read in the adviser's own time zone, as e-cards,
+        // e-letters and newsletters ask since W05-16. A date picked in the past by mistake was stored as it was, and the
+        // next run of the dispatcher mailed the whole audience at once.
+        if (!model.SendNow && model.ScheduledAt.HasValue
+            && !AgentTimeZoneHelper.IsLaterThanNow(model.ScheduledAt.Value, await GetAgentTimeZoneAsync(), DateTime.UtcNow))
+        {
+            ModelState.AddModelError(nameof(model.ScheduledAt), AgentTimeZoneHelper.ChooseALaterTime);
+        }
         // 685 (the owner, 2026-11-28): a poll that was sent can be sent to MORE people. A later send goes to
         // those in its audience who have not had the poll (PollAudience); with nobody new there is nothing
         // to send, and saying so here beats a send that reaches no one.

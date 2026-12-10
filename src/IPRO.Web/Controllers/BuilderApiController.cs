@@ -188,6 +188,57 @@ public class BuilderApiController : Controller
         var (session, site, beta) = await FindStandingSessionAsync();
         if (session == null || site == null || beta == null) return Problem401(Ended);
         if (await NotIncludedAsync(site.AgentUserId) is { } notIncluded) return Problem401(notIncluded);
+
+        // 683 (audit 2026-11-26, X05-03): a few packages at a time in the whole app, as gallery pictures are read one
+        // at a time (GalleryImages.ProcessOneAtATimeAsync). One package is up to 40 MB as sent, again as the array
+        // it is read from, and again as its pictures are taken out of it; the allowances below are per site, so
+        // ten advisers pressing "See it on my site" in the same minute could together use more memory than the app
+        // has, and the app that stops is every adviser's portal and every public website. A package that finds every
+        // place taken waits IntakeWait, then is told to try again (503 with a sentence: the builder shows it to the
+        // adviser as it shows iPro's other "try again in a minute" answers). Asked before the site's allowance, so
+        // a busy answer does not use up one of its looks or sends.
+        if (!await IntakeGate.WaitAsync(IntakeWait, HttpContext.RequestAborted))
+        {
+            _logger.LogWarning("A builder package for agent {AgentId} was turned away: {Slots} others were being taken in for {Seconds} seconds", site.AgentUserId, IntakeSlots, IntakeWait.TotalSeconds);
+            Response.Headers.RetryAfter = "30";
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = Busy });
+        }
+        // The review of batch 31: the place is for the memory-heavy part only (reading the package and storing
+        // it). TakeOneAsync gives it back itself once the package is stored; this gives it back when the request
+        // ends before that (a refusal, an error). IntakePlace gives a place back once, whoever asks first.
+        var place = new IntakePlace(IntakeGate);
+        try
+        {
+            return await TakeOneAsync(preview, page, session, site, beta, place);
+        }
+        finally
+        {
+            place.GiveBack();
+        }
+    }
+
+    // One place at the gate, given back exactly once however many times it is asked.
+    private sealed class IntakePlace(SemaphoreSlim gate)
+    {
+        private int _givenBack;
+
+        public void GiveBack()
+        {
+            if (Interlocked.Exchange(ref _givenBack, 1) == 0) gate.Release();
+        }
+    }
+
+    // X05-03: how many packages are read and stored at once, and how long another waits for a place.
+    public const int IntakeSlots = 3;
+    public const string Busy = "iPro is busy taking in other advisers' sites just now. Nothing on your website changed. Try again in a minute.";
+    private static readonly SemaphoreSlim SharedIntake = new(IntakeSlots, IntakeSlots);
+    // The app's one gate and its wait; a test gives its own controller another, so it never holds up the real one.
+    internal SemaphoreSlim IntakeGate { get; set; } = SharedIntake;
+    internal TimeSpan IntakeWait { get; set; } = TimeSpan.FromSeconds(15);
+
+    // One package. From reading it to storing it, it holds a place at the gate; what follows does not.
+    private async Task<IActionResult> TakeOneAsync(bool preview, string? page, WebsiteBuilderSession session, AgentWebsite site, AgentBuilderBeta beta, IntakePlace place)
+    {
         // iPro TODO 680 (audit G-4): a few looks a site a minute; each is up to 40 MB to read and store.
         if (preview && !BuilderSessionSignIn.TryTakeLook($"{_db.Database.GetDbConnection().Database}:{site.Id}", DateTime.UtcNow))
             return StatusCode(StatusCodes.Status429TooManyRequests, new { message = "That is a lot of looks in a minute. Wait a moment before the next look at your site." });
@@ -234,6 +285,14 @@ public class BuilderApiController : Controller
             _logger.LogError(ex, "A package the builder sent for agent {AgentId} could not be stored", site.AgentUserId);
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = "iPro could not store your pictures just now. Nothing on your website changed. Try again in a minute." });
         }
+
+        // 683 (X05-03, the review of batch 31): the package is stored, so its place at the gate is given back here
+        // and its bytes are let go. What follows (older looks dropped, the plan, the notice to iPro's staff) uses
+        // little memory but can be slow: the staff notice is an email call, and three slow ones held all three
+        // places and turned every other adviser's package away.
+        bytes = null;
+        read = null!;
+        place.GiveBack();
 
         // What the adviser looked at or sent before is replaced by this: one look, one waiting package.
         // Only what came BEFORE this one goes (two arriving at once never drop each other), and only now,

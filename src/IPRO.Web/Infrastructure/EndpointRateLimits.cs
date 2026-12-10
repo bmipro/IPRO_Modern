@@ -149,3 +149,121 @@ public static class EndpointRateLimits
             : endpoint?.DisplayName ?? string.Empty;
     }
 }
+
+// 683 (audit 2026-11-26, X02-01 and X02-05). A count of MISSES per visitor, for the doors that no other limit counts
+// because a great many genuine requests rightly come from one address at once: an email's tracking pixel and its
+// pictures (mail apps fetch them through a few proxy addresses for every recipient), and the email providers' reports.
+// A request that finds what it asked for is never counted against anyone. Only a request that finds nothing is (a
+// tracking token no email has, a picture that is not there, a report with the wrong secret), and a visitor past the
+// allowance in one minute is answered 429 until that minute is over, before the database or the storage is asked.
+// (The tracking pixel is the exception: past the allowance it is still served, without the database read, because
+// a 429 there is a broken picture in a real reader's email.)
+//
+// The count is misses less hits, never below zero: a mail proxy that fetches a newsletter with one deleted picture
+// for hundreds of recipients has a hit or two for every miss and is never refused, while an address that only guesses
+// has no hits. (Hits are unlimited by design, so holding one real address gives a guesser nothing it did not have.)
+// The list is bounded: at MaxKeys the finished minutes are dropped, and while it is still full no new visitor is
+// counted (nobody is refused for it).
+public static class MissLimit
+{
+    // The allowances: net misses in one minute per visitor.
+    public const int TrackingMissesAMinute = 60;
+    // The review of batch 31: 300, not 60. A mail proxy keeps a served picture for a year, so it has few hits to
+    // offset the deleted pictures it keeps asking for, and one proxy address stands for a great many readers. (The
+    // "not there" answer may also be kept for five minutes now: MediaController.Missing.)
+    public const int MediaMissesAMinute = 300;
+
+    public const int WrongSecretsAMinute = 30;
+
+    public const string Message = "Too many requests. Please try again in a minute.";
+
+    internal static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
+    internal const int MaxKeys = 10_000;
+    internal static readonly TimeSpan TrimEvery = TimeSpan.FromSeconds(10);
+
+    private sealed class Tally
+    {
+        public DateTime Start;
+        public int Net;
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Tally> Tallies = new();
+    private static long _lastTrimTicks;
+
+    // The counter's name: which door, and which visitor (RateLimitVisitor: IPv6 by /64).
+    public static string KeyFor(string door, HttpContext context) => door + " " + RateLimitVisitor.Key(context);
+
+    // Whether this visitor is past the allowance in the minute under way. Reads only; counts nothing.
+    public static bool IsOver(string key, int limit, DateTime nowUtc)
+    {
+        if (!Tallies.TryGetValue(key, out var tally)) return false;
+        lock (tally)
+        {
+            return nowUtc - tally.Start < Window && tally.Net > limit;
+        }
+    }
+
+    // One miss. True when the visitor is now past the allowance.
+    public static bool Miss(string key, int limit, DateTime nowUtc)
+    {
+        if (!Tallies.TryGetValue(key, out var tally))
+        {
+            if (Tallies.Count >= MaxKeys && !MakeRoom(nowUtc)) return false;
+            tally = Tallies.GetOrAdd(key, _ => new Tally { Start = nowUtc });
+        }
+        lock (tally)
+        {
+            if (nowUtc - tally.Start >= Window)
+            {
+                tally.Start = nowUtc;
+                tally.Net = 0;
+            }
+            tally.Net++;
+            return tally.Net > limit;
+        }
+    }
+
+    // One hit: it takes one miss of the minute under way back. A visitor with no misses has no counter and gets none.
+    public static void Hit(string key, DateTime nowUtc)
+    {
+        if (!Tallies.TryGetValue(key, out var tally)) return;
+        lock (tally)
+        {
+            if (nowUtc - tally.Start < Window && tally.Net > 0) tally.Net--;
+        }
+    }
+
+    // The answer past the allowance: 429 with when to come back, and a body of its own so the status-page middleware
+    // does not re-run the request as the branded page (a refused request must cost nothing, as in OverallPageLimit).
+    public static Microsoft.AspNetCore.Mvc.IActionResult Refused(HttpResponse response)
+    {
+        response.Headers.RetryAfter = ((int)Window.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+        response.Headers.CacheControl = "no-store";
+        return new Microsoft.AspNetCore.Mvc.ContentResult
+        {
+            StatusCode = StatusCodes.Status429TooManyRequests,
+            ContentType = "text/plain; charset=utf-8",
+            Content = Message,
+        };
+    }
+
+    // Drops the counters whose minute is over (the walk runs at most once in TrimEvery). True when there is room again.
+    private static bool MakeRoom(DateTime nowUtc)
+    {
+        var lastTrim = new DateTime(Interlocked.Read(ref _lastTrimTicks), DateTimeKind.Utc);
+        if (nowUtc - lastTrim >= TrimEvery)
+        {
+            Interlocked.Exchange(ref _lastTrimTicks, nowUtc.Ticks);
+            foreach (var entry in Tallies)
+            {
+                bool over;
+                lock (entry.Value)
+                {
+                    over = nowUtc - entry.Value.Start >= Window;
+                }
+                if (over) Tallies.TryRemove(entry.Key, out _);
+            }
+        }
+        return Tallies.Count < MaxKeys;
+    }
+}

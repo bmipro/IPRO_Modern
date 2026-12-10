@@ -291,11 +291,12 @@ public class Batch16TaxTests
         Assert.Contains(note, await ClientEditAsync("Kanada", "ON", invoicing: true));
         Assert.DoesNotContain(note, await ClientEditAsync("Kanada", "ON", invoicing: false));   // before: shown to everyone
 
-        // Both pages are gated, and the controller tells each of them (Details, Edit, and Edit's re-render).
+        // Both pages are gated, and the controller tells each of them (Details, Edit, and Edit's two re-renders).
         foreach (var view in new[] { @"src\IPRO.Web\Views\Clients\Details.cshtml", @"src\IPRO.Web\Views\Clients\Edit.cshtml" })
             Assert.Contains("(ViewBag.InvoicingAccess as IPRO.Business.Interfaces.PackageFeatureAccess)?.IsIncluded != false", Lock583.Read(view));
         var controller = Lock583.Read(@"src\IPRO.Web\Controllers\ClientsController.cs");
-        Assert.Equal(3, controller.Split("ViewBag.InvoicingAccess = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.ClientInvoicing);").Length - 1);
+        // Four since batch 31 (X05-01): Edit also comes back as typed when the contact lock is busy.
+        Assert.Equal(4, controller.Split("ViewBag.InvoicingAccess = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.ClientInvoicing);").Length - 1);
     }
 
     private sealed class NoAudit : IAdminAuditLogService

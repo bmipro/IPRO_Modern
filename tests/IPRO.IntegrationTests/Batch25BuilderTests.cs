@@ -620,7 +620,10 @@ public class Batch25BuilderTests
         {
             Calls++;
             LastScheme = request.RequestUri!.Scheme;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"erased\":true}", System.Text.Encoding.UTF8, "application/json")   // X04-01
+            });
         }
     }
 

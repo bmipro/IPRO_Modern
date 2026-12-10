@@ -58,6 +58,8 @@ public class AzureEmailEventsController : Controller
         _logger = logger;
     }
 
+    internal const string MissDoor = "azure-email-events";
+
     private const string DeliveryReportEvent = "Microsoft.Communication.EmailDeliveryReportReceived";
     private const string EngagementEvent = "Microsoft.Communication.EmailEngagementTrackingReportReceived";
     private const string ValidationEvent = "Microsoft.EventGrid.SubscriptionValidationEvent";
@@ -72,14 +74,25 @@ public class AzureEmailEventsController : Controller
         var expected = _configuration["Email:AzureEventWebhookSecret"];
         if (string.IsNullOrWhiteSpace(expected))
         {
-            _logger.LogWarning("Rejected ACS email event call: Email:AzureEventWebhookSecret is not configured.");
+            // 683 (audit 2026-11-26, X02-05): said once in EndpointRateLimits.RefusalLogQuiet, not for every call.
+            if (EndpointRateLimits.FirstRefusalInQuietPeriod(MissDoor + " not-configured", DateTime.UtcNow))
+                _logger.LogWarning("Rejected ACS email event call: Email:AzureEventWebhookSecret is not configured. (Said once an hour.)");
             return Unauthorized();
         }
         var presented = Request.Query["secret"].ToString();
         if (!FixedTimeEquals(presented, expected))
         {
-            _logger.LogWarning("Rejected ACS email event call: shared secret did not match.");
-            return Unauthorized();
+            // 683 (audit 2026-11-26, X02-05): no limit counts this address (Event Grid reports from shared addresses,
+            // in bursts), so a stranger posting a wrong secret in a loop was served every time and wrote a warning
+            // every time, among which a real rejected report was lost. A wrong secret is now logged once per
+            // address in EndpointRateLimits.RefusalLogQuiet, and past MissLimit.WrongSecretsAMinute from one address
+            // the answer is 429. A call with the right secret never comes here, so it is never counted or refused.
+            var now = DateTime.UtcNow;
+            var visitor = MissLimit.KeyFor(MissDoor, HttpContext);
+            var over = MissLimit.Miss(visitor, MissLimit.WrongSecretsAMinute, now);
+            if (EndpointRateLimits.FirstRefusalInQuietPeriod(visitor, now))
+                _logger.LogWarning("Rejected ACS email event call from {Visitor}: shared secret did not match. (Further ones from this address are not logged for an hour.)", IPRO.Utility.RateLimitVisitor.Key(HttpContext));
+            return over ? MissLimit.Refused(Response) : Unauthorized();
         }
 
         string rawBody;

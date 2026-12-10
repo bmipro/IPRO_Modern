@@ -57,9 +57,30 @@ public class EmailTrackingController : Controller
         NeverCache();
         // 678 (audit 2026-11-24 D-2): only on iPro's own address, where every email's links are made.
         if (!IPRO.Web.Infrastructure.PortalUrlHelper.IsTrackingHost(Request.Host.Host, _configuration)) return NotFound();
-        await RecordSafelyAsync(kind, token, "open", "platform pixel");
+        // 683 (audit 2026-11-26, X02-01): no limit counts this address (mail apps load the pixel for every reader
+        // through a few proxy addresses), so a visitor asking for one invented token after another had a database
+        // read each time, as often as they liked. Tokens that match no email are counted per visitor (MissLimit), and
+        // past the allowance the read is left out, until the minute is over. A token that matches is never counted,
+        // and takes a miss back. The miss itself is still served the picture, as always: the answer does not say
+        // which tokens exist. (The link below is not counted: a wrong signature costs no read, and a reader's signed
+        // link must never be refused.)
+        // The review of batch 31: past the allowance the answer was 429 with a sentence, which a mail app shows as a
+        // broken picture in a real reader's email (readers share the proxy's address with whoever is guessing). The
+        // picture is now served all the same, with the same headers as any open; only the read and the record are
+        // left out, so an open in that minute is not counted. Nobody sees a broken picture.
+        var visitor = IPRO.Web.Infrastructure.MissLimit.KeyFor(MissDoor, HttpContext);
+        var now = DateTime.UtcNow;
+        if (IPRO.Web.Infrastructure.MissLimit.IsOver(visitor, IPRO.Web.Infrastructure.MissLimit.TrackingMissesAMinute, now))
+            return File(Gif, "image/gif");
+
+        if (await RecordSafelyAsync(kind, token, "open", "platform pixel"))
+            IPRO.Web.Infrastructure.MissLimit.Hit(visitor, now);
+        else
+            IPRO.Web.Infrastructure.MissLimit.Miss(visitor, IPRO.Web.Infrastructure.MissLimit.TrackingMissesAMinute, now);
         return File(Gif, "image/gif");
     }
+
+    internal const string MissDoor = "email-tracking";
 
     [HttpGet("c/{kind}/{token}")]
     public async Task<IActionResult> Click(string kind, string token, string? u, string? s)

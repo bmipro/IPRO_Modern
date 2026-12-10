@@ -413,6 +413,10 @@ public class AgentsController : Controller
                 agent.PasswordHash = _hasher.HashPassword(agent, temporaryPassword);
                 agent.MustChangePassword = true;
                 agent.PasswordChangedAt = null;
+                // X04-04: a reset link asked for before this (perhaps by whoever was guessing the codes) would set a
+                // password over the temporary one within its hour; it ends here, as it does at every other password change.
+                agent.PasswordResetToken = null;
+                agent.PasswordResetTokenExpiresAt = null;
                 await _agents.UpdateAsync(agent);
             }
             await SignInLockout.ClearAsync(_db, account.SignIn, DateTime.UtcNow);
@@ -1268,6 +1272,11 @@ public class AgentsController : Controller
         agent.PasswordHash = _hasher.HashPassword(agent, temporaryPassword);
         agent.MustChangePassword = true;
         agent.PasswordChangedAt = null;
+        // X04-04: a reset link already waiting in a mailbox (perhaps one someone else reads, the reason for this reset)
+        // would set a password over the temporary one within its hour; it ends here, as it does at every other
+        // password change (AgentService.ChangePasswordAsync).
+        agent.PasswordResetToken = null;
+        agent.PasswordResetTokenExpiresAt = null;
 
         await _agents.UpdateAsync(agent);
         // 583: a new password unlocks sign-in at once.

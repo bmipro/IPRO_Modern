@@ -21,7 +21,7 @@ public class EmailSetupController : Controller
 
     public async Task<IActionResult> Index()
     {
-        var provider = _configuration["Email:Provider"] ?? "SendGrid";
+        var provider = _configuration["Email:Provider"] ?? "Azure";
         var azureConnectionString = _configuration["Email:AzureCommunicationConnectionString"] ?? string.Empty;
         var apiKey = _configuration["Email:SendGridApiKey"] ?? string.Empty;
         var fromEmail = _configuration["Email:FromEmail"] ?? string.Empty;

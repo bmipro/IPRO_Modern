@@ -299,7 +299,7 @@ public class AzureDomainAutomationService : IAzureDomainAutomationService
             Content = new StringContent(payload, Encoding.UTF8, "application/json")
         };
 
-        await SendManagementAsync(request, cancellationToken);
+        using var response = await SendManagementAsync(request, WriteTimeout, cancellationToken);
     }
 
     private async Task<string?> EnsureManagedCertificateAsync(string hostName, CancellationToken cancellationToken)
@@ -322,7 +322,7 @@ public class AzureDomainAutomationService : IAzureDomainAutomationService
             Content = new StringContent(payload, Encoding.UTF8, "application/json")
         };
 
-        using var response = await SendManagementAsync(request, cancellationToken);
+        using var response = await SendManagementAsync(request, CertificateOrderTimeout, cancellationToken);
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
         if (string.IsNullOrWhiteSpace(body))
         {
@@ -384,8 +384,7 @@ public class AzureDomainAutomationService : IAzureDomainAutomationService
         using var request = new HttpRequestMessage(HttpMethod.Get, CertificateUri(certificateName));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        var client = _httpClientFactory.CreateClient();
-        using var response = await client.SendAsync(request, cancellationToken);
+        using var response = await SendWithinAsync(request, CallTimeout, cancellationToken);
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
@@ -428,13 +427,43 @@ public class AzureDomainAutomationService : IAzureDomainAutomationService
     private string CertificateUri(string certificateName) => ManagementUri(
         $"subscriptions/{_options.SubscriptionId}/resourceGroups/{_options.ResourceGroup}/providers/Microsoft.Web/certificates/{Uri.EscapeDataString(certificateName)}");
 
-    private async Task<HttpResponseMessage> SendManagementAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    // 683 (audit 2026-11-26, X05-05): how long one call to Azure may take. The calls had only the client's own 100
+    // seconds, and one check of one domain makes up to six of them, so a slow Azure held a background worker (or an
+    // adviser's Retry click) for minutes. A read, a removal and the sign-in for the access token answer in a second or
+    // two and get CallTimeout. A PUT is where Azure does its work before it answers (it checks the name's DNS for a
+    // binding, and attaches or orders a certificate), so a binding (WriteTimeout) and a certificate order
+    // (CertificateOrderTimeout) keep the 100 seconds they always had: cutting one short would only repeat it, and a
+    // binding that timed out is recorded as failed on the adviser's domain until the next run.
+    // Past the limit the call fails as any other failed call does (TimeoutException): EnsureHostAsync and
+    // RemoveDomainAsync catch it, log it and answer "failed", and the next run asks again.
+    // (Properties, not constants, so a test can shorten them for its own service only.)
+    internal TimeSpan CallTimeout { get; set; } = TimeSpan.FromSeconds(30);
+    internal TimeSpan WriteTimeout { get; set; } = TimeSpan.FromSeconds(100);
+    internal TimeSpan CertificateOrderTimeout { get; set; } = TimeSpan.FromSeconds(100);
+
+    // The whole answer, body included (the client reads it before SendAsync returns), within the limit. The caller's
+    // own cancellation stays a cancellation.
+    private async Task<HttpResponseMessage> SendWithinAsync(HttpRequestMessage request, TimeSpan limit, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(limit);
+        var client = _httpClientFactory.CreateClient();
+        try
+        {
+            return await client.SendAsync(request, timeout.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Azure did not answer within {limit.TotalSeconds:0} seconds.");
+        }
+    }
+
+    private async Task<HttpResponseMessage> SendManagementAsync(HttpRequestMessage request, TimeSpan limit, CancellationToken cancellationToken)
     {
         var token = await GetAccessTokenAsync(cancellationToken);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        var client = _httpClientFactory.CreateClient();
-        var response = await client.SendAsync(request, cancellationToken);
+        var response = await SendWithinAsync(request, limit, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -450,8 +479,7 @@ public class AzureDomainAutomationService : IAzureDomainAutomationService
         var token = await GetAccessTokenAsync(cancellationToken);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        var client = _httpClientFactory.CreateClient();
-        using var response = await client.SendAsync(request, cancellationToken);
+        using var response = await SendWithinAsync(request, CallTimeout, cancellationToken);
         if (response.IsSuccessStatusCode || response.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
             return;
@@ -481,8 +509,7 @@ public class AzureDomainAutomationService : IAzureDomainAutomationService
             })
         };
 
-        var client = _httpClientFactory.CreateClient();
-        using var response = await client.SendAsync(request, cancellationToken);
+        using var response = await SendWithinAsync(request, CallTimeout, cancellationToken);
         var body = await response.Content.ReadAsStringAsync(cancellationToken);
         if (!response.IsSuccessStatusCode)
         {

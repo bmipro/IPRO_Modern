@@ -14,7 +14,42 @@ public class SubscriptionBillingJob
         _logger = logger;
     }
 
+    // 683 (audit 2026-11-26, X05-02): one run at a time, and a tick that finds a run still going is skipped at once.
+    // The job asks PayPal once per subscription; with PayPal answering slowly a run outlasted the hour, Hangfire
+    // started another copy every hour, and after a few hours every background worker sat in a billing run while
+    // newsletters, e-cards and notices waited, and the copies worked the same due plan changes at once.
+    //
+    // Why not Hangfire's DisableConcurrentExecution, as the other jobs use: in this storage
+    // (Hangfire.Storage.MySql) the number given to it is both how long a second copy WAITS and how OLD a lock may be
+    // before it is treated as free. A short number would let the next hourly copy in beside a slow run; a long one
+    // makes each hourly copy hold a worker while it waits, which is the pile-up this is here to stop. A gate in
+    // the process waits for nothing. It covers one app instance, which is what runs the jobs today; two instances
+    // would run at most one copy each, never one more every hour.
+    // No automatic retries: every stage below already fails alone, and the next run is an hour away.
+    private static readonly SemaphoreSlim OneRunAtATime = new(1, 1);
+
+    // The gate this job uses (a test gives its own, so it never holds up another test's run).
+    internal SemaphoreSlim RunGate { get; init; } = OneRunAtATime;
+
+    [Hangfire.AutomaticRetry(Attempts = 0)]
     public async Task RunAsync()
+    {
+        if (!await RunGate.WaitAsync(0))
+        {
+            _logger.LogWarning("The hourly billing run was skipped: the run before it is still going. The next one is in an hour.");
+            return;
+        }
+        try
+        {
+            await RunStagesAsync();
+        }
+        finally
+        {
+            RunGate.Release();
+        }
+    }
+
+    private async Task RunStagesAsync()
     {
         // M19: every stage fails ALONE. An exception in one stage used to starve every stage
         // after it -- and kept starving them each hour for as long as the same failure recurred,

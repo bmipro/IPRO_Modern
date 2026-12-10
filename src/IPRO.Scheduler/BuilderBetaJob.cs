@@ -15,7 +15,9 @@ namespace IPRO.Scheduler;
 //   3. Passes and sessions over for a day are deleted (only their hashes were ever kept).
 // One run at a time: a run still erasing (30 seconds a call while the builder is down) is never joined
 // by the next one asking again for the same erasures.
-[Hangfire.DisableConcurrentExecution(timeoutInSeconds: 600)]
+// 683 (audit 2026-11-26, X05-05): by a gate in the process (OneRunAtATime, in DomainAutomationJob.cs), so a copy
+// that finds a run under way is skipped at once instead of holding a background worker for ten minutes, as it did
+// under Hangfire's DisableConcurrentExecution; the next run is ten minutes away and there are no retries.
 [Hangfire.AutomaticRetry(Attempts = 0)]
 public class BuilderBetaJob
 {
@@ -25,12 +27,40 @@ public class BuilderBetaJob
     private readonly IConfiguration _configuration;
     private readonly ILogger<BuilderBetaJob> _logger;
 
+    // The gate this run uses when a test gives one; otherwise the app's own for its database.
+    internal SemaphoreSlim? RunGate { get; init; }
+
+    // 683 (audit 2026-11-26, X04-01): the client the erase call is sent on. Program.cs sets it up to follow no
+    // redirect (AllowAutoRedirect = false, as the builder's own client to iPro): followed, a redirect would carry
+    // the shared key to whatever host it names (.NET drops only the Authorization header on the way).
+    public const string BuilderClientName = "builder-erase";
+    // The builder's answer is one short line of JSON; a page of anything else is not read past this.
+    internal const int MaxAnswerBytes = 64 * 1024;
+
     public BuilderBetaJob(IPRODbContext db, IBlobStorageService blob, IHttpClientFactory http, IConfiguration configuration, ILogger<BuilderBetaJob> logger)
     {
         _db = db; _blob = blob; _http = http; _configuration = configuration; _logger = logger;
     }
 
     public async Task RunAsync()
+    {
+        var gate = RunGate ?? OneRunAtATime.For("builder-beta", _db);
+        if (!await gate.WaitAsync(0))
+        {
+            _logger.LogWarning("The builder housekeeping run was skipped: the run before it is still going. The next one is in ten minutes.");
+            return;
+        }
+        try
+        {
+            await RunOnceAsync();
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task RunOnceAsync()
     {
         var now = DateTime.UtcNow;
         await EraseAsync(now);
@@ -44,6 +74,22 @@ public class BuilderBetaJob
     // 683 (audit 2026-11-26, W09-14): https anywhere; plain http only to this computer (a developer's own builder).
     public static bool SendsKeySafely(Uri builderAddress) =>
         builderAddress.Scheme == Uri.UriSchemeHttps || (builderAddress.Scheme == Uri.UriSchemeHttp && builderAddress.IsLoopback);
+
+    // 683 (X04-01): the builder's answer to an erasure it carried out: { "erased": true }.
+    internal static bool SaysErased(string body)
+    {
+        try
+        {
+            using var json = System.Text.Json.JsonDocument.Parse(body);
+            return json.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object
+                && json.RootElement.TryGetProperty("erased", out var erased)
+                && erased.ValueKind == System.Text.Json.JsonValueKind.True;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return false;
+        }
+    }
 
     private async Task EraseAsync(DateTime now)
     {
@@ -64,17 +110,24 @@ public class BuilderBetaJob
             return;
         }
 
-        using var client = _http.CreateClient();
+        using var client = _http.CreateClient(BuilderClientName);
         client.Timeout = TimeSpan.FromSeconds(30);
+        client.MaxResponseContentBufferSize = MaxAnswerBytes;
+        var eraseAddress = new Uri($"{baseUrl}/internal/erase");
         foreach (var erasure in owed)
         {
             string? error = null;
             try
             {
-                using var request = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/internal/erase") { Content = JsonContent.Create(new { tenant = erasure.Tenant }) };
+                using var request = new HttpRequestMessage(HttpMethod.Post, eraseAddress) { Content = JsonContent.Create(new { tenant = erasure.Tenant }) };
                 request.Headers.Add("X-Ipro-Service-Key", key);
                 using var response = await client.SendAsync(request);
-                if (!response.IsSuccessStatusCode) error = $"The builder answered {(int)response.StatusCode}.";
+                // 683 (X04-01): done only on the builder's own word: 200 from the address asked, saying erased = true
+                // (what it answers also for an adviser it holds nothing of). Any 2xx used to count, so a sign-in or
+                // parking page reached through a redirect recorded an erasure that never happened.
+                if (response.RequestMessage?.RequestUri is { } answeredBy && answeredBy != eraseAddress) error = "The builder's address answered with a redirect to another address; the erasure was not taken as done.";
+                else if (response.StatusCode != System.Net.HttpStatusCode.OK) error = $"The builder answered {(int)response.StatusCode}.";
+                else if (!SaysErased(await response.Content.ReadAsStringAsync())) error = "The builder answered 200 without saying the draft was erased.";
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {

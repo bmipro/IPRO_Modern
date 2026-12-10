@@ -204,7 +204,8 @@ public class Batch17SignInTests
         var withEmail = Regex.Matches(account, @"Log(Trace|Debug|Information|Warning|Error|Critical)\([^;]*\{Email\}")
             .Select(m => m.Value).ToList();
         Assert.Empty(withEmail);
-        Assert.Contains("logger.LogWarning(\"Password reset email was not sent to adviser {AgentId}: {Message}\", agentId, emailSent.Message);", account);
+        Assert.Contains("logger.LogWarning(\"Password reset email was not sent to adviser {AgentId}: {Message}\", agentId, emailSent.DetailOrMessage);",
+            TwoStep593.Read(@"src\IPRO.Web\Infrastructure\PasswordResetEmailJob.cs"));   // X05-07: the letter is sent by the stored job
         Assert.Contains("_logger.LogWarning(\"Registration welcome email was not sent to new adviser {AgentId}\", agent.Id);", account);
     }
 }

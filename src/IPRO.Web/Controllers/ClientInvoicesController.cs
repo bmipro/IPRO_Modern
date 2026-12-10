@@ -119,6 +119,16 @@ public class ClientInvoicesController : Controller
         _db.Entry(invoice).Property(i => i.UpdatedAt).OriginalValue = claimedAt;
         _db.Entry(invoice).Property(i => i.UpdatedAt).CurrentValue = claimedAt;
 
+        // 683 (X02-03): the hour's reminders for the account, InvoiceRemindersAnHour (each invoice already has its one a day). Asked
+        // once this press holds the invoice's day, so a double click costs one; a refusal gives the day back.
+        if (!await AdviserSendAllowances.TryTakeHourlyAsync(_db, AgentId, AdviserSendAllowances.InvoiceReminder,
+                AdviserSendAllowances.InvoiceRemindersAnHour, DateTime.UtcNow))
+        {
+            await ReleaseReminderClaimAsync(invoice.Id, claimedAt, heldReminderAt);
+            TempData["Error"] = AdviserSendAllowances.HourlyRefusal(AdviserSendAllowances.InvoiceRemindersAnHour, "invoice reminders");
+            return Back();
+        }
+
         EmailSendResult result;
         string subject;
         try
@@ -799,6 +809,30 @@ public class ClientInvoicesController : Controller
         if (invoice.Status == ClientInvoiceStatus.Void)
         {
             TempData["Error"] = $"{(invoice.DocumentType == ClientInvoiceDocumentType.Estimate ? "Estimate" : "Invoice")} {invoice.DocumentNumber} is void, so it was not emailed.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        // 683 (X02-03, the review of batch 31): the same document is not emailed to the same address again within
+        // two minutes of the last copy that went (the invoice's own email history says when: ClientInvoiceEmailLog).
+        // This is what keeps one person from being mailed over and over; asked before the hour's allowance, so a
+        // refused press costs none of it. A copy that failed, or one that went to an address since corrected, does
+        // not hold the next one back.
+        var sentTo = invoice.Client.Email.Length <= 200 ? invoice.Client.Email : invoice.Client.Email[..200];   // as the history keeps it
+        var lastCopyAt = await _db.ClientInvoiceEmails.AsNoTracking()
+            .Where(e => e.ClientInvoiceId == invoice.Id && e.Kind == ClientInvoiceEmailKind.Send && e.SentAt != null && e.ToEmail == sentTo)
+            .MaxAsync(e => e.SentAt);
+        if (AdviserSendAllowances.TooSoonForSameRecipient(lastCopyAt, DateTime.UtcNow))
+        {
+            TempData["Error"] = $"{(invoice.DocumentType == ClientInvoiceDocumentType.Estimate ? "Estimate" : "Invoice")} {invoice.DocumentNumber} was emailed to this client a moment ago. Please wait two minutes before sending it again.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        // 683 (X02-03): the hour's invoice and estimate emails for the account (InvoiceSendsAnHour), asked when one
+        // is about to go. A send the provider then refuses still counts.
+        if (!await AdviserSendAllowances.TryTakeHourlyAsync(_db, AgentId, AdviserSendAllowances.InvoiceSend,
+                AdviserSendAllowances.InvoiceSendsAnHour, DateTime.UtcNow))
+        {
+            TempData["Error"] = AdviserSendAllowances.HourlyRefusal(AdviserSendAllowances.InvoiceSendsAnHour, "invoices and estimates");
             return RedirectToAction(nameof(Details), new { id });
         }
 

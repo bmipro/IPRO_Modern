@@ -63,7 +63,7 @@ public class AzureEmailProviderTests
         var result = await service.SendDetailedAsync("a@example.com", "A", "s", "<p>x</p>");
         Assert.False(result.Success);
         Assert.True(result.IsTransient);
-        Assert.Contains("not configured", result.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("not configured", result.Detail, StringComparison.OrdinalIgnoreCase);   // X04-03: the adviser reads a plain sentence
     }
 
     [Theory]
@@ -149,8 +149,8 @@ public class AzureEmailProviderTests
             Assert.Contains("SendGridEmailService", program);
             Assert.Contains("Email:Provider", program);
         }
-        // And the default stays SendGrid so nothing flips until production config says so.
-        Assert.Equal("SendGrid", new EmailSettings().Provider);
+        // X06-13: the default is Azure, the provider production runs on; SendGrid was dropped.
+        Assert.Equal("Azure", new EmailSettings().Provider);
     }
 
     private static string FindRepoFile(string relative)

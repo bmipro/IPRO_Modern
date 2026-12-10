@@ -63,11 +63,14 @@ builder.Services.AddScoped<IEmailConsentService, EmailConsentService>();
 builder.Services.AddScoped<IWebsiteService, WebsiteService>();
 builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection("Email"));
 // Email provider switch (2026-08-30, TODO 431): "Azure" = Azure Communication Services,
-// anything else = the historical SendGrid implementation. Both classes stay registered-able so
+// "SendGrid" = the historical SendGrid implementation. Both classes stay registered-able so
 // a provider incident is a config flip (Email__Provider), not a deploy.
+// 683 (audit 2026-11-26, X06-13): it was "anything but Azure means SendGrid", so a mistyped value or an app
+// without the setting started cleanly and sent nothing. No value now means Azure, and in Production a value
+// that is neither does not start the app (EmailProviderChoice says which, and why).
 // 491: one gate per process paces every Azure send to the subscription's limits (EmailSettings).
 builder.Services.AddSingleton<EmailSendGate>();
-if (string.Equals(builder.Configuration["Email:Provider"], "Azure", StringComparison.OrdinalIgnoreCase))
+if (EmailProviderChoice.Resolve(builder.Configuration["Email:Provider"], builder.Environment.IsProduction()) == EmailProviderChoice.Azure)
 {
     builder.Services.AddScoped<IEmailService, AzureEmailService>();
 }

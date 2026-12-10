@@ -106,6 +106,18 @@ public class SupportController : Controller
             return View();
         }
 
+        // 683 (X02-03): twenty tickets and replies an hour for the account. Each one emails iPro's support mailbox,
+        // and nothing counted them. Asked before the ticket is saved, and only when that email is set up to go;
+        // the form comes back as typed.
+        if (SupportMailbox() != null && !await AdviserSendAllowances.TryTakeHourlyAsync(_db, AgentId,
+                AdviserSendAllowances.SupportMessage, AdviserSendAllowances.SupportMessagesAnHour, DateTime.UtcNow))
+        {
+            ModelState.AddModelError(string.Empty, SupportRefusal);
+            ViewBag.Subject = subject;
+            ViewBag.Message = message;
+            return View();
+        }
+
         var agent = await _db.AgentUsers.AsNoTracking().FirstOrDefaultAsync(a => a.Id == AgentId);
         var authorName = agent == null ? "Agent" : $"{agent.FirstName} {agent.LastName}".Trim();
 
@@ -159,6 +171,14 @@ public class SupportController : Controller
             return RedirectToAction(nameof(Details), new { id });
         }
 
+        // 683 (X02-03): counted with new tickets (Create), before the reply is saved.
+        if (SupportMailbox() != null && !await AdviserSendAllowances.TryTakeHourlyAsync(_db, AgentId,
+                AdviserSendAllowances.SupportMessage, AdviserSendAllowances.SupportMessagesAnHour, DateTime.UtcNow))
+        {
+            TempData["Error"] = SupportRefusal;
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
         var agent = await _db.AgentUsers.AsNoTracking().FirstOrDefaultAsync(a => a.Id == AgentId);
         var authorName = agent == null ? "Agent" : $"{agent.FirstName} {agent.LastName}".Trim();
 
@@ -200,10 +220,23 @@ public class SupportController : Controller
         return RedirectToAction(nameof(Details), new { id });
     }
 
-    private async Task NotifySupportAsync(SupportTicket ticket, AgentUser? agent, string body)
+    // 683 (X02-03): what a refused ticket or reply says. Nothing was saved, so it says so.
+    internal static readonly string SupportRefusal =
+        $"You have sent {AdviserSendAllowances.SupportMessagesAnHour} support messages in the last hour, which is the most one account can send in an hour. This one was not sent. Please try again in an hour or less.";
+
+    // Where a ticket's notice is emailed; null when no address is set up, and then nothing is sent or counted.
+    private string? SupportMailbox()
     {
         var supportEmail = _configuration["Support:NotificationEmail"];
-        if (string.IsNullOrWhiteSpace(supportEmail) || supportEmail.Contains("CHANGE_THIS", StringComparison.OrdinalIgnoreCase))
+        return string.IsNullOrWhiteSpace(supportEmail) || supportEmail.Contains("CHANGE_THIS", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : supportEmail;
+    }
+
+    private async Task NotifySupportAsync(SupportTicket ticket, AgentUser? agent, string body)
+    {
+        var supportEmail = SupportMailbox();
+        if (supportEmail == null)
         {
             return;
         }

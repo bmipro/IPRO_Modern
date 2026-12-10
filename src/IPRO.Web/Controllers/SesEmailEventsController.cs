@@ -51,6 +51,8 @@ public class SesEmailEventsController : Controller
         _logger = logger;
     }
 
+    internal const string MissDoor = "ses-email-events";
+
     [HttpPost]
     [IgnoreAntiforgeryToken]
     public async Task<IActionResult> Index()
@@ -58,13 +60,23 @@ public class SesEmailEventsController : Controller
         var ses = _settings.Ses;
         if (string.IsNullOrWhiteSpace(ses.EventSecret) || string.IsNullOrWhiteSpace(ses.EventTopicArn))
         {
-            _logger.LogWarning("Rejected an SES event call: Email:Ses:EventSecret or Email:Ses:EventTopicArn is not configured.");
+            // 683 (audit 2026-11-26, X02-05): said once in EndpointRateLimits.RefusalLogQuiet, not for every call.
+            if (EndpointRateLimits.FirstRefusalInQuietPeriod(MissDoor + " not-configured", DateTime.UtcNow))
+                _logger.LogWarning("Rejected an SES event call: Email:Ses:EventSecret or Email:Ses:EventTopicArn is not configured. (Said once an hour.)");
             return Unauthorized();
         }
         if (!FixedTimeEquals(Request.Query["secret"].ToString(), ses.EventSecret))
         {
-            _logger.LogWarning("Rejected an SES event call: the shared secret did not match.");
-            return Unauthorized();
+            // 683 (audit 2026-11-26, X02-05): as AzureEmailEventsController. A wrong secret is logged once per address
+            // in EndpointRateLimits.RefusalLogQuiet, and past MissLimit.WrongSecretsAMinute from one address the
+            // answer is 429. A call with the right secret never comes here (Amazon SNS delivers from shared
+            // addresses, in bursts), so it is never counted or refused.
+            var now = DateTime.UtcNow;
+            var visitor = MissLimit.KeyFor(MissDoor, HttpContext);
+            var over = MissLimit.Miss(visitor, MissLimit.WrongSecretsAMinute, now);
+            if (EndpointRateLimits.FirstRefusalInQuietPeriod(visitor, now))
+                _logger.LogWarning("Rejected an SES event call from {Visitor}: the shared secret did not match. (Further ones from this address are not logged for an hour.)", IPRO.Utility.RateLimitVisitor.Key(HttpContext));
+            return over ? MissLimit.Refused(Response) : Unauthorized();
         }
 
         string body;

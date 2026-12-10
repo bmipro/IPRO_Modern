@@ -161,6 +161,15 @@ public class TestimonialsController : Controller
             return RedirectToAction("Details", "Clients", new { id = clientId });
         }
 
+        // 683 (X02-03): sixty requests an hour for the account, asked when an email is about to go. A send the
+        // provider then refuses still counts.
+        if (!await AdviserSendAllowances.TryTakeHourlyAsync(_db, AgentId, AdviserSendAllowances.TestimonialRequest,
+                AdviserSendAllowances.TestimonialRequestsAnHour, DateTime.UtcNow))
+        {
+            TempData["Error"] = AdviserSendAllowances.HourlyRefusal(AdviserSendAllowances.TestimonialRequestsAnHour, "testimonial requests");
+            return RedirectToAction("Details", "Clients", new { id = clientId });
+        }
+
         var submission = await _db.TestimonialSubmissions.FirstOrDefaultAsync(t =>
             t.ClientId == clientId && t.AgentUserId == AgentId && t.Status == TestimonialStatus.Pending && t.Body == "");
         if (submission == null)
@@ -239,6 +248,13 @@ public class TestimonialsController : Controller
         if (lastAsked.HasValue && DateTime.UtcNow - lastAsked.Value < GoogleReviews.RepeatGap)
         {
             TempData["Warning"] = $"{client.FirstName} was asked for a Google review less than a day ago, so it was not sent again.";
+            return back;
+        }
+        // 683 (X02-03): the same shape as the testimonial request, with its own sixty an hour for the account.
+        if (!await AdviserSendAllowances.TryTakeHourlyAsync(_db, AgentId, AdviserSendAllowances.GoogleReviewRequest,
+                AdviserSendAllowances.GoogleReviewRequestsAnHour, DateTime.UtcNow))
+        {
+            TempData["Error"] = AdviserSendAllowances.HourlyRefusal(AdviserSendAllowances.GoogleReviewRequestsAnHour, "Google review requests");
             return back;
         }
 

@@ -1055,7 +1055,10 @@ public class BuilderBeta585Tests
             Assert.Equal("https://builder.example.test/internal/erase", request.RequestUri!.ToString());
             LastKey = request.Headers.GetValues("X-Ipro-Service-Key").Single();
             LastBody = await request.Content!.ReadAsStringAsync(cancellationToken);
-            return new HttpResponseMessage(Status);
+            return new HttpResponseMessage(Status)
+            {
+                Content = new StringContent("{\"erased\":true}", System.Text.Encoding.UTF8, "application/json")   // X04-01
+            };
         }
     }
 

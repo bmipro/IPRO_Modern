@@ -123,6 +123,15 @@ public class ThirteenthBatch683GTests
         Assert.IsType<NotFoundResult>(await ActivatePageAsync(testDb, token));
     }
 
+    // 683 (X02-03): the same client is not emailed an invitation twice within two minutes, so a test that resends
+    // moves the last invitation's time back, as if the adviser pressed Resend later.
+    private static async Task AWhileAfterTheInviteAsync(TestDatabase testDb, int clientId)
+    {
+        await using var db = testDb.CreateContext();
+        await db.Clients.Where(c => c.Id == clientId)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.PortalInviteEmailedAt, DateTime.UtcNow.AddMinutes(-10)));
+    }
+
     [Fact]
     public async Task The_activation_link_is_shown_once_after_Invite_and_after_Resend_and_Resend_ends_the_earlier_link()
     {
@@ -146,6 +155,7 @@ public class ThirteenthBatch683GTests
         Assert.Null(await ShownLinkAsync(testDb, agentId, browser, clientId));
 
         // Resend: a new link, shown once; the earlier link stops working.
+        await AWhileAfterTheInviteAsync(testDb, clientId);   // X02-03: one client is not invited twice in two minutes
         await AsAdviserAsync(testDb, agentId, browser, email, c => c.InvitePortal(clientId));
         var secondToken = TokenIn(email.Sent.Last().Html);
         Assert.NotEqual(firstToken, secondToken);
@@ -156,6 +166,7 @@ public class ThirteenthBatch683GTests
 
         // A link made for one client is never shown on another client's page, and opening that other page
         // first (a second tab) does not use it up: the client's own page still shows it, once.
+        await AWhileAfterTheInviteAsync(testDb, clientId);
         await AsAdviserAsync(testDb, agentId, browser, email, c => c.InvitePortal(clientId));
         var thirdToken = TokenIn(email.Sent.Last().Html);
         Assert.Null(await ShownLinkAsync(testDb, agentId, browser, otherClientId));

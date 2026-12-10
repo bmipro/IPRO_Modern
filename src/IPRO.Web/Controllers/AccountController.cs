@@ -136,24 +136,12 @@ public class AccountController : Controller
             var issued = await _agents.InitiatePasswordResetAsync(email);
             if (issued != null)
             {
-                var agent = issued.Agent;
-                var resetUrl = $"{PortalUrlHelper.GetAgentPortalBaseUrl(_configuration)}/Account/ResetPassword?token={System.Net.WebUtility.UrlEncode(issued.Token)}";
-                var fullName = $"{agent.FirstName} {agent.LastName}".Trim();
-                var html = $"""
-                    <div style="font-family:Arial,sans-serif;max-width:640px;margin:auto;color:#17223a">
-                      <div style="padding:22px;background:#193f82;color:white"><h1 style="margin:0;font-size:24px">IPRO Advisers</h1></div>
-                      <div style="padding:24px;border:1px solid #dce4ef;border-top:0">
-                        <p>Hi {System.Net.WebUtility.HtmlEncode(fullName)},</p>
-                        <p>We received a request to reset your IPRO Advisers password. This link expires in 1 hour.</p>
-                        <p><a href="{resetUrl}" style="display:inline-block;padding:11px 18px;background:#193f82;color:white;text-decoration:none;border-radius:6px">Reset My Password</a></p>
-                        <p>If you didn't request this, you can safely ignore this email.</p>
-                      </div>
-                    </div>
-                    """;
-                // Fired without awaiting so the response time is identical whether or not the
-                // account exists - awaiting it here would leak account existence via timing even
-                // though the response body is the same either way.
-                QueuePasswordResetEmail(agent.Id, agent.Email, fullName, html);
+                // Not awaited: the answer comes at the same time whether or not the account exists; waiting for the send
+                // here would tell the two apart by timing even though the page is the same either way.
+                // X05-07: stored as a job first (one quick write, inside the fixed answer time below), so a restart
+                // before the send does not lose the email. The letter itself is written where it is sent
+                // (PasswordResetEmailJob.SendAsync).
+                QueuePasswordResetEmail(issued.Agent.Id, issued.Token);
             }
         }
 
@@ -167,22 +155,25 @@ public class AccountController : Controller
 
     // 683 (audit 2026-11-26, W01-24): the log names the adviser by id, never by email address; the sign-in lock and
     // the two-step code already do, and a log line stays in the container log and Application Insights.
-    private void QueuePasswordResetEmail(int agentId, string toEmail, string fullName, string html)
+    // X05-07: the email was sent from a task nobody waited for, so a deploy, a recycle or a crash before it finished
+    // dropped it with no retry, after the page had said it was on its way. It is now a Hangfire job
+    // (PasswordResetEmailJob), stored before the answer, as TwoStepNotices.Queue does for the security notices. Where no
+    // job can be stored (no job client, an instance with no job server, or the store failed) it is sent in the
+    // background as before rather than not at all.
+    private void QueuePasswordResetEmail(int agentId, string token)
     {
+        if (TryEnqueuePasswordResetEmail(agentId, token)) return;
         _ = Task.Run(async () =>
         {
             try
             {
                 using var scope = _scopeFactory.CreateScope();
-                var email = scope.ServiceProvider.GetRequiredService<IEmailService>();
-                var logger = scope.ServiceProvider.GetRequiredService<ILogger<AccountController>>();
+                var services = scope.ServiceProvider;
+                var logger = services.GetRequiredService<ILogger<AccountController>>();
                 try
                 {
-                    var emailSent = await email.SendDetailedAsync(toEmail, fullName, "Reset your IPRO Advisers password", html);
-                    if (!emailSent.Success)
-                    {
-                        logger.LogWarning("Password reset email was not sent to adviser {AgentId}: {Message}", agentId, emailSent.Message);
-                    }
+                    await PasswordResetEmailJob.SendAsync(services.GetRequiredService<IPRODbContext>(), services.GetRequiredService<IEmailService>(),
+                        services.GetRequiredService<IConfiguration>(), logger, agentId, token, DateTime.UtcNow);
                 }
                 catch (Exception ex)
                 {
@@ -197,6 +188,39 @@ public class AccountController : Controller
                 // than swallow it.
             }
         });
+    }
+
+    // X05-07: true when the email is stored as a job. As TwoStepNotices.TryEnqueue: an instance with
+    // Jobs:RecurringDisabled runs no job server, so a job stored there may wait for another instance or for nobody; it
+    // sends in the background instead. The job's arguments are kept in the job tables and shown on the Hangfire
+    // dashboard, and the database holds only the SHA-256 of a reset token (D03-04), so the token goes into the job sealed
+    // with Data Protection; with nothing to seal it with, no job is stored.
+    private bool TryEnqueuePasswordResetEmail(int agentId, string token)
+    {
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var services = scope.ServiceProvider;
+            if (services.GetService<IConfiguration>()?.GetValue<bool>("Jobs:RecurringDisabled") == true) return false;
+            var jobs = services.GetService<Hangfire.IBackgroundJobClient>();
+            var protection = services.GetService<IDataProtectionProvider>();
+            if (jobs == null || protection == null) return false;
+            var sealedToken = protection.CreateProtector(PasswordResetEmailJob.TokenPurpose).Protect(token);
+            Hangfire.BackgroundJobClientExtensions.Enqueue<PasswordResetEmailJob>(jobs, job => job.RunAsync(agentId, sealedToken));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            try
+            {
+                _logger.LogWarning(ex, "Password reset email for adviser {AgentId} could not be stored as a job; it is sent in the background", agentId);
+            }
+            catch
+            {
+                // Nothing to log with; the background send still goes.
+            }
+            return false;
+        }
     }
 
     [HttpGet]
@@ -363,6 +387,15 @@ public class AccountController : Controller
             submittedPackage = await _uow.BillingRules.FirstOrDefaultAsync(p => p.Id == model.PackageId && p.IsActive);
             if (submittedPackage == null)
             {
+                ModelState.AddModelError("", "Please choose an active package.");
+            }
+            // X02-04: a hidden test package (the QA daily-billing clones) is for PayPal's sandbox only. It was only left
+            // out of the lists, so its id posted straight to this form opened an account on it where PayPal is live, and
+            // the revenue reports leave such a package's invoices out. Refused with the sentence an inactive package gets.
+            // Read as PayPalSettings reads it: no setting means sandbox.
+            else if (submittedPackage.IsHiddenTestPackage && !_configuration.GetValue("PayPal:IsSandbox", true))
+            {
+                submittedPackage = null;
                 ModelState.AddModelError("", "Please choose an active package.");
             }
             else if (submittedPackage.IsTrialPackage)

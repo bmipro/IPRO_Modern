@@ -114,6 +114,15 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
             return BillingChangeResult.Failed("That package is invitation-only. Please choose one of our regular packages.");
         }
 
+        // 683 (audit 2026-11-26, X02-04): the hidden QA packages (QaDailyBillingPackageSeeder) are for PayPal's sandbox
+        // only. They are left out of every list, but their id could still be posted here, and a payment on one would
+        // be missing from the revenue reports, which leave these packages out. In sandbox mode they work as before.
+        if (requestedPackage.IsHiddenTestPackage && !_settings.IsSandbox)
+        {
+            _logger.LogWarning("Rejected subscribe for agent {AgentId}: package {PackageId} is a hidden test package and PayPal is live.", userId, requestedPackage.Id);
+            return BillingChangeResult.Failed("We could not activate that subscription. Please choose an active package.");
+        }
+
         // The period arrives straight from a POST body and was never validated (2026-08-14
         // ultra-audit). Quarterly is the sharp edge: the Super Admin package form hard-forces
         // QuarterlyPrice to 0 while GetPayPalPlanId(Quarterly) returns the MONTHLY plan id, so
@@ -3612,7 +3621,7 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
                 AgentUserId = agent.Id,
                 Module = "Billing",
                 Action = "InvoiceEmailFailed",
-                Description = $"Invoice:{invoiceId}:Email:{agent.Email}:Reason:{sendResult.Message}",
+                Description = $"Invoice:{invoiceId}:Email:{agent.Email}:Reason:{sendResult.DetailOrMessage}",
                 CreatedAt = DateTime.UtcNow
             });
             await _uow.SaveChangesAsync();
@@ -4911,7 +4920,10 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         {
             ["grant_type"] = "client_credentials"
         });
-        using var response = await client.PostAsync($"{_settings.BaseUrl}/v1/oauth2/token", content);
+        // 683 (audit 2026-11-26, X05-02, X05-04): the token request has an end too (it had HttpClient's 100 seconds),
+        // and it is held under the shared token's gate, so every PayPal call in the app waited behind a slow one.
+        using var response = await SendWithTimeoutAsync(
+            token => client.PostAsync($"{_settings.BaseUrl}/v1/oauth2/token", content, token), TokenTimeout, CancellationToken.None);
         var json = await response.Content.ReadAsStringAsync();
         if (!response.IsSuccessStatusCode)
         {
@@ -4948,6 +4960,15 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
             return false;
         }
 
+        // 683 (audit 2026-11-26, X02-02): what cannot be PayPal's own notice is refused here, before iPro spends a
+        // PayPal call of its own on it. Anyone can post to /billing/webhook, and five made-up headers were enough to
+        // make iPro ask PayPal, with its own token, to check them.
+        if (WebhookHeaderProblem(headers) is { } headerProblem)
+        {
+            _logger.LogWarning("A notice posted to the PayPal webhook was refused without asking PayPal: {Reason}.", headerProblem);
+            return false;
+        }
+
         var accessToken = await GetPayPalAccessTokenAsync();
         var client = CreatePayPalClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
@@ -4975,6 +4996,38 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
         using var verification = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         return verification.RootElement.TryGetProperty("verification_status", out var status) &&
             status.GetString()?.Equals("SUCCESS", StringComparison.OrdinalIgnoreCase) == true;
+    }
+
+    // X02-02: why these headers cannot be from PayPal, or null when they can. Only what PayPal documents is relied on:
+    //  - the certificate address is https on paypal.com or a name under it (PayPal's own examples are
+    //    api.paypal.com and api.sandbox.paypal.com, both under it, so the sandbox passes the same rule);
+    //  - the algorithm is SHA256withRSA, the only one PayPal's documentation names;
+    //  - the transmission time reads as a date and time (PayPal sends RFC 3339, "2024-05-16T05:19:23Z").
+    // The AGE of the time is deliberately not judged: PayPal sends a notice again for three days, a notice can be
+    // sent again by hand from its dashboard later still, and its documentation does not say whether a notice sent
+    // again carries the first time or a new one. Refusing an old time could refuse a genuine payment notice, and it
+    // would stop nobody, because a stranger writes the header themselves.
+    internal static string? WebhookHeaderProblem(PayPalWebhookHeaders headers)
+    {
+        if (!Uri.TryCreate(headers.CertificateUrl?.Trim(), UriKind.Absolute, out var certificate) ||
+            certificate.Scheme != Uri.UriSchemeHttps ||
+            !(certificate.Host.Equals("paypal.com", StringComparison.OrdinalIgnoreCase) ||
+              certificate.Host.EndsWith(".paypal.com", StringComparison.OrdinalIgnoreCase)))
+        {
+            return "the certificate address is not https on paypal.com";
+        }
+
+        if (!string.Equals(headers.AuthenticationAlgorithm?.Trim(), "SHA256withRSA", StringComparison.OrdinalIgnoreCase))
+        {
+            return "the signature algorithm is not SHA256withRSA";
+        }
+
+        if (!DateTimeOffset.TryParse(headers.TransmissionTime?.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _))
+        {
+            return "the transmission time is not a date and time";
+        }
+
+        return null;
     }
 
     private bool HasPayPalSettings()

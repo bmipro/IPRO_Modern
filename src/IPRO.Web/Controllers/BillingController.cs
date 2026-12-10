@@ -336,6 +336,16 @@ public class BillingController : Controller
     [AllowAnonymous, HttpPost("/billing/webhook")]
     public async Task<IActionResult> Webhook()
     {
+        // 683 (the sweeps of 2026-12-10, X02-02): a post PayPal does not vouch for is counted per address, and past
+        // MissLimit.WrongSecretsAMinute in a minute that address is answered 429 before anything is read or PayPal is
+        // asked. A genuine notice is never counted, so PayPal's own addresses are never refused. (A stranger who
+        // copies the header shapes from PayPal's documentation passes the cheap checks in the billing service and
+        // would otherwise cost one signed call to PayPal per post.)
+        var notAddressed = HttpContext.Connection.RemoteIpAddress == null;   // nothing to count per address
+        var visitor = IPRO.Web.Infrastructure.MissLimit.KeyFor(WebhookDoor, HttpContext);
+        if (!notAddressed && IPRO.Web.Infrastructure.MissLimit.IsOver(visitor, IPRO.Web.Infrastructure.MissLimit.WrongSecretsAMinute, DateTime.UtcNow))
+            return IPRO.Web.Infrastructure.MissLimit.Refused(Response);
+
         string payload;
         try
         {
@@ -396,6 +406,10 @@ public class BillingController : Controller
         };
 
         var handled = await _billing.HandleWebhookAsync(eventType, payload, headers, amount);
+        if (!handled && !notAddressed)
+            IPRO.Web.Infrastructure.MissLimit.Miss(visitor, IPRO.Web.Infrastructure.MissLimit.WrongSecretsAMinute, DateTime.UtcNow);
         return handled ? Ok() : Unauthorized();
     }
+
+    internal const string WebhookDoor = "paypal-webhook";
 }

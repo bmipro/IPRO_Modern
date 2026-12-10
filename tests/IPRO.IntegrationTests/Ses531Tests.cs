@@ -168,7 +168,7 @@ public class Ses531Tests
         var rejected = SesEmailService.Classify(new MessageRejectedException("Email address is not verified."));
         Assert.False(rejected.Success);
         Assert.False(rejected.IsTransient);                                   // retrying the same send is spam
-        Assert.Contains("Email address is not verified.", rejected.Message);
+        Assert.Contains("Email address is not verified.", rejected.Detail);   // X04-03: Amazon's words stay in the detail
         Assert.False(SesEmailService.Classify(new BadRequestException("bad")).IsTransient);
     }
 

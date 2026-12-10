@@ -45,18 +45,22 @@ public class AzureEmailService : IEmailService
         {
             if (!IsConfigured())
             {
-                _logger.LogWarning("Azure email is not configured. Email to {Email} was not sent.", toEmail);
-                return EmailSendResult.FailedTransient("Azure email is not configured. Check Email__AzureCommunicationConnectionString in Azure app settings.");
+                // 683 (audit 2026-11-26, X04-02): no recipient address in a Warning or Error line (EmailSendText.Recipient).
+                // X04-03: the adviser reads a plain sentence; the setting to check is in Detail, for logs and SuperAdmin.
+                _logger.LogWarning("Azure email is not configured. Email to {Recipient} was not sent.", EmailSendText.Recipient(toEmail, customArgs));
+                return EmailSendResult.FailedTransient(EmailSendText.NotAvailable, "Azure email is not configured. Check Email__AzureCommunicationConnectionString in Azure app settings.");
             }
 
             if (string.IsNullOrWhiteSpace(_settings.FromEmail))
             {
-                return EmailSendResult.FailedTransient("Sender email is missing. Check Email__FromEmail in Azure app settings.");
+                // X04-03: logged here, because the sentence the caller gets no longer says what is missing.
+                _logger.LogWarning("The sender email is missing (Email__FromEmail). Email to {Recipient} was not sent.", EmailSendText.Recipient(toEmail, customArgs));
+                return EmailSendResult.FailedTransient(EmailSendText.NotAvailable, "Sender email is missing. Check Email__FromEmail in Azure app settings.");
             }
 
             if (string.IsNullOrWhiteSpace(toEmail))
             {
-                return EmailSendResult.Failed("Recipient email is missing.");
+                return EmailSendResult.Failed(EmailSendText.NoRecipient);
             }
 
             var message = BuildMessage(new[] { new EmailRecipient(toEmail, toName) }, subject, htmlBody, textBody);
@@ -102,8 +106,8 @@ public class AzureEmailService : IEmailService
             var deferred = await _gate.TryWaitForSlotAsync(EmailSendGate.IsBulk(customArgs), MaxSlotWait);
             if (deferred is { } wait)
             {
-                _logger.LogInformation("Azure email to {Email} deferred: no send slot within {Bound}s, the next opens in about {Wait}.",
-                    toEmail, MaxSlotWait.TotalSeconds, wait);
+                _logger.LogInformation("Azure email to {Recipient} deferred: no send slot within {Bound}s, the next opens in about {Wait}.",
+                    EmailSendText.Recipient(toEmail, customArgs), MaxSlotWait.TotalSeconds, wait);
                 return EmailSendResult.Deferred(wait);
             }
 
@@ -115,20 +119,24 @@ public class AzureEmailService : IEmailService
         }
         catch (RequestFailedException ex)
         {
-            _logger.LogWarning(ex, "Azure email rejected send to {Email}. Status: {Status}", toEmail, ex.Status);
+            // 683 (X04-02): the send is named by its masked address and its ids, never by the address.
+            _logger.LogWarning(ex, "Azure email rejected send to {Recipient}. Status: {Status}", EmailSendText.Recipient(toEmail, customArgs), ex.Status);
             // 491: a 429 that got past the gate holds every send for the provider's Retry-After (a
             // minute when it does not say), so the next hundred attempts are not a hundred more 429s.
             if (ex.Status == 429) _gate.ReportThrottled(RetryAfter(ex));
-            var failureMessage = $"Azure email rejected the send. Status: {ex.Status}. {Summarize(ex.Message)}";
-            return ex.Status is 429 or 401 or 403 || ex.Status >= 500 || ex.Status == 0 || IsSenderLevelRejection(ex)
-                ? EmailSendResult.FailedTransient(failureMessage)
-                : EmailSendResult.Failed(failureMessage);
+            // 683 (X04-03): Azure's own answer is the Detail; the adviser's sentence goes by the kind of failure.
+            var detail = $"Azure email rejected the send. Status: {ex.Status}. {Summarize(ex.Message)}";
+            if (ex.Status == 429) return EmailSendResult.FailedTransient(EmailSendText.Busy, detail);
+            if (ex.Status is 401 or 403 || IsSenderLevelRejection(ex)) return EmailSendResult.FailedTransient(EmailSendText.NotAvailable, detail);
+            return ex.Status >= 500 || ex.Status == 0
+                ? EmailSendResult.FailedTransient(EmailSendText.NoAnswer, detail)
+                : EmailSendResult.Failed(EmailSendText.Refused, detail);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to send email to {Email}", toEmail);
+            _logger.LogError(ex, "Failed to send email to {Recipient}", EmailSendText.Recipient(toEmail, customArgs));
             // The HTTP conversation itself failed (timeout, DNS, socket): outcome unknown, retryable.
-            return EmailSendResult.FailedTransient($"Email send failed: {ex.Message}");
+            return EmailSendResult.FailedTransient(EmailSendText.NoAnswer, $"Email send failed: {Summarize(ex.Message)}");
         }
     }
 
@@ -165,8 +173,8 @@ public class AzureEmailService : IEmailService
                     var deferred = await _gate.TryWaitForSlotAsync(bulk: false, MaxSlotWait);
                     if (deferred is { } wait)
                     {
-                        _logger.LogWarning("Bulk email stopped before {Email}: no send slot within {Bound}s (the next opens in about {Wait}); {Sent} of {Count} sent.",
-                            recipient.Email, MaxSlotWait.TotalSeconds, wait, sent, recipientList.Count);
+                        _logger.LogWarning("Bulk email stopped before {Recipient}: no send slot within {Bound}s (the next opens in about {Wait}); {Sent} of {Count} sent.",
+                            EmailSendText.Recipient(recipient.Email), MaxSlotWait.TotalSeconds, wait, sent, recipientList.Count);   // 683 (X04-02)
                         allSent = false;
                         break;
                     }
@@ -177,7 +185,7 @@ public class AzureEmailService : IEmailService
                 catch (RequestFailedException ex)
                 {
                     if (ex.Status == 429) _gate.ReportThrottled(RetryAfter(ex));
-                    _logger.LogError(ex, "Bulk email to {Email} failed; continuing with the rest of the batch.", recipient.Email);
+                    _logger.LogError(ex, "Bulk email to {Recipient} failed; continuing with the rest of the batch.", EmailSendText.Recipient(recipient.Email));   // 683 (X04-02)
                     allSent = false;
                 }
                 catch (Exception ex)
@@ -185,7 +193,7 @@ public class AzureEmailService : IEmailService
                     // One bad address must not silently swallow the batch, nor abort the rest:
                     // the remaining recipients still get their copy and the caller still learns
                     // the batch was not fully delivered.
-                    _logger.LogError(ex, "Bulk email to {Email} failed; continuing with the rest of the batch.", recipient.Email);
+                    _logger.LogError(ex, "Bulk email to {Recipient} failed; continuing with the rest of the batch.", EmailSendText.Recipient(recipient.Email));
                     allSent = false;
                 }
             }
@@ -203,14 +211,15 @@ public class AzureEmailService : IEmailService
         // Provider-hosted templates were a SendGrid feature this product never adopted (zero
         // callers when the migration happened); every email body is built in our own code. Honest
         // failure beats a silent pretend-send if a caller ever appears.
-        _logger.LogWarning("SendTemplateAsync is not supported by the Azure email provider (template {TemplateId} to {Email} was not sent). Build the body in code and use SendAsync.", templateId, toEmail);
+        _logger.LogWarning("SendTemplateAsync is not supported by the Azure email provider (template {TemplateId} to {Recipient} was not sent). Build the body in code and use SendAsync.", templateId, EmailSendText.Recipient(toEmail));   // 683 (X04-02)
         return Task.FromResult(false);
     }
 
     private EmailMessage BuildMessage(IEnumerable<EmailRecipient> recipients, string subject, string htmlBody, string? textBody)
     {
         // 542: a plain-text part beside the HTML -- the caller's, or one read out of the HTML.
-        var content = new EmailContent(subject) { Html = htmlBody, PlainText = IPRO.Entities.EmailPlainText.Ensure(textBody, htmlBody) };
+        // 683 (audit 2026-11-26, X03-01): the subject on one line, with no control characters (EmailSendText.CleanSubject).
+        var content = new EmailContent(EmailSendText.CleanSubject(subject)) { Html = htmlBody, PlainText = IPRO.Entities.EmailPlainText.Ensure(textBody, htmlBody) };
         var to = recipients.Select(r => new EmailAddress(r.Email, r.Name)).ToList();
         return new EmailMessage(_settings.FromEmail, new EmailRecipients(to), content);
     }

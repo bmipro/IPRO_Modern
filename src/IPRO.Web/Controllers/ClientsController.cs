@@ -211,6 +211,26 @@ public class ClientsController : Controller
             return RedirectToAction(nameof(Details), new { id });
         }
 
+        // 683 (X02-03, the review of batch 31): one client is not emailed an invitation again within two minutes of
+        // the last one that went (PortalInviteEmailedAt is written only when the provider took the email). This is
+        // what keeps one person from being mailed over and over; asked before the hour's allowance, so a refused
+        // press costs none of it, and before the token is replaced, so the invitation already sent still works.
+        if (AdviserSendAllowances.TooSoonForSameRecipient(client.PortalInviteEmailedAt, DateTime.UtcNow))
+        {
+            TempData["Error"] = InvitedAMomentAgo;
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        // 683 (X02-03): the hour's invitations for the account (PortalInvitesAnHour). Asked here, when an email is
+        // about to go and before the token is replaced, so a refused press leaves the invitation already sent
+        // working. A send the provider then refuses still counts: it was a request to the provider all the same.
+        if (!await AdviserSendAllowances.TryTakeHourlyAsync(_db, AgentId, AdviserSendAllowances.PortalInvite,
+                AdviserSendAllowances.PortalInvitesAnHour, DateTime.UtcNow))
+        {
+            TempData["Error"] = AdviserSendAllowances.HourlyRefusal(AdviserSendAllowances.PortalInvitesAnHour, "portal invitations");
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
         // 683 (audit 2026-11-26, D03-04): the row keeps the token's SHA-256 only; the token itself goes in
         // the email and, once, on the page that follows. A new invitation ends the one before it.
         var inviteToken = IPRO.Business.Services.AccountLinkTokens.New();
@@ -251,6 +271,8 @@ public class ClientsController : Controller
         TempData["Success"] = $"Portal invite sent to {client.Email}.";
         return RedirectToAction(nameof(Details), new { id });
     }
+
+    internal const string InvitedAMomentAgo = "An invitation was emailed to this client a moment ago. Please wait two minutes before sending another.";
 
     private static string Clip(string? value, int max) =>
         string.IsNullOrEmpty(value) ? string.Empty : value.Length <= max ? value : value[..max];
@@ -563,6 +585,18 @@ public class ClientsController : Controller
         NormalizeClient(model);
         ClearOptionalClientModelState();
         ValidateClient(model);
+        // 683 (X05-01): the address is looked up, the limit counted and the contact saved in one transaction, behind
+        // the account's contact lock (LockContactsAsync): two posts of this form at once (a double click) both found
+        // no such address and both saved, two rows for one person. Leaving without the commit undoes nothing but the lock.
+        await using var adding = await _db.Database.BeginTransactionAsync();
+        if (!await TryLockContactsAsync(adding))
+        {
+            // The form comes back as typed, with the sentence at its top; nothing was saved.
+            ModelState.AddModelError("", ContactsBusyOnSave);
+            ViewBag.ContactLimit = await GetContactLimitStatusAsync();
+            await LoadAccountTypesAsync(categoryIds);
+            return View(model);
+        }
         await ValidateUniqueEmailAsync(model.Email);
         var limitStatus = await GetContactLimitStatusAsync();
         if (!limitStatus.CanAdd)
@@ -589,6 +623,7 @@ public class ClientsController : Controller
         await ApplyCategoriesAsync(client, categoryIds);
         await _db.Clients.AddAsync(client);
         await _db.SaveChangesAsync();
+        await adding.CommitAsync();
 
         TempData["Success"] = $"{client.FirstName} {client.LastName} added successfully.";
         if (keptOptOut) TempData["Warning"] = EmailOptOut.ReasonOf(client) == EmailOptOutReason.Bounced
@@ -626,6 +661,17 @@ public class ClientsController : Controller
         if (ClientCountries.MeansCanada(model.Country)) model.Province = ClientCountries.ProvinceFor(model.Province, client.Country);
         ClearOptionalClientModelState();
         ValidateClient(model);
+        // 683 (X05-01): as on Create, the address check and the save are one transaction behind the account's contact
+        // lock, so two edits (or an edit and a new contact) cannot both take one address.
+        await using var saving = await _db.Database.BeginTransactionAsync();
+        if (!await TryLockContactsAsync(saving))
+        {
+            // The form comes back as typed, with the sentence at its top; the stored contact is untouched.
+            ModelState.AddModelError("", ContactsBusyOnSave);
+            await LoadAccountTypesAsync(categoryIds);
+            ViewBag.InvoicingAccess = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.ClientInvoicing);   // TODO 707 (4)
+            return View(model);
+        }
         await ValidateUniqueEmailAsync(model.Email, client.Id);
         if (!ModelState.IsValid)
         {
@@ -656,6 +702,7 @@ public class ClientsController : Controller
         client.Categories.Clear();
         await ApplyCategoriesAsync(client, categoryIds);
         await _db.SaveChangesAsync();
+        await saving.CommitAsync();
 
         TempData["Success"] = bounceLifted && !keptOptOut
             ? "Client updated. The address that bounced has been replaced, so email to this client is switched back on."
@@ -984,7 +1031,7 @@ public class ClientsController : Controller
 
         if (!string.IsNullOrWhiteSpace(followUp.GoogleEventId))
         {
-            await TryDeleteGoogleEventAsync(followUp.GoogleEventId);
+            await TryDeleteGoogleEventAsync(followUp.Id, followUp.GoogleEventId);
         }
 
         _db.ClientFollowUps.Remove(followUp);
@@ -1027,6 +1074,17 @@ public class ClientsController : Controller
         if (result.Messages.Contains(ContactImporter.NoEmailColumnMessage))
         {
             TempData["Error"] = ContactImporter.NoEmailColumnMessage;
+            return RedirectToAction(nameof(Index));
+        }
+        // 683 (X05-01): from here to the save is one transaction behind the account's contact lock. Two imports at
+        // once (a double click on Import Now) both read the list of addresses before either had saved, and each
+        // stored the whole file: every contact twice, mailed twice, and an unsubscribe stopped one row of the two.
+        // The second import now waits for the first and finds its rows already there. The file is read before this
+        // (above), so the lock is held for the count, the comparison and the save only.
+        await using var importing = await _db.Database.BeginTransactionAsync();
+        if (!await TryLockContactsAsync(importing))
+        {
+            TempData["Error"] = ContactsBusyOnImport;
             return RedirectToAction(nameof(Index));
         }
         var limitStatus = await GetContactLimitStatusAsync();
@@ -1114,6 +1172,7 @@ public class ClientsController : Controller
             await _db.Clients.AddRangeAsync(toImport);
             await _db.SaveChangesAsync();
         }
+        await importing.CommitAsync();
 
         var limitNote = limitStatus.IsUnlimited ? "" : $" Package limit remaining after import: {Math.Max(0, remainingSlots - toImport.Count)}.";
         var tooLongNote = tooLong == 0 ? "" : $" {tooLong} left out because a value is too long for its field (the first: {firstTooLong}) Shorten it in the file and import again.";
@@ -1285,6 +1344,52 @@ public class ClientsController : Controller
         }
     }
 
+    // 683 (X05-01): inside the caller's transaction, the account's own row is locked (as TeamController.LockSeatsAsync
+    // does for seats), so two of the requests that take it go one after the other and the second sees what the first
+    // saved. Three take it: the import, Create and Edit. Restoring from Recently Deleted and the public website's
+    // forms (a sign-up, a contact form) add contacts WITHOUT it for now (a later item), so one of those at the same
+    // moment as an import can still store an address twice. It must come before the transaction's first plain read:
+    // that read fixes what the later ones see. No unique index does this job: the same mailbox can be written in
+    // more than one way (CanonicalEmail), and older data may already hold two rows with one address.
+    private async Task LockContactsAsync()
+    {
+        var lockedAccountId = AgentId;
+        await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT `Id` FROM `AgentUsers` WHERE `Id` = {lockedAccountId} FOR UPDATE");
+    }
+
+    // 683 (X05-01, the review of batch 31): the lock above waits for whoever holds it (a large import being saved).
+    // When the wait runs out (MySQL's lock wait limit, or the command's own time limit, whichever is shorter) the
+    // request used to end on the error page, and an adviser who had typed a whole contact lost it. That one case is
+    // now an answer: the transaction is undone (nothing had been written in it) and the caller says, on the same
+    // screen, to try again. False only then; every other database error still goes up as it did.
+    internal const string ContactsBusyOnImport = "Another import or contact change on your account is still being saved. Nothing was imported this time; please try again in a minute.";
+    internal const string ContactsBusyOnSave = "Another import or contact change on your account is still being saved. This contact was not saved this time; please try again in a minute.";
+
+    private async Task<bool> TryLockContactsAsync(Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction)
+    {
+        try
+        {
+            await LockContactsAsync();
+            return true;
+        }
+        catch (Exception ex) when (IsContactLockWait(ex))
+        {
+            HttpContext?.RequestServices?.GetService<ILogger<ClientsController>>()
+                ?.LogWarning(ex, "The contact lock of agent {AgentId} did not come free in time; nothing was saved", AgentId);
+            try { await transaction.RollbackAsync(); }
+            catch (Exception undo) when (undo is System.Data.Common.DbException or InvalidOperationException)
+            {
+                // Nothing was written in it; disposing the transaction ends it all the same.
+            }
+            return false;
+        }
+    }
+
+    // The lock did not come free: MySQL's own answer (1205), or the driver giving up at the command's time limit.
+    internal static bool IsContactLockWait(Exception ex) =>
+        (ex as MySqlConnector.MySqlException ?? ex.InnerException as MySqlConnector.MySqlException)
+            is { ErrorCode: MySqlConnector.MySqlErrorCode.LockWaitTimeout or MySqlConnector.MySqlErrorCode.CommandTimeoutExpired };
+
     private async Task<ContactLimitStatus> GetContactLimitStatusAsync()
     {
         var currentCount = await _db.Clients.CountAsync(c => c.AgentUserId == AgentId);
@@ -1434,7 +1539,7 @@ public class ClientsController : Controller
         return ordered;
     }
 
-    private async Task TryDeleteGoogleEventAsync(string googleEventId)
+    private async Task TryDeleteGoogleEventAsync(int followUpId, string googleEventId)
     {
         try
         {
@@ -1454,10 +1559,18 @@ public class ClientsController : Controller
 
             await _googleCalendar.DeleteEventAsync(accessToken, connection.GoogleCalendarId, googleEventId);
         }
-        catch
+        catch (Exception ex)
         {
-            // Best-effort - the follow-up delete in IPRO still proceeds even if Google is unreachable
-            // or the connection has been revoked; the periodic sync job will reconcile eventually.
+            // Best-effort: the follow-up is still deleted in iPro when Google cannot be reached or the connection
+            // has been withdrawn.
+            // 683 (X05-06): this said the sync job would reconcile it. It does not: nothing tries the Google delete
+            // again, so the event stays on the adviser's Google Calendar, and when GoogleCalendarSyncJob next reads
+            // that event it finds no follow-up for it and keeps it as one of the adviser's own Google events (it
+            // shows on the iPro Calendar again, as a Google event). The failure left no trace either; it is logged
+            // now, with ids only, so a "deleted follow-up came back" report can be traced.
+            HttpContext?.RequestServices?.GetService<ILogger<ClientsController>>()
+                ?.LogWarning(ex, "The Google Calendar event {GoogleEventId} of deleted follow-up {FollowUpId} (agent {AgentId}) could not be deleted on Google; it stays there",
+                    googleEventId, followUpId, AgentId);
         }
     }
 }

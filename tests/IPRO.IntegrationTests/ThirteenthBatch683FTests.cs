@@ -812,7 +812,7 @@ public class ThirteenthBatch683FTests
         new PayPalWebhookHeaders
         {
             TransmissionId = "t-1", TransmissionTime = "2026-12-01T00:00:00Z", TransmissionSignature = "sig",
-            CertificateUrl = "https://api.paypal.test/cert", AuthenticationAlgorithm = "SHA256withRSA"
+            CertificateUrl = "https://api.sandbox.paypal.com/v1/notifications/certs/CERT-TEST", AuthenticationAlgorithm = "SHA256withRSA"
         },
         0m);
 

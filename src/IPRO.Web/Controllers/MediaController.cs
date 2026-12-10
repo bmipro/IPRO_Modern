@@ -1,4 +1,5 @@
 using IPRO.Utility;
+using IPRO.Web.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -27,15 +28,34 @@ public class MediaController : Controller
         // A5-M-CACHE404 (fixed 2026-08-20): the [ResponseCache] attribute that used to sit here
         // stamped max-age=31536000 on EVERY response -- including the NotFounds below -- so a
         // browser or CDN that saw a missing image once kept showing it missing for a year after
-        // the file was uploaded. Misses are now uncacheable; the success path sets its own
+        // the file was uploaded. The answer starts uncacheable; the success path sets its own
         // immutable header further down, which is the only place the year-long cache belongs.
+        // (683, X02-01, the review of batch 31: a picture that is not there is now kept for five minutes,
+        // see Missing below. A refusal and a storage failure stay "no-store".)
         Response.Headers["Cache-Control"] = "no-store";
+
+        // 683 (audit 2026-11-26, X02-01): no limit counts this address (mail apps fetch an email's pictures for
+        // every reader through a few proxy addresses), so a visitor asking for one invented file name after another
+        // had a storage call each time, as often as they liked. Requests that find no picture are counted per
+        // visitor (MissLimit), and past the allowance the answer is 429, before storage is asked, until the minute
+        // is over. A picture that is served is never counted, and takes a miss back, so a mail proxy fetching a
+        // newsletter with one deleted picture among its others is not refused. Storage failing is nobody's miss.
+        // The review of batch 31: that held only while the proxy asked for the good pictures as often as the
+        // deleted one. It does not: a served picture is cached for a year and never asked for again, while the
+        // "not there" answer was "no-store" and asked for again on every open, with no hits left to offset it;
+        // past the allowance every picture from that proxy's address was refused for the minute, other advisers'
+        // included. So the "not there" answer may now be kept for five minutes (Missing), and the allowance is
+        // higher (MissLimit.MediaMissesAMinute).
+        var visitor = MissLimit.KeyFor(MissDoor, HttpContext);
+        var now = DateTime.UtcNow;
+        if (MissLimit.IsOver(visitor, MissLimit.MediaMissesAMinute, now)) return MissLimit.Refused(Response);
 
         // 404 rather than 403 for a disallowed container: this endpoint should not confirm whether a
         // private container exists.
         if (!NewsletterMediaProxy.IsProxyableContainer(container) || string.IsNullOrWhiteSpace(blobPath))
         {
-            return NotFound();
+            MissLimit.Miss(visitor, MissLimit.MediaMissesAMinute, now);
+            return Missing();
         }
 
         // Checking the container alone is NOT enough. GetPublicUrl concatenates these into a URL string,
@@ -51,7 +71,8 @@ public class MediaController : Controller
         if (HasTraversal(decodedPath))
         {
             _logger.LogWarning("Rejected media path traversal attempt: {Container}/{Blob}", container, blobPath);
-            return NotFound();
+            MissLimit.Miss(visitor, MissLimit.MediaMissesAMinute, now);
+            return Missing();
         }
 
         // 683 (audit 2026-11-26, W07-12): the fixed-point decode is for the traversal test above only. The file's
@@ -67,7 +88,8 @@ public class MediaController : Controller
         if (!ResolvesToContainer(url, container))
         {
             _logger.LogWarning("Rejected media request that resolved outside {Container}: {Blob}", container, blobPath);
-            return NotFound();
+            MissLimit.Miss(visitor, MissLimit.MediaMissesAMinute, now);
+            return Missing();
         }
 
         Stream? stream;
@@ -82,13 +104,33 @@ public class MediaController : Controller
             return NotFound();
         }
 
-        if (stream == null) return NotFound();
+        if (stream == null)
+        {
+            MissLimit.Miss(visitor, MissLimit.MediaMissesAMinute, now);
+            return Missing();
+        }
+        MissLimit.Hit(visitor, now);
 
         // Blob names are GUID-prefixed and never rewritten in place, so a given URL's bytes are immutable
         // and can be cached hard. This is what keeps repeated opens off the app.
         Response.Headers["Cache-Control"] = "public, max-age=31536000, immutable";
         return File(stream, ContentTypeFor(blobPath));
     }
+
+    internal const string MissDoor = "media";
+
+    // 683 (X02-01, the review of batch 31): "not there", which a mail proxy or a browser may keep for five minutes
+    // instead of asking again on every open. Short on purpose (A5-M-CACHE404 above: a year-long "not there" hid a
+    // picture uploaded later; file names are GUID-prefixed, so a name asked for before its upload is rare, and five
+    // minutes later it shows). The storage failure above does not come through here: it is not "not there".
+    internal const string MissingCacheControl = "public, max-age=300";
+
+    private NotFoundResult Missing()
+    {
+        Response.Headers["Cache-Control"] = MissingCacheControl;
+        return NotFound();
+    }
+
 
     // Decode until the string stops changing, so no amount of nesting ("%25252e") hides a dot
     // segment from the check below. Capped to keep a malicious input from spinning.

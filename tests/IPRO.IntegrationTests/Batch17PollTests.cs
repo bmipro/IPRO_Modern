@@ -64,18 +64,18 @@ public class Batch17PollTests
         var controller = Polls(db, agentId, new TestEmailRecorder());
         var result = await controller.Send(new PollSendViewModel
         {
-            PollSurveyId = survey.Id, SendNow = false, ScheduledAt = new DateTime(2027, 3, 14, 2, 30, 0),
+            PollSurveyId = survey.Id, SendNow = false, ScheduledAt = new DateTime(2030, 3, 10, 2, 30, 0),
             AudienceType = NewsLetterAudienceType.AllSubscribers
         });
 
         Assert.Equal("Preview", Assert.IsType<RedirectToActionResult>(result).ActionName);
         var send = await db.PollSends.AsNoTracking().SingleAsync(s => s.PollSurveyId == survey.Id);
         Assert.Equal(PollSendStatus.Scheduled, send.Status);
-        Assert.Equal(new DateTime(2027, 3, 14, 7, 30, 0), DateTime.SpecifyKind(send.ScheduledAt, DateTimeKind.Unspecified));
+        Assert.Equal(new DateTime(2030, 3, 10, 7, 30, 0), DateTime.SpecifyKind(send.ScheduledAt, DateTimeKind.Unspecified));
         // The banner says the time it was moved to (3:30), not the hour that does not exist.
         var banner = Assert.IsType<string>(controller.TempData["Success"]);
         Assert.StartsWith("Poll send scheduled for", banner);
-        Assert.Contains("2027 3:30", banner);
+        Assert.Contains("2030 3:30", banner);
         Assert.DoesNotContain("2:30", banner);
         Assert.EndsWith("Eastern.", banner);
     }

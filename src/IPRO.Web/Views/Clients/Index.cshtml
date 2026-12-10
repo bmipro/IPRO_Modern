@@ -269,9 +269,26 @@
                         <label for="f-file" class="form-label fw-semibold">CSV File</label>
                         <input id="f-file" type="file" name="file" class="form-control" accept=".csv" required/>
                     </div>
-                    <button type="submit" class="btn btn-success w-100"><i class="fas fa-upload me-1"></i>Import Now</button>
+                    <button type="submit" class="btn btn-success w-100" id="importNow" data-pressed="Importing..."><i class="fas fa-upload me-1"></i>Import Now</button>
                 </form>
             </div>
         </div>
     </div>
 </div>
+<script nonce="@Context.GetCspNonce()">
+  // 683 (X05-01): one press (as on the poll's Confirm Send). A second press while the file was still going up
+  // started a second import of the same file. The button says it is working; coming back to the page restores it.
+  (function () {
+    const importNow = document.getElementById('importNow');
+    if (!importNow || !importNow.form) return;
+    const importNowLabel = importNow.innerHTML;
+    importNow.form.addEventListener('submit', () => {
+      importNow.disabled = true;
+      importNow.textContent = importNow.dataset.pressed;
+    });
+    window.addEventListener('pageshow', () => {
+      importNow.disabled = false;
+      importNow.innerHTML = importNowLabel;
+    });
+  })();
+</script>

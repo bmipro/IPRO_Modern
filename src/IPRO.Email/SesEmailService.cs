@@ -60,9 +60,14 @@ public class SesEmailService
     {
         var ses = _settings.Ses;
         if (!ses.IsConfigured)
-            return EmailSendResult.FailedTransient("Amazon SES is not configured. Check Email__Ses__AccessKeyId and Email__Ses__SecretAccessKey in Azure app settings.");
+        {
+            // 683 (audit 2026-11-26, X04-03): the adviser reads a plain sentence; which settings to check is in Detail
+            // and in this line. (The router only sends here when the keys are present, so this is a second guard.)
+            _logger.LogWarning("Amazon SES is not configured ({Stream}); email to {Recipient} was not sent.", stream, EmailSendText.Recipient(toEmail, tags));
+            return EmailSendResult.FailedTransient(EmailSendText.NotAvailable, "Amazon SES is not configured. Check Email__Ses__AccessKeyId and Email__Ses__SecretAccessKey in Azure app settings.");
+        }
         if (string.IsNullOrWhiteSpace(toEmail))
-            return EmailSendResult.Failed("Recipient email is missing.");
+            return EmailSendResult.Failed(EmailSendText.NoRecipient);
 
         try
         {
@@ -81,10 +86,12 @@ public class SesEmailService
         {
             var result = Classify(ex);
             if (ex is TooManyRequestsException or LimitExceededException) _pacer.Hold(TimeSpan.FromSeconds(1));
+            // 683 (audit 2026-11-26, X04-02): the send is named by its masked address and its ids (adviser, client, row),
+            // never by the address. X04-03: the log gets Amazon's own answer (Detail); the caller's Message is a plain sentence.
             if (ex is AccountSuspendedException or SendingPausedException)
-                _logger.LogError(ex, "Amazon SES has paused sending ({Stream}); email to {Email} was not sent.", stream, toEmail);
+                _logger.LogError(ex, "Amazon SES has paused sending ({Stream}); email to {Recipient} was not sent.", stream, EmailSendText.Recipient(toEmail, tags));
             else
-                _logger.LogWarning(ex, "Amazon SES did not send to {Email} ({Stream}): {Message}", toEmail, stream, result.Message);
+                _logger.LogWarning(ex, "Amazon SES did not send to {Recipient} ({Stream}): {Detail}", EmailSendText.Recipient(toEmail, tags), stream, result.DetailOrMessage);
             return result;
         }
     }
@@ -112,7 +119,8 @@ public class SesEmailService
             {
                 Simple = new Message
                 {
-                    Subject = new Content { Data = subject ?? string.Empty, Charset = "UTF-8" },
+                    // 683 (audit 2026-11-26, X03-01): one line, no control characters; only names lost their line breaks before.
+                    Subject = new Content { Data = EmailSendText.CleanSubject(subject), Charset = "UTF-8" },
                     Body = new Body
                     {
                         Html = new Content { Data = htmlBody ?? string.Empty, Charset = "UTF-8" },
@@ -146,22 +154,31 @@ public class SesEmailService
         return text.Length > 256 ? text[..256] : text;
     }
 
+    // 683 (audit 2026-11-26, X04-03): Amazon's own answer can name iPro's AWS account, its IAM login and its sending
+    // identity, and Message is printed to advisers. So Message is one plain sentence by the kind of failure
+    // (EmailSendText), and Amazon's words are the Detail, which only logs and SuperAdmin read. Which failures are
+    // "not right now" and which are final is unchanged.
     public static EmailSendResult Classify(Exception ex)
     {
         var detail = Summarize(ex.Message);
         return ex switch
         {
-            MessageRejectedException => EmailSendResult.Failed($"Amazon SES rejected the message. {detail}"),
-            BadRequestException => EmailSendResult.Failed($"Amazon SES refused the request. {detail}"),
-            TooManyRequestsException or LimitExceededException => EmailSendResult.FailedTransient($"Amazon SES asked us to slow down. {detail}"),
-            AccountSuspendedException or SendingPausedException => EmailSendResult.FailedTransient($"Amazon SES has paused sending. {detail}"),
-            MailFromDomainNotVerifiedException or NotFoundException => EmailSendResult.FailedTransient($"The Amazon SES setup is incomplete. {detail}"),
-            InternalServiceErrorException => EmailSendResult.FailedTransient($"Amazon SES had an internal error. {detail}"),
+            MessageRejectedException => EmailSendResult.Failed(EmailSendText.Refused, $"Amazon SES rejected the message. {detail}"),
+            BadRequestException => EmailSendResult.Failed(EmailSendText.Refused, $"Amazon SES refused the request. {detail}"),
+            TooManyRequestsException or LimitExceededException => EmailSendResult.FailedTransient(EmailSendText.Busy, $"Amazon SES asked us to slow down. {detail}"),
+            AccountSuspendedException or SendingPausedException => EmailSendResult.FailedTransient(EmailSendText.NotAvailable, $"Amazon SES has paused sending. {detail}"),
+            MailFromDomainNotVerifiedException or NotFoundException => EmailSendResult.FailedTransient(EmailSendText.NotAvailable, $"The Amazon SES setup is incomplete. {detail}"),
+            InternalServiceErrorException => EmailSendResult.FailedTransient(EmailSendText.NoAnswer, $"Amazon SES had an internal error. {detail}"),
             AmazonServiceException ase when (int)ase.StatusCode is >= 400 and < 500
                 && ase.StatusCode is not (HttpStatusCode.TooManyRequests or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-                => EmailSendResult.Failed($"Amazon SES refused the send ({(int)ase.StatusCode}). {detail}"),
-            // Access denied, 5xx, a socket or a timeout: the account or the network, never this message.
-            _ => EmailSendResult.FailedTransient($"Amazon SES send failed: {detail}")
+                => EmailSendResult.Failed(EmailSendText.Refused, $"Amazon SES refused the send ({(int)ase.StatusCode}). {detail}"),
+            // Access denied: iPro's own login with Amazon, never this message.
+            AmazonServiceException denied when denied.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                => EmailSendResult.FailedTransient(EmailSendText.NotAvailable, $"Amazon SES send failed: {detail}"),
+            AmazonServiceException throttled when throttled.StatusCode is HttpStatusCode.TooManyRequests
+                => EmailSendResult.FailedTransient(EmailSendText.Busy, $"Amazon SES send failed: {detail}"),
+            // 5xx, a socket or a timeout: the account or the network, never this message.
+            _ => EmailSendResult.FailedTransient(EmailSendText.NoAnswer, $"Amazon SES send failed: {detail}")
         };
     }
 

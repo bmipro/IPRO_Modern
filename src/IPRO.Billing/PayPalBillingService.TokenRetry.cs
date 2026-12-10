@@ -15,12 +15,42 @@ public partial class PayPalBillingService
     // The cache key: the PayPal address and client id, so a sandbox token is never sent to live PayPal or the reverse.
     private string PayPalTokenKey => $"{_settings.BaseUrl}|{_settings.ClientId?.Trim()}";
 
+    // 683 (audit 2026-11-26, X05-02): how long one PayPal call may take. There was only HttpClient's own 100 seconds,
+    // so with PayPal accepting connections and answering slowly the hourly job's one-question-per-subscription run
+    // lasted hours, and a checkout or a notice check held its request for over a minute and a half. Every call made
+    // with CreatePayPalClient is timed here, each attempt on its own; the token request has its own, shorter time.
+    internal static readonly TimeSpan PayPalCallTimeout = TimeSpan.FromSeconds(20);
+    internal static readonly TimeSpan PayPalTokenTimeout = TimeSpan.FromSeconds(15);
+
+    // The time one call gets, as this service reads it (a test shortens it).
+    internal TimeSpan CallTimeout { get; init; } = PayPalCallTimeout;
+    internal TimeSpan TokenTimeout { get; init; } = PayPalTokenTimeout;
+
     private HttpClient CreatePayPalClient() =>
         new(new RefusedTokenRetryHandler(this, _httpClientFactory.CreateClient()), disposeHandler: true)
         {
-            // Each attempt is timed by the factory's own client, as every call was before.
+            // Each attempt is timed in the handler below (X05-02), not by this outer client.
             Timeout = System.Threading.Timeout.InfiniteTimeSpan
         };
+
+    // X05-02: sends one request with an end to the wait. A call that runs out of time fails the way HttpClient's own
+    // timeout always has (a TaskCanceledException holding a TimeoutException), which is what every caller already
+    // met after 100 seconds; a request the caller itself cancelled is passed on untouched. Nothing is sent again.
+    private static async Task<HttpResponseMessage> SendWithTimeoutAsync(
+        Func<CancellationToken, Task<HttpResponseMessage>> send, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        using var timer = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timer.CancelAfter(timeout);
+        try
+        {
+            return await send(timer.Token);
+        }
+        catch (OperationCanceledException ex) when (timer.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            var message = $"PayPal did not answer within {timeout.TotalSeconds:0} seconds.";
+            throw new TaskCanceledException(message, new TimeoutException(message, ex));
+        }
+    }
 
     private sealed class RefusedTokenRetryHandler : HttpMessageHandler
     {
@@ -39,7 +69,8 @@ public partial class PayPalBillingService
             var body = request.Content == null ? null : await request.Content.ReadAsByteArrayAsync(cancellationToken);
             var sentToken = request.Headers.Authorization is { Scheme: "Bearer" } bearer ? bearer.Parameter : null;
 
-            var response = await _inner.SendAsync(Copy(request, body, sentToken), cancellationToken);
+            var response = await SendWithTimeoutAsync(
+                token => _inner.SendAsync(Copy(request, body, sentToken), token), _service.CallTimeout, cancellationToken);
             if (response.StatusCode != HttpStatusCode.Unauthorized || string.IsNullOrEmpty(sentToken))
             {
                 return response;
@@ -51,7 +82,8 @@ public partial class PayPalBillingService
             _service._logger.LogWarning(
                 "PayPal refused the access token (401) for {Method} {Path}; a new token was fetched and the request sent once more.",
                 request.Method, request.RequestUri?.AbsolutePath);
-            return await _inner.SendAsync(Copy(request, body, freshToken), cancellationToken);
+            return await SendWithTimeoutAsync(
+                token => _inner.SendAsync(Copy(request, body, freshToken), token), _service.CallTimeout, cancellationToken);
         }
 
         private static HttpRequestMessage Copy(HttpRequestMessage request, byte[]? body, string? bearerToken)
