@@ -302,7 +302,6 @@ public class RateLimitByAction582Tests : IClassFixture<RateLimitByAction582Tests
         // Checking a notice costs two calls to PayPal (TODO 582 names the follow-up); a limit per address
         // would refuse PayPal's own bursts.
         ["BillingController.Webhook"] = "PayPal's signed notices",
-        ["NewsletterController.SendGridEvents"] = "SendGrid's signed notices",
         ["EmailPreferencesController.OneClick"] = "the one-click unsubscribe mail providers send from their own servers; the random token in the address decides",
         ["EmailPreferencesController.Save"] = "the random token in the address decides; nothing to guess",
         // EML-1 (audit 2026-11-26): the newsletter and series footer link. Opening it only asks now; this is the press of

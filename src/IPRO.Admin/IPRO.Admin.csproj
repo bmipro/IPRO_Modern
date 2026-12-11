@@ -6,7 +6,9 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="AspNetCoreRateLimit" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" />
+    <!-- X06-15: no EF Core Design reference here. PrivateAssets stops a package flowing onward but the app that names
+         it still publishes it (Roslyn, Mono.TextTemplating). Migrations are added with IPRO.DataAccess as its own
+         start-up project (IPRODbContextFactory). -->
     <PackageReference Include="Pomelo.EntityFrameworkCore.MySql" />
     <PackageReference Include="Hangfire.AspNetCore" />
     <PackageReference Include="Hangfire.Core" />

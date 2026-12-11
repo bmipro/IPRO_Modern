@@ -11,8 +11,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IPRO.Web.Controllers;
 
-// TODO 433 -- the second half of the ACS migration. This is the Event Grid counterpart to
-// NewsletterController.SendGridEvents, which stays in place because Email:Provider can flip back.
+// TODO 433 -- the second half of the ACS migration. This is the Event Grid counterpart to the old
+// NewsletterController.SendGridEvents, which was removed with SendGrid in batch 32 (683, X06-13).
 //
 // THE STRUCTURAL DIFFERENCE. SendGrid echoed our own ids back to us in custom args, so the webhook
 // could read newsletter_recipient_id and route directly. ACS returns only its own messageId, so

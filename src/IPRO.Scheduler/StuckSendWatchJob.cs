@@ -44,9 +44,14 @@ public class StuckSendWatchJob
         _db = db; _email = email; _configuration = configuration; _logger = logger;
     }
 
+    // 683 (audit 2026-11-26, X06-08): the tests drive the clock (as FollowUpReminderJob's do); production is
+    // DateTime.UtcNow. The daily-reminder test read the real hour, so it did nothing one hour in 24 and could fail
+    // when the hour turned during its set-up.
+    public Func<DateTime> Clock { get; set; } = () => DateTime.UtcNow;
+
     public async Task RunAsync()
     {
-        var now = DateTime.UtcNow;
+        var now = Clock();
         var stuck = await FindAsync(_db, now);
         if (stuck.Count == 0) return;
 

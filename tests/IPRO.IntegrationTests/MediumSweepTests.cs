@@ -307,14 +307,12 @@ public class MediumSweepTests
     }
 
     [Fact]
-    public void Media_responses_start_uncacheable_and_the_webhook_isolates_events()
+    public void Media_responses_start_uncacheable()
     {
         var media = System.IO.File.ReadAllText(SrcPath("IPRO.Web", "Controllers", "MediaController.cs"));
         Assert.DoesNotContain("[ResponseCache(", media);
         Assert.Contains("no-store", media);
-
-        var wh = System.IO.File.ReadAllText(SrcPath("IPRO.Web", "Controllers", "NewsletterController.cs"));
-        Assert.Contains("one event in the batch could not be processed", wh);
+        // The SendGrid webhook this also pinned (one bad event isolated from its batch) went with SendGrid in batch 32 (X06-13).
     }
 
     // ------------------------------------------------------------------------------ plumbing ----

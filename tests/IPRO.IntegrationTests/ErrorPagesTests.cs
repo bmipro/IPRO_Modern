@@ -25,7 +25,6 @@ public class ErrorPagesTests
     [InlineData("/portal/Clients", "*/*", false)]                        // no explicit HTML wish
     [InlineData("/portal/Clients", "", false)]
     [InlineData("/AzureEmailEvents", "text/html", false)]                // Event Grid
-    [InlineData("/Newsletter/SendGridEvents", "text/html", false)]       // SendGrid (rollback path)
     [InlineData("/billing/webhook", "text/html", false)]                 // PayPal
     [InlineData("/health", "text/html", false)]
     [InlineData("/health/version", "text/html", false)]

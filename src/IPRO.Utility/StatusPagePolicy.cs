@@ -19,7 +19,7 @@ public sealed class StatusPageModel
 // IPRO.Admin. Everything takes plain strings so it is testable without ASP.NET types.
 //
 // Who gets a page: a request that explicitly accepts HTML (a browser) on a path that is not a
-// machine endpoint. Event Grid, SendGrid and PayPal post to webhooks and read the status code; a
+// machine endpoint. Event Grid and PayPal post to webhooks and read the status code; a
 // health probe reads the body; Hangfire has its own UI; and /error itself must never re-enter.
 // Everything else keeps the bare status it always had.
 public static class StatusPagePolicy
@@ -28,7 +28,6 @@ public static class StatusPagePolicy
     {
         "/health",
         "/AzureEmailEvents",
-        "/Newsletter/SendGridEvents",
         "/billing/webhook",
         "/hangfire",
         "/error",

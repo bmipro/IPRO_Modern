@@ -47,7 +47,7 @@ public static class PlatformVisits
     //
     // 683 (audit 2026-11-26, D01-16; TODO 736 (10)): with a key it is an HMAC, as an adviser site's visitor hash has
     // been since W07-15 (PublicWebsiteController.VisitorHashFor): the same server secret, the same prefix, so one
-    // setting (Analytics__VisitorHashKey, else the tracking-link signing secret) covers both. Without a secret
+    // setting (Analytics__VisitorHashKey; since X04-05 nothing else) covers both. Without a secret
     // anyone holding a copy of the table could try every IPv4 address with the row's month and browser and read
     // the visitor's address back. With no key (a local run, a test) it is the plain hash, as before; 64 hex
     // characters either way. Rows stored before the key keep the plain hash until the 13-month clean-up removes

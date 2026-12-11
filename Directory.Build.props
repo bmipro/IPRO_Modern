@@ -9,7 +9,11 @@
        advisories are warnings again and nothing else changes, for one build:
            dotnet build IPRO.sln -p:IproFailOnVulnerablePackage=false
        (or the environment variable IproFailOnVulnerablePackage=false). That is for an advisory with no fixed
-       version yet; it is not for a release. -->
+       version yet; it is not for a release.
+
+       X06-12 (batch 32): a Moderate advisory (NU1902) stops the build too. The MySqlConnector advisory this was
+       written for (GHSA-473q-m89c-ghf8, 682) was rated medium and would only have warned. The same one switch turns
+       NU1902 back into a warning with NU1903 and NU1904. NU1901 (Low) still only warns. -->
   <PropertyGroup>
     <NuGetAudit>true</NuGetAudit>
     <NuGetAuditMode>all</NuGetAuditMode>
@@ -17,6 +21,6 @@
     <IproFailOnVulnerablePackage Condition="'$(IproFailOnVulnerablePackage)' == ''">true</IproFailOnVulnerablePackage>
   </PropertyGroup>
   <PropertyGroup Condition="'$(IproFailOnVulnerablePackage)' == 'true'">
-    <WarningsAsErrors>$(WarningsAsErrors);NU1903;NU1904</WarningsAsErrors>
+    <WarningsAsErrors>$(WarningsAsErrors);NU1902;NU1903;NU1904</WarningsAsErrors>
   </PropertyGroup>
 </Project>

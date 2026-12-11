@@ -152,7 +152,6 @@ public static class OverallPageLimit
     private static readonly HashSet<(Type Controller, string Action)> ExemptActions = new()
     {
         (typeof(BillingController), nameof(BillingController.Webhook)),
-        (typeof(NewsletterController), nameof(NewsletterController.SendGridEvents)),
         (typeof(NewsletterController), nameof(NewsletterController.UnsubscribeNow)),
         (typeof(EmailPreferencesController), nameof(EmailPreferencesController.OneClick)),
     };

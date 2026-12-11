@@ -280,7 +280,7 @@ What a push to `main` starts (`.github/workflows/`):
 
 A run that was refused (step 5) is started again with **Run workflow** and the right SHA once the cause is fixed.
 
-**A red "Tests" run or staging build that stops at restore with NU1903 or NU1904** (683, O01-07) means a package iPro
+**A red "Tests" run or staging build that stops at restore with NU1902, NU1903 or NU1904** (683, O01-07) means a package iPro
 uses got a High or Critical security advisory; the code did not change. The advisory list is read at every build, so
 the same commit can pass in the morning and stop in the afternoon. Two ways out: (1) pin the fixed version of the
 package named in the error in `Directory.Packages.props`, run the tests, push; (2) for an advisory with no fixed

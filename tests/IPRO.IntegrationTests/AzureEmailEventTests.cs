@@ -145,15 +145,6 @@ public class AzureEmailEventTests
         }
     }
 
-    [Fact]
-    public void The_sendgrid_webhook_still_exists_for_rollback()
-    {
-        // Email:Provider can flip back to SendGrid at any time; its webhook must not have been
-        // deleted in the excitement of building this one.
-        var src = File.ReadAllText(FindRepoFile(@"src\IPRO.Web\Controllers\NewsletterController.cs"));
-        Assert.Contains("SendGridEvents", src);
-    }
-
     private static string FindRepoFile(string relative)
     {
         var dir = AppContext.BaseDirectory;

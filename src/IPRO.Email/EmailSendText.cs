@@ -84,7 +84,8 @@ public static class EmailSendText
     // No usable answer: a timeout, a dropped connection, an error on the provider's side.
     public const string NoAnswer = "The email service did not answer. Please try again in a few minutes.";
     // The provider refused this message or this address, and sending the same thing again would be refused again.
-    public const string Refused = "The email service did not accept this email.";
+    // Decision 64 (2026-12-10): the sentence says what the adviser can do about it, which is most often a typo in the address.
+    public const string Refused = "The email service did not accept this email. Please check the email address.";
     public const string NoRecipient = "Recipient email is missing.";
 }
 
@@ -94,13 +95,14 @@ public static class EmailSendText
 // production uses), and in Production a value that is not one of Known stops the app at start-up, saying so.
 // (Amazon SES is not a value here: it is switched on stream by stream with Email:Ses:Streams, in front of this
 // provider. "Folder" is the developer's-PC provider, taken in Development only.)
+// Batch 32 (X06-13): SendGrid's sending code is removed, so Azure is the one provider left; a production app still
+// set to "SendGrid" stops at start-up with the message below rather than starting without a way to send.
 public static class EmailProviderChoice
 {
     public const string Azure = "Azure";
-    public const string SendGrid = "SendGrid";
-    public static readonly IReadOnlyList<string> Known = new[] { Azure, SendGrid };
+    public static readonly IReadOnlyList<string> Known = new[] { Azure };
 
-    // The provider to register: Azure or SendGrid, in that spelling.
+    // The provider to register: Azure, in that spelling.
     public static string Resolve(string? configured, bool isProduction)
     {
         var value = (configured ?? string.Empty).Trim();

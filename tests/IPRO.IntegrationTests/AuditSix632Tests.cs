@@ -387,19 +387,49 @@ public class AuditSix632Tests
         Assert.Contains("RecurringJob.AddOrUpdate<StuckSendWatchJob>(\"stuck-send-watch\"", Read(@"src\IPRO.Web\Program.cs"));
     }
 
+    // X06-08 (audit 2026-11-26): the job runs on a fixed clock, two hours after the reminder hour, so this checks the
+    // same thing at every hour of the day (it returned at once during the reminder hour, and could fail when the hour
+    // turned during its set-up). Today's date keeps the adviser's trial (ten days from the real clock) open.
     [Fact]
     public async Task A_send_stuck_for_hours_is_not_emailed_again_until_the_daily_reminder()
     {
-        if (DateTime.UtcNow.Hour == StuckSendWatchJob.DailyReminderHourUtc) return;   // the reminder hour itself emails, by design
+        var now = DateTime.UtcNow.Date.AddHours(StuckSendWatchJob.DailyReminderHourUtc + 2);
         await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
         await using var db = testDb.CreateContext();
         var sender = await AgentAsync(db, maySend: true);
-        await CardAsync(db, sender, DateTime.UtcNow.AddHours(-6), (null, true));
+        await CardAsync(db, sender, now.AddHours(-6), (null, true));
         db.ChangeTracker.Clear();
 
         var email = new RecordingEmail();
-        await new StuckSendWatchJob(db, email, Config(("Support:NotificationEmail", "support@example.test")), NullLogger<StuckSendWatchJob>.Instance).RunAsync();
+        await new StuckSendWatchJob(db, email, Config(("Support:NotificationEmail", "support@example.test")), NullLogger<StuckSendWatchJob>.Instance)
+        {
+            Clock = () => now
+        }.RunAsync();
         Assert.Empty(email.Sent);
+    }
+
+    // X06-08: the other half, which the real-clock test could never reach: in the reminder hour the same send is
+    // emailed again and the job turns red.
+    [Fact]
+    public async Task A_send_stuck_for_hours_is_emailed_again_in_the_daily_reminder_hour()
+    {
+        var now = DateTime.UtcNow.Date.AddHours(StuckSendWatchJob.DailyReminderHourUtc).AddMinutes(25);
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var sender = await AgentAsync(db, maySend: true);
+        var card = await CardAsync(db, sender, now.AddHours(-6), (null, true));
+        db.ChangeTracker.Clear();
+
+        var email = new RecordingEmail();
+        var job = new StuckSendWatchJob(db, email, Config(("Support:NotificationEmail", "support@example.test")), NullLogger<StuckSendWatchJob>.Instance)
+        {
+            Clock = () => now
+        };
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => job.RunAsync());
+        Assert.Contains($"E-card {card}", error.Message);
+        Assert.Single(email.Sent);
+        Assert.Equal("support@example.test", email.Sent[0].To);
+        Assert.Contains("nothing sent for 6 hours", email.Sent[0].Html);
     }
 
     // ---- C-1: the tracking token is saved before the email goes ----------------------------------

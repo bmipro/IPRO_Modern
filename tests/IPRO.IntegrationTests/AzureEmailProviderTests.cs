@@ -138,15 +138,15 @@ public class AzureEmailProviderTests
     }
 
     [Fact]
-    public void Both_apps_switch_provider_on_configuration_not_on_a_recompile()
+    public void Both_apps_register_Azure_and_check_the_provider_setting()
     {
-        // The registration must branch on EmailSettings.Provider in BOTH entry points -- the whole
-        // point of keeping two implementations is that a provider incident is a config flip.
+        // Batch 32 (X06-13): SendGrid's sending code is removed, so both entry points register Azure and still read
+        // Email:Provider (a production app with any other value stops at start-up: EmailProviderChoice).
         foreach (var app in new[] { @"src\IPRO.Web\Program.cs", @"src\IPRO.Admin\Program.cs" })
         {
             var program = File.ReadAllText(FindRepoFile(app));
             Assert.Contains("AzureEmailService", program);
-            Assert.Contains("SendGridEmailService", program);
+            Assert.DoesNotContain("SendGridEmailService", program);
             Assert.Contains("Email:Provider", program);
         }
         // X06-13: the default is Azure, the provider production runs on; SendGrid was dropped.

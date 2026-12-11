@@ -47,8 +47,11 @@ public class ClientDocumentController : Controller
     // Review fix (batch 23): limited like a poll vote (an anonymous post that only counts), and a view in the first
     // minute after the invoice was sent is not counted: mail gateways that run the page's script open it on arrival,
     // as the first-minute rule for email opens and clicks says (EmailTrackingController.ArrivalCheckWindow, W06-13).
+    // X02-06: no form token. The client has no sign-in here to borrow; the invoice's own link token is the key, and the
+    // page's script (fetch, no token) calls this.
     [HttpPost("{token}/seen")]
     [EnableRateLimiting(EndpointRateLimits.PollVote)]
+    [IgnoreAntiforgeryToken]
     public async Task<IActionResult> Seen(string token)
     {
         if (string.IsNullOrWhiteSpace(token)) return NoContent();
@@ -64,7 +67,9 @@ public class ClientDocumentController : Controller
         return NoContent();
     }
 
+    // X02-06: no form token, as Seen: the estimate's link token is the key (the page's two buttons post without one).
     [HttpPost("{token}/approve")]
+    [IgnoreAntiforgeryToken]
     public async Task<IActionResult> Approve(string token)
     {
         var invoice = await LoadAsync(token);
@@ -80,7 +85,9 @@ public class ClientDocumentController : Controller
         return RedirectToAction(nameof(Show), new { token });
     }
 
+    // X02-06: no form token, as Approve: the estimate's link token is the key.
     [HttpPost("{token}/decline")]
+    [IgnoreAntiforgeryToken]
     public async Task<IActionResult> Decline(string token)
     {
         var invoice = await LoadAsync(token);

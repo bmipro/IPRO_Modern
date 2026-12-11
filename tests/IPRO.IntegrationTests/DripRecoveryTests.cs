@@ -19,8 +19,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using SendGrid;
-using SendGrid.Helpers.Mail;
 using Xunit;
 
 namespace IPRO.IntegrationTests;
@@ -33,74 +31,28 @@ namespace IPRO.IntegrationTests;
 // re-sends every prior step into the client's inbox.
 //
 // Two halves, matching the fix:
-//   1. Classification -- account-level rejections are transient. Proven against the REAL
-//      SendGridEmailService via its ClientFactory seam (the PublicHostGuard.ResolveHook pattern),
-//      so the classification exercised is the production line, not a copy in the test. The
-//      flagship test then chains REAL service -> REAL dispatcher -> REAL job, the C1 lesson.
+//   1. Classification -- account-level rejections are transient. It was proven against the REAL
+//      SendGridEmailService; that class went with SendGrid in batch 32 (X06-13), and Azure's own
+//      classification is pinned in AzureEmailProviderTests. The chain tests below still run a
+//      transient answer through the REAL dispatcher -> REAL job, the C1 lesson.
 //   2. Resume -- the new CampaignsController.ResumeFailedEnrollments action, with the invariant
 //      that matters: NextStepIndex is untouched, so nothing already delivered is ever repeated.
 public class DripRecoveryTests
 {
-    // ------------------------------------------------------------ 1. classification, service --
-
-    [Fact]
-    public async Task H7_a_rotated_key_401_is_transient_not_permanent()
-    {
-        var service = NewService(new StubSendGridClient(HttpStatusCode.Unauthorized, "{\"errors\":[{\"message\":\"The provided authorization grant is invalid, expired, or revoked\"}]}"));
-
-        var result = await service.SendDetailedAsync("client@example.test", "Client", "Subject", "<p>Body</p>");
-
-        Assert.False(result.Success);
-        // Pre-fix: IsTransient false -> the drip job retired the enrollment permanently on the
-        // FIRST attempt of an outage that a fixed API key would have ended.
-        Assert.True(result.IsTransient, "401 means the ACCOUNT is broken, not this recipient — the send must survive to retry");
-    }
-
-    [Fact]
-    public async Task H7_a_forbidden_403_is_transient_too()
-    {
-        var service = NewService(new StubSendGridClient(HttpStatusCode.Forbidden, "{\"errors\":[{\"message\":\"maximum credits exceeded\"}]}"));
-        var result = await service.SendDetailedAsync("client@example.test", "Client", "Subject", "<p>Body</p>");
-        Assert.False(result.Success);
-        Assert.True(result.IsTransient, "403 (exhausted credits, unverified sender) is account-level and recoverable");
-    }
-
-    [Fact]
-    public async Task H7_the_not_configured_result_is_transient()
-    {
-        // A placeholder key fails IsConfigured(). Pre-fix this returned a permanent failure, so
-        // one bad deploy of app settings retired every due enrollment forever.
-        var service = NewService(new StubSendGridClient(HttpStatusCode.OK, "never reached"), apiKey: "YOUR_SENDGRID_KEY");
-        var result = await service.SendDetailedAsync("client@example.test", "Client", "Subject", "<p>Body</p>");
-        Assert.False(result.Success);
-        Assert.True(result.IsTransient, "missing configuration is fixed in config; the queued work must survive until it is");
-    }
-
-    [Fact]
-    public async Task H7_a_real_rejection_400_stays_permanent()
-    {
-        // The other direction, pinned so the fix cannot err permissive: a payload/recipient
-        // rejection is SendGrid answering "never" — retrying it on a schedule is spam.
-        var service = NewService(new StubSendGridClient(HttpStatusCode.BadRequest, "{\"errors\":[{\"message\":\"Does not contain a valid address\"}]}"));
-        var result = await service.SendDetailedAsync("client@example.test", "Client", "Subject", "<p>Body</p>");
-        Assert.False(result.Success);
-        Assert.False(result.IsTransient, "400 is a verdict on the payload — it must still retire the work");
-    }
-
     // -------------------------------------------- 1b. the chain: service -> dispatcher -> job --
 
     [Fact]
     public async Task H7_a_key_rotation_does_not_permanently_fail_the_enrollment()
     {
-        // The C1-proof test: REAL SendGridEmailService (answering 401), REAL NewsLetterDispatcher,
-        // REAL DripCampaignJob. Pre-fix: after one tick the enrollment is Failed with
+        // The C1-proof test: an account-level failure (what a 401 from the provider becomes), REAL
+        // NewsLetterDispatcher, REAL DripCampaignJob. Pre-fix: after one tick the enrollment is Failed with
         // SendAttempts == 0 — dead forever, exactly the register's words. Post-fix: still Active,
         // one attempt recorded, backed off — it outlives the outage.
         await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
         await using var db = testDb.CreateContext();
         var seed = await SeedCampaignAsync(db, stepCount: 3, nextStepIndex: 0);
 
-        var job = NewJob(db, NewService(new StubSendGridClient(HttpStatusCode.Unauthorized, "{\"errors\":[]}")));
+        var job = NewJob(db, new ScriptedEmail(EmailSendResult.FailedTransient(EmailSendText.NotAvailable)));
         await job.RunAsync();
         db.ChangeTracker.Clear();
 
@@ -121,7 +73,7 @@ public class DripRecoveryTests
         await using var db = testDb.CreateContext();
         var seed = await SeedCampaignAsync(db, stepCount: 3, nextStepIndex: 0, sendAttempts: 4);
 
-        var job = NewJob(db, NewService(new StubSendGridClient(HttpStatusCode.Unauthorized, "{\"errors\":[]}")));
+        var job = NewJob(db, new ScriptedEmail(EmailSendResult.FailedTransient(EmailSendText.NotAvailable)));
         await job.RunAsync();
         db.ChangeTracker.Clear();
 
@@ -199,9 +151,9 @@ public class DripRecoveryTests
         // milliseconds after resume it is a coin-flip. Cross the boundary deterministically.
         await Task.Delay(1100);
 
-        // SendGrid healthy again: the campaign finishes from where it stopped.
-        var recorder = new StubSendGridClient(HttpStatusCode.Accepted, string.Empty);
-        var job = NewJob(db, NewService(recorder));
+        // The provider healthy again: the campaign finishes from where it stopped.
+        var recorder = new ScriptedEmail(EmailSendResult.Sent("stub-message-id"));
+        var job = NewJob(db, recorder);
         await job.RunAsync();
         db.ChangeTracker.Clear();
 
@@ -280,8 +232,8 @@ public class DripRecoveryTests
 
         await Task.Delay(1100);   // same UTC_TIMESTAMP() second-truncation as above
 
-        var recorder = new StubSendGridClient(HttpStatusCode.Accepted, string.Empty);
-        var job = NewJob(db, NewService(recorder), realConsent: true);
+        var recorder = new ScriptedEmail(EmailSendResult.Sent("stub-message-id"));
+        var job = NewJob(db, recorder, realConsent: true);
         await job.RunAsync();
         db.ChangeTracker.Clear();
 
@@ -515,20 +467,6 @@ public class DripRecoveryTests
         return System.IO.File.ReadAllText(System.IO.Path.Combine(dir!, relative));
     }
 
-    private static SendGridEmailService NewService(StubSendGridClient client, string apiKey = "SG.test-key")
-    {
-        var service = new SendGridEmailService(
-            Options.Create(new EmailSettings
-            {
-                SendGridApiKey = apiKey,
-                FromEmail = "no-reply@iproadvisers.test",
-                FromName = "IPRO Test"
-            }),
-            NullLogger<SendGridEmailService>.Instance);
-        service.ClientFactory = _ => client;
-        return service;
-    }
-
     private static DripCampaignJob NewJob(IPRODbContext db, IEmailService email, bool realConsent = false)
     {
         IEmailConsentService consent = realConsent
@@ -653,51 +591,28 @@ public class DripRecoveryTests
         return enrollment.Id;
     }
 
-    // A real ISendGridClient whose HTTP conversation is scripted: the REAL SendDetailedAsync
-    // builds the message, "sends" it here, and classifies the scripted answer.
-    private sealed class StubSendGridClient : ISendGridClient
+    // Batch 32 (X06-13): an email service with one scripted answer, recording what it was asked to send. It stands
+    // where the SendGrid client stub stood; the dispatcher and the job are still the real ones.
+    private sealed class ScriptedEmail : IEmailService
     {
-        private readonly HttpStatusCode _status;
-        private readonly string _body;
+        private readonly EmailSendResult _answer;
         public int SendCount;
         public List<string> SentSubjects { get; } = new();
 
-        public StubSendGridClient(HttpStatusCode status, string body)
-        {
-            _status = status; _body = body;
-        }
+        public ScriptedEmail(EmailSendResult answer) => _answer = answer;
 
-        public string UrlPath { get; set; } = string.Empty;
-        public string Version { get; set; } = string.Empty;
-        public string MediaType { get; set; } = string.Empty;
+        public async Task<bool> SendAsync(string toEmail, string toName, string subject, string htmlBody, string? textBody = null, IDictionary<string, string>? customArgs = null, string? replyToEmail = null, string? replyToName = null, string? listUnsubscribeUrl = null) =>
+            (await SendDetailedAsync(toEmail, toName, subject, htmlBody, textBody, customArgs, replyToEmail, replyToName, listUnsubscribeUrl)).Success;
 
-        public System.Net.Http.Headers.AuthenticationHeaderValue AddAuthorization(KeyValuePair<string, string> header) =>
-            new("Bearer", "test");
-
-        public Task<Response> MakeRequest(HttpRequestMessage request, CancellationToken cancellationToken = default) =>
-            Task.FromResult(BuildResponse());
-
-        public Task<Response> RequestAsync(BaseClient.Method method, string? requestBody = null,
-            string? queryParams = null, string? urlPath = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(BuildResponse());
-
-        public Task<Response> SendEmailAsync(SendGridMessage msg, CancellationToken cancellationToken = default)
+        public Task<EmailSendResult> SendDetailedAsync(string toEmail, string toName, string subject, string htmlBody, string? textBody = null, IDictionary<string, string>? customArgs = null, string? replyToEmail = null, string? replyToName = null, string? listUnsubscribeUrl = null)
         {
             SendCount++;
-            SentSubjects.Add(msg.Personalizations?.FirstOrDefault()?.Subject ?? msg.Subject ?? string.Empty);
-            return Task.FromResult(BuildResponse());
+            SentSubjects.Add(subject);
+            return Task.FromResult(_answer);
         }
 
-        private Response BuildResponse()
-        {
-            // Real headers, not null: the service's SUCCESS path reads
-            // response.Headers.TryGetValues("X-Message-Id", ...) — a null there turned a healthy
-            // 202 into an NRE that the catch-all classified transient, which this suite would
-            // have shipped as a green-looking stub bug.
-            var carrier = new HttpResponseMessage(_status);
-            carrier.Headers.TryAddWithoutValidation("X-Message-Id", "stub-message-id");
-            return new Response(_status, new StringContent(_body), carrier.Headers);
-        }
+        public Task<bool> SendBulkAsync(IEnumerable<EmailRecipient> recipients, string subject, string htmlBody, string? textBody = null) => Task.FromResult(true);
+        public Task<bool> SendTemplateAsync(string toEmail, string toName, string templateId, object templateData) => Task.FromResult(true);
     }
 
     private sealed class NoSweepConsent : IEmailConsentService

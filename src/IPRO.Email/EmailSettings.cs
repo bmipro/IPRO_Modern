@@ -2,15 +2,13 @@ namespace IPRO.Email;
 
 public class EmailSettings
 {
-    // "Azure" (Azure Communication Services, adopted 2026-08-30 after the SendGrid account suspension)
-    // or "SendGrid" (the historical provider). The registration in each app's Program.cs switches
-    // implementations on this value; both classes stay in the codebase so a provider incident is a
-    // config flip, not a deploy.
+    // "Azure" (Azure Communication Services, adopted 2026-08-30 after the SendGrid account suspension).
+    // Batch 32 (X06-13): SendGrid, the historical provider the owner dropped in 2026-09, is no longer a
+    // value here; its sending code and its API key setting are removed.
     // 683 (audit 2026-11-26, X06-13): the default is Azure, the provider production sends with. It was
     // SendGrid, so an app started without the setting sent nothing and said nothing. Which values are
     // known, and what Production does with any other, is EmailProviderChoice.
     public string Provider { get; set; } = EmailProviderChoice.Azure;
-    public string SendGridApiKey { get; set; } = string.Empty;
     public string AzureCommunicationConnectionString { get; set; } = string.Empty;
     public string FromEmail { get; set; } = "no-reply@iproadvisers.com";
     public string FromName { get; set; } = "IPRO Advisers";

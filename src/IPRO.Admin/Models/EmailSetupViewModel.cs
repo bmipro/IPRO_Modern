@@ -8,15 +8,15 @@ public class EmailSetupViewModel
     // Pre-launch audit (2026-08-30): this screen graded SendGrid only, so after the Azure
     // Communication Services cutover it would tell a SuperAdmin -- mid-outage -- that the problem
     // is a SendGrid key that no longer matters, and point them at the wrong settings.
-    public string Provider { get; set; } = "SendGrid";
-    public bool IsAzureProvider => string.Equals(Provider, "Azure", StringComparison.OrdinalIgnoreCase);
+    // Batch 32 (X06-13): SendGrid's code is removed; Azure is the one provider. An unset Provider means Azure, as
+    // EmailProviderChoice reads it; any other value is a slip the screen shows (Production does not start with one).
+    public string Provider { get; set; } = "Azure";
+    public bool IsAzureProvider => string.IsNullOrWhiteSpace(Provider) || string.Equals(Provider.Trim(), "Azure", StringComparison.OrdinalIgnoreCase);
     public bool HasAzureConnectionString { get; set; }
     public string AzureConnectionStringPreview { get; set; } = string.Empty;
     // True when the provider that is actually sending has what it needs.
-    public bool HasSendingCredential => IsAzureProvider ? HasAzureConnectionString : HasSendGridApiKey;
-    public string ProviderDisplayName => IsAzureProvider ? "Azure Communication Services" : "SendGrid";
-    public bool HasSendGridApiKey { get; set; }
-    public string SendGridApiKeyPreview { get; set; } = string.Empty;
+    public bool HasSendingCredential => HasAzureConnectionString;
+    public string ProviderDisplayName => "Azure Communication Services";
     public string FromEmail { get; set; } = string.Empty;
     public string FromName { get; set; } = string.Empty;
     public string ReplyToEmail { get; set; } = string.Empty;

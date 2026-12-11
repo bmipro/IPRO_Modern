@@ -98,6 +98,7 @@ public class EmailPreferencesController : Controller
     }
 
     // 678 (audit D-6): the one button on the page the footer link opens.
+    // X02-06: no form token (the client has no sign-in here); the preferences token in the form is the key.
     [HttpPost("unsubscribe")]
     [IgnoreAntiforgeryToken]
     public async Task<IActionResult> Unsubscribe(string token)
@@ -129,6 +130,7 @@ public class EmailPreferencesController : Controller
         return View("Confirm");
     }
 
+    // X02-06: no form token (the visitor has no sign-in here); the confirmation email's own token is the key.
     [HttpPost("confirm")]
     [IgnoreAntiforgeryToken]
     public async Task<IActionResult> Confirm(string? t)
@@ -154,6 +156,7 @@ public class EmailPreferencesController : Controller
     }
 
     // The one deliberate choice, made by a person who is looking at the page.
+    // X02-06: no form token (the client has no sign-in here); the preferences token in the form is the key.
     [HttpPost("save")]
     [IgnoreAntiforgeryToken]
     public async Task<IActionResult> Save(string token, bool allowGreetings = false, bool resubscribeAll = false)

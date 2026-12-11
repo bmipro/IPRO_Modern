@@ -310,11 +310,16 @@ public class Batch19AccountTests
         foreach (var zone in new[] { "Etc/GMT+12", "Pacific/Kiritimati" })
         {
             var (agentId, _) = await SeedInvoicingAsync(db, zone);
+            // X06-08: the controller reads the clock itself, so the adviser's today is read just before and just
+            // after the call. The answer must be a month from one of them: if the adviser's midnight passes during
+            // the call (10:00 or 12:00 UTC for these zones) both are right, where one later read failed the run.
+            var before = AgentLocalTime.FromUtc(DateTime.UtcNow, zone).Date;
             var view = Assert.IsType<ViewResult>(await Recurring(db, agentId).Create());
+            var after = AgentLocalTime.FromUtc(DateTime.UtcNow, zone).Date;
             Assert.Equal("Edit", view.ViewName);
             var model = Assert.IsType<RecurringInvoiceEditViewModel>(view.Model);
-            var adviserToday = AgentLocalTime.FromUtc(DateTime.UtcNow, zone).Date;
-            Assert.Equal(adviserToday.AddMonths(1), model.NextRunDate);
+            Assert.True(model.NextRunDate == before.AddMonths(1) || model.NextRunDate == after.AddMonths(1),
+                $"{zone}: offered {model.NextRunDate:yyyy-MM-dd}, the adviser's today was {before:yyyy-MM-dd} (before) and {after:yyyy-MM-dd} (after)");
         }
     }
 

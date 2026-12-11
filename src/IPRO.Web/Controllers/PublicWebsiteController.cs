@@ -1907,13 +1907,15 @@ public class PublicWebsiteController : Controller
             : Convert.ToHexString(HMACSHA256.HashData(Encoding.UTF8.GetBytes("ipro-visitor-hash|" + key), input));
     }
 
-    // 683 (W07-15): Analytics__VisitorHashKey if one is ever set; otherwise the tracking-link signing secret production
-    // already carries (EmailTrackingLinks.SigningKey), so no new setting is needed. Changing it changes every
-    // visitor's hash from then on (each is counted again once in that month).
+    // 683 (W07-15): Analytics__VisitorHashKey. Changing it changes every visitor's hash from then on (each is counted
+    // again once in that month).
+    // 683 (audit 2026-11-26, X04-05): it fell back to the tracking-link signing key, and through that to the Event Grid
+    // webhook secret, so one leaked secret did three jobs. Production has its own key (checked 2026-12-10). With no key
+    // set (staging, a local run, a test) the hash is the plain one, exactly as when none of the three was set.
     internal static string? VisitorHashKey(IConfiguration configuration)
     {
         var own = configuration["Analytics:VisitorHashKey"];
-        return string.IsNullOrWhiteSpace(own) ? IPRO.Business.Services.EmailTrackingLinks.SigningKey(configuration) : own;
+        return string.IsNullOrWhiteSpace(own) ? null : own;
     }
 
     private static bool IsLikelyBot(string userAgent)

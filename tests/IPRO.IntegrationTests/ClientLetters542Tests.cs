@@ -18,8 +18,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using SendGrid;
-using SendGrid.Helpers.Mail;
 using Xunit;
 
 namespace IPRO.IntegrationTests;
@@ -85,7 +83,7 @@ public class ClientLetters542Tests
     }
 
     [Fact]
-    public async Task Azure_and_SendGrid_send_the_text_part_beside_the_html()
+    public async Task Azure_sends_the_text_part_beside_the_html()
     {
         const string html = "<p>Hello Ann,</p><p><a href=\"https://x.test/i\">View invoice</a></p>";
         const string text = "Hello Ann,\n\nView invoice (https://x.test/i)";
@@ -96,11 +94,6 @@ public class ClientLetters542Tests
         Assert.Equal(text, azure!.Content.PlainText);
         await azureService.SendDetailedAsync("ann@example.test", "Ann", "s", html, "written by hand");
         Assert.Equal("written by hand", azure!.Content.PlainText);
-
-        var sendGrid = new CapturingSendGridClient();
-        Assert.True((await BuildSendGrid(sendGrid).SendDetailedAsync("ann@example.test", "Ann", "s", html)).Success);
-        Assert.Equal(text, sendGrid.LastMessage!.Contents.Single(c => c.Type == "text/plain").Value);
-        Assert.Equal(html, sendGrid.LastMessage.Contents.Single(c => c.Type == "text/html").Value);
     }
 
     // ---- the letter ------------------------------------------------------------------------------------
@@ -278,7 +271,6 @@ public class ClientLetters542Tests
 
         Assert.Equal(1, Count(Read(@"src\IPRO.Email\SesEmailService.cs"), "EmailPlainText.Ensure("));
         Assert.Equal(1, Count(Read(@"src\IPRO.Email\AzureEmailService.cs"), "EmailPlainText.Ensure("));
-        Assert.Equal(2, Count(Read(@"src\IPRO.Email\SendGridEmailService.cs"), "EmailPlainText.Ensure("));
 
         // Where replies go is said where the address is set.
         Assert.Contains("your clients' replies come to it", Read(@"src\IPRO.Web\Views\Account\Profile.cshtml"));
@@ -355,20 +347,6 @@ public class ClientLetters542Tests
         return service;
     }
 
-    private static SendGridEmailService BuildSendGrid(ISendGridClient client)
-    {
-        var settings = Options.Create(new EmailSettings
-        {
-            Provider = "SendGrid",
-            SendGridApiKey = "SG.test-key",
-            FromEmail = "support@iproadvisers.com",
-            FromName = "IPRO Advisers"
-        });
-        var service = new SendGridEmailService(settings, NullLogger<SendGridEmailService>.Instance);
-        service.ClientFactory = _ => client;
-        return service;
-    }
-
     private sealed class RecordingEmail : IEmailService
     {
         public List<(string To, string Subject, string Html, string? Text)> Sent { get; } = new();
@@ -417,35 +395,6 @@ public class ClientLetters542Tests
             private readonly string _id;
             public StubOperation(string id) => _id = id;
             public override string Id => _id;
-        }
-    }
-
-    private sealed class CapturingSendGridClient : ISendGridClient
-    {
-        public SendGridMessage? LastMessage;
-
-        public string UrlPath { get; set; } = string.Empty;
-        public string Version { get; set; } = string.Empty;
-        public string MediaType { get; set; } = string.Empty;
-
-        public System.Net.Http.Headers.AuthenticationHeaderValue AddAuthorization(KeyValuePair<string, string> header) => new("Bearer", "test");
-
-        public Task<SendGrid.Response> MakeRequest(HttpRequestMessage request, CancellationToken cancellationToken = default) => Task.FromResult(Accepted());
-
-        public Task<SendGrid.Response> RequestAsync(BaseClient.Method method, string? requestBody = null,
-            string? queryParams = null, string? urlPath = null, CancellationToken cancellationToken = default) => Task.FromResult(Accepted());
-
-        public Task<SendGrid.Response> SendEmailAsync(SendGridMessage msg, CancellationToken cancellationToken = default)
-        {
-            LastMessage = msg;
-            return Task.FromResult(Accepted());
-        }
-
-        private static SendGrid.Response Accepted()
-        {
-            var carrier = new HttpResponseMessage(HttpStatusCode.Accepted);
-            carrier.Headers.TryAddWithoutValidation("X-Message-Id", "stub-message-id");
-            return new SendGrid.Response(HttpStatusCode.Accepted, new StringContent(string.Empty), carrier.Headers);
         }
     }
 }

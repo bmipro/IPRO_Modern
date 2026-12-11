@@ -62,22 +62,15 @@ builder.Services.AddScoped<INewsLetterService, NewsLetterService>();
 builder.Services.AddScoped<IEmailConsentService, EmailConsentService>();
 builder.Services.AddScoped<IWebsiteService, WebsiteService>();
 builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection("Email"));
-// Email provider switch (2026-08-30, TODO 431): "Azure" = Azure Communication Services,
-// "SendGrid" = the historical SendGrid implementation. Both classes stay registered-able so
-// a provider incident is a config flip (Email__Provider), not a deploy.
+// Email provider (2026-08-30, TODO 431): Azure Communication Services sends iPro's own email.
 // 683 (audit 2026-11-26, X06-13): it was "anything but Azure means SendGrid", so a mistyped value or an app
-// without the setting started cleanly and sent nothing. No value now means Azure, and in Production a value
-// that is neither does not start the app (EmailProviderChoice says which, and why).
+// without the setting started cleanly and sent nothing. No value now means Azure, and in Production any other
+// value does not start the app (EmailProviderChoice says which, and why). Batch 32: SendGrid's sending code,
+// dropped by the owner in 2026-09, is removed, so Resolve is called only for that start-up check.
 // 491: one gate per process paces every Azure send to the subscription's limits (EmailSettings).
 builder.Services.AddSingleton<EmailSendGate>();
-if (EmailProviderChoice.Resolve(builder.Configuration["Email:Provider"], builder.Environment.IsProduction()) == EmailProviderChoice.Azure)
-{
-    builder.Services.AddScoped<IEmailService, AzureEmailService>();
-}
-else
-{
-    builder.Services.AddScoped<IEmailService, SendGridEmailService>();
-}
+EmailProviderChoice.Resolve(builder.Configuration["Email:Provider"], builder.Environment.IsProduction());
+builder.Services.AddScoped<IEmailService, AzureEmailService>();
 // 585: a staging copy of iPro (App:Environment "Staging") does not start with settings that could reach a
 // real person or real money (StagingGuard), and emails only the addresses Email:OnlyTo names.
 StagingGuard.ThrowIfUnsafe(builder.Configuration);

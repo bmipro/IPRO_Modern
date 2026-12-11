@@ -232,11 +232,11 @@ public class Batch23PublicTests
         // With no secret at all (a local run) it is the plain hash, as before.
         Assert.Equal(Plain("203.0.113.20"), PublicWebsiteController.VisitorHashFor(null, 7, month, "203.0.113.20", Browser));
 
-        // The secret: its own setting, else the link-signing secret production already has, else none.
+        // The secret: its own setting, else none (X04-05, batch 32: it no longer borrows the link-signing secret).
         IConfiguration Config(params (string Key, string Value)[] values) =>
             new ConfigurationBuilder().AddInMemoryCollection(values.ToDictionary(v => v.Key, v => (string?)v.Value)).Build();
         Assert.Equal("own", PublicWebsiteController.VisitorHashKey(Config(("Analytics:VisitorHashKey", "own"), ("Email:TrackingSigningKey", "links"))));
-        Assert.Equal("links", PublicWebsiteController.VisitorHashKey(Config(("Email:TrackingSigningKey", "links"))));
+        Assert.Null(PublicWebsiteController.VisitorHashKey(Config(("Email:TrackingSigningKey", "links"), ("Email:AzureEventWebhookSecret", "hook"))));
         Assert.Null(PublicWebsiteController.VisitorHashKey(Config()));
     }
 
@@ -601,7 +601,7 @@ public class Batch23PublicTests
     private static EmailTrackingController Tracking(IPRODbContext db)
     {
         var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["Email:AzureEventWebhookSecret"] = TrackingKey })
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Email:TrackingSigningKey"] = TrackingKey })
             .Build();
         var consent = new EmailConsentService(db, config, NullLogger<EmailConsentService>.Instance, Array.Empty<IUnsubscribeNotifier>());
         return new EmailTrackingController(

@@ -403,16 +403,33 @@ public class Batch24AccountTests
         "AccountController.AccessDenied", "AccountController.TeamSignIn",
         "TwoStepController.Verify", "TwoStepController.SendCode",
         // Links in emails, and the providers' own calls (each checks a signature or a token itself).
-        "NewsletterController.Unsubscribe", "NewsletterController.UnsubscribeNow", "NewsletterController.SendGridEvents",
+        "NewsletterController.Unsubscribe", "NewsletterController.UnsubscribeNow",
         "BillingController.Webhook"
     };
 
-    // The POSTs that carry neither the antiforgery token nor a stated reason to go without ([IgnoreAntiforgeryToken]):
-    // two webhooks (signed by the provider) and the three buttons of an invoice link (the link's token is the key).
-    private static readonly string[] PostsWithoutAToken =
+    // 683 (the sweeps of 2026-12-10, X02-06): every POST, PUT, PATCH and DELETE is checked by the filter Program.cs adds
+    // for every action (AutoValidateAntiforgeryTokenAttribute), whatever the action's own attributes say, so an action
+    // that names no verb is checked too. The only way round it is [IgnoreAntiforgeryToken]; each action that takes it is
+    // named here with what protects it instead. A new one is a deliberate change to this list.
+    internal static readonly (string Action, string Key)[] PostsWithoutAToken =
     {
-        "BillingController.Webhook", "PaymentsWebhookController.Stripe",
-        "ClientDocumentController.Seen", "ClientDocumentController.Approve", "ClientDocumentController.Decline"
+        ("AzureEmailEventsController.Index", "Event Grid's shared secret, compared in fixed time"),
+        ("BillingController.Webhook", "PayPal's signature, checked with PayPal"),
+        ("BuilderApiController.Open", "the shared service key and the one-time pass"),
+        ("BuilderApiController.Preview", "the shared service key and the builder session"),
+        ("BuilderApiController.Return", "the shared service key and the builder session"),
+        ("ClientDocumentController.Approve", "the invoice link's token"),
+        ("ClientDocumentController.Decline", "the invoice link's token"),
+        ("ClientDocumentController.Seen", "the invoice link's token (the page's script calls it)"),
+        ("EmailPreferencesController.Confirm", "the confirmation email's token"),
+        ("EmailPreferencesController.OneClick", "the preferences token in the List-Unsubscribe address (RFC 8058, the mail provider posts)"),
+        ("EmailPreferencesController.Save", "the preferences token in the form"),
+        ("EmailPreferencesController.Unsubscribe", "the preferences token in the form"),
+        ("ErrorController.Status", "changes nothing; re-runs a refused POST to show its error page"),
+        ("NewsletterController.UnsubscribeNow", "the unsubscribe token in the List-Unsubscribe address (RFC 8058, the mail provider posts)"),
+        ("PaymentsWebhookController.Stripe", "the Stripe-Signature header"),
+        ("PublicWebsiteController.SubmitLeadForm", "a form inside another site's page (no cookie to forge; its spam checks and limits)"),
+        ("SesEmailEventsController.Index", "the SNS signature and the shared secret"),
     };
 
     [Fact]
@@ -453,25 +470,37 @@ public class Batch24AccountTests
     [Fact]
     public void Every_portal_POST_checks_the_antiforgery_token_or_says_why_not()
     {
-        var unprotected = new List<string>();
+        // X02-06: the check is on for every action by default, as SuperAdmin's (A01-13). Batch32CTests runs the filter.
+        var program = Lock583.Read(@"src\IPRO.Web\Program.cs");
+        Assert.Contains("o.Filters.Add(new Microsoft.AspNetCore.Mvc.AutoValidateAntiforgeryTokenAttribute());", program);
+        // ...and the line is live code, not a comment (the review of batch 32: a commented-out line passed the pin).
+        Assert.Contains(program.Split('\n'), line => line.Trim() == "o.Filters.Add(new Microsoft.AspNetCore.Mvc.AutoValidateAntiforgeryTokenAttribute());");
+
+        // The actions that answer a POST (an unsafe verb named, or no verb named at all) and skip the check.
+        var skipping = new List<string>();
+        var verbless = new List<string>();
         foreach (var type in PortalControllers())
         {
-            var classSays = type.IsDefined(typeof(ValidateAntiForgeryTokenAttribute), true)
-                            || type.IsDefined(typeof(AutoValidateAntiforgeryTokenAttribute), true)
-                            || type.IsDefined(typeof(IgnoreAntiforgeryTokenAttribute), true);
+            var classSkips = type.IsDefined(typeof(IgnoreAntiforgeryTokenAttribute), true);
             foreach (var action in Actions(type))
             {
-                var changes = action.GetCustomAttributes(true).OfType<HttpMethodAttribute>()
-                    .Any(a => a.HttpMethods.Any(m => !HttpMethods.IsGet(m) && !HttpMethods.IsHead(m)));
-                if (!changes) continue;
-                var says = classSays
-                           || action.IsDefined(typeof(ValidateAntiForgeryTokenAttribute), true)
-                           || action.IsDefined(typeof(IgnoreAntiforgeryTokenAttribute), true);
-                if (!says) unprotected.Add(type.Name + "." + action.Name);
+                var verbs = action.GetCustomAttributes(true).OfType<IActionHttpMethodProvider>().SelectMany(a => a.HttpMethods).ToList();
+                var answersAPost = verbs.Count == 0 || verbs.Any(m => !HttpMethods.IsGet(m) && !HttpMethods.IsHead(m));
+                if (!answersAPost) continue;
+                var skips = action.IsDefined(typeof(IgnoreAntiforgeryTokenAttribute), true)
+                            || (classSkips && !action.IsDefined(typeof(ValidateAntiForgeryTokenAttribute), true));
+                if (!skips) continue;
+                var name = type.Name + "." + action.Name;
+                skipping.Add(name);
+                if (verbs.Count == 0) verbless.Add(name);
             }
         }
-        unprotected = unprotected.Distinct().OrderBy(n => n, StringComparer.Ordinal).ToList();
-        Assert.Equal(PostsWithoutAToken.OrderBy(n => n, StringComparer.Ordinal).ToArray(), unprotected.ToArray());
+        Assert.Equal(PostsWithoutAToken.Select(p => p.Action).OrderBy(n => n, StringComparer.Ordinal).ToArray(),
+            skipping.Distinct().OrderBy(n => n, StringComparer.Ordinal).ToArray());
+        Assert.All(PostsWithoutAToken, p => Assert.False(string.IsNullOrWhiteSpace(p.Key), p.Action + " says what protects it"));
+        // An action that skips the check names its verb, so it answers nothing it was not meant for. The error page is
+        // the one exception: it is re-run with whatever verb the failed request used.
+        Assert.Equal(new[] { "ErrorController.Status" }, verbless.Distinct().ToArray());
     }
 
     // ---------------------------------------------------------------- W10-22

@@ -30,7 +30,7 @@ public enum FreeAddressCertificateMode
 //   - The record Let's Encrypt reads is _acme-challenge.247advisers.com. The domain's DNS is at GoDaddy, where it is a
 //     CNAME (set once, by hand) to _acme-challenge.acme-dns.247advisers.com, and acme-dns.247advisers.com is a small
 //     Azure DNS zone delegated from GoDaddy (four NS records, set once). This service writes the TXT record there with
-//     the same Azure identity that binds advisers' domains (AzureDomainAutomation, Contributor on the resource group),
+//     the same Azure identity that binds advisers' domains (AzureDomainAutomation: Website Contributor on the resource group and DNS Zone Contributor on the acme-dns zone, since 2026-12-09),
 //     and removes it when the check is over. Nothing here can touch the domain's other records, or its mail.
 //   - The new certificate is uploaded to the resource group under a name of its own (ipro-free-address-<UTC time>) and
 //     bound to the *.247advisers.com host name, replacing whatever was bound before; Azure starts serving it within a

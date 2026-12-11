@@ -712,18 +712,31 @@ public class AuditBatch1678Tests
     }
 
     // A restore rehearsal with the real mysql client (678, F-3), run by hand: with IPRO_DUMP_REHEARSAL_DIR set, a dump of
-    // a test database holding a NUL and a Ctrl-Z is written there, for `mysql ... -e "source <file>"`. Without it,
-    // nothing happens (the gate machine is not required to have the client).
+    // a test database holding a NUL and a Ctrl-Z is written there, for `mysql ... -e "source <file>"`.
+    // 683 (audit 2026-11-26, X06-09): without the variable this used to return at once and count as a pass. It now
+    // always dumps the database and checks the row came out escaped the way mysqldump writes it (the gate machine still
+    // needs no mysql client); only the file for the hand rehearsal waits for the variable.
     [Fact]
     public async Task A_dump_for_the_restore_rehearsal()
     {
-        var dir = Environment.GetEnvironmentVariable("IPRO_DUMP_REHEARSAL_DIR");
-        if (string.IsNullOrWhiteSpace(dir)) return;
         await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
         await using var db = testDb.CreateContext();
         var agentId = await AgentAsync(db);
         db.Clients.Add(new Client { AgentUserId = agentId, FirstName = "Nul", LastName = "a\0b\u001Ac'd\"e\\f\ng\rh", Email = "rehearsal-678@example.test", Notes = "utm=a\0b" });
         await db.SaveChangesAsync();
+
+        await using (var text = new StringWriter())
+        {
+            await DatabaseDump.WriteAsync(db, text);
+            var dump = text.ToString();
+            Assert.Contains("'a\\0b\\Zc\\'d\\\"e\\\\f\\ng\\rh'", dump);
+            Assert.Contains("'utm=a\\0b'", dump);
+            Assert.DoesNotContain('\0', dump);
+            Assert.DoesNotContain((char)0x1A, dump);
+        }
+
+        var dir = Environment.GetEnvironmentVariable("IPRO_DUMP_REHEARSAL_DIR");
+        if (string.IsNullOrWhiteSpace(dir)) return;
         await using var writer = new StreamWriter(Path.Combine(dir, "rehearsal-678.sql"), false, new UTF8Encoding(false));
         await DatabaseDump.WriteAsync(db, writer);
     }
@@ -784,7 +797,7 @@ public class AuditBatch1678Tests
     {
         await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
         await using var db = testDb.CreateContext();
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Email:AzureEventWebhookSecret"] = "k-678" }).Build();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Email:TrackingSigningKey"] = "k-678" }).Build();
         var consent = new EmailConsentService(db, config, NullLogger<EmailConsentService>.Instance, Array.Empty<IUnsubscribeNotifier>());
         var controller = new EmailTrackingController(db, new NewsLetterService(new UnitOfWork(db), consent, db),
             new EmailDeliveryTracker(db, NullLogger<EmailDeliveryTracker>.Instance, consent), config, NullLogger<EmailTrackingController>.Instance)

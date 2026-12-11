@@ -1,6 +1,5 @@
 using System.Security.Claims;
 using System.Net;
-using System.Text.Json;
 using IPRO.Business.Interfaces;
 using IPRO.Business.Services;
 using IPRO.DataAccess;
@@ -27,14 +26,12 @@ public class NewsletterController : Controller
     private readonly IEmailService _email;
     private readonly IAiSuggestionService _aiSuggestions;
     private readonly IConfiguration _configuration;
-    private readonly ILogger<NewsletterController> _logger;
-    // Handles SendGrid events for E-Cards, E-Letters, Polls and Did You Know. The webhook endpoint
-    // lives on this controller for historical reasons -- newsletters were the first sender to have
-    // one -- so every other sender's events arrive here too.
-    private readonly IEmailDeliveryTracker _deliveryTracker;
     private readonly IEmailConsentService _consent;
     private int AgentId => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
-    public NewsletterController(INewsLetterService newsletters, IClientService clients, IPackageEntitlementService entitlements, IUnitOfWork uow, IPRODbContext db, NewsLetterDispatcher dispatcher, IEmailService email, IAiSuggestionService aiSuggestions, IEmailDeliveryTracker deliveryTracker, IEmailConsentService consent, IConfiguration configuration, ILogger<NewsletterController> logger) { _newsletters = newsletters; _clients = clients; _entitlements = entitlements; _uow = uow; _db = db; _dispatcher = dispatcher; _email = email; _aiSuggestions = aiSuggestions; _deliveryTracker = deliveryTracker; _consent = consent; _configuration = configuration; _logger = logger; }
+    // Batch 32 (X06-13): the SendGrid event webhook (SendGridEvents) that lived on this controller is removed with
+    // SendGrid itself; Azure's events arrive at AzureEmailEventsController. deliveryTracker and logger had no other user and
+    // are no longer kept; the parameters stay so the app and the tests build this controller exactly as before.
+    public NewsletterController(INewsLetterService newsletters, IClientService clients, IPackageEntitlementService entitlements, IUnitOfWork uow, IPRODbContext db, NewsLetterDispatcher dispatcher, IEmailService email, IAiSuggestionService aiSuggestions, IEmailDeliveryTracker deliveryTracker, IEmailConsentService consent, IConfiguration configuration, ILogger<NewsletterController> logger) { _newsletters = newsletters; _clients = clients; _entitlements = entitlements; _uow = uow; _db = db; _dispatcher = dispatcher; _email = email; _aiSuggestions = aiSuggestions; _consent = consent; _configuration = configuration; }
 
     public async Task<IActionResult> Index()
     {
@@ -784,204 +781,6 @@ public class NewsletterController : Controller
         return View(await _clients.GetNewsletterSubscribersAsync(AgentId));
     }
 
-    internal static bool SendGridTimestampIsFresh(string? timestamp, DateTimeOffset now) =>
-        long.TryParse(timestamp, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var seconds)
-        && Math.Abs(now.ToUnixTimeSeconds() - seconds) <= 600;
-
-    // The custom arg each sender tags its outgoing mail with, and the entity kind it maps to.
-    // Newsletters and drip campaigns are handled separately above because they have their own
-    // recorder on NewsLetterService that predates this table.
-    private static readonly (string CustomArg, string EntityKind)[] TrackedRecipientArgs =
-    {
-        ("ecard_recipient_id", "ecard"),
-        ("eletter_recipient_id", "eletter"),
-        ("poll_recipient_id", "poll"),
-        ("dyk_queue_item_id", "didyouknow")
-    };
-
-    public const int SendGridEventsMostBytes = 1_000_000;
-
-    // 683 (W05-14): anyone can post here, and the whole body (up to the server's 30 MB) was read into memory BEFORE
-    // the three checks that need no body: is a key configured, are the two headers there, is the time fresh. They
-    // now come first, and the body has a size (a real batch of events is a few hundred KB at most). The endpoint
-    // itself stays: it is the way back to SendGrid's event format, unused while the provider is Azure.
-    [AllowAnonymous]
-    [HttpPost]
-    [IgnoreAntiforgeryToken]
-    [RequestSizeLimit(SendGridEventsMostBytes)]
-    public async Task<IActionResult> SendGridEvents()
-    {
-        var publicKey = _configuration["Email:SendGridEventWebhookPublicKey"];
-        var signature = Request.Headers["X-Twilio-Email-Event-Webhook-Signature"].ToString();
-        var timestamp = Request.Headers["X-Twilio-Email-Event-Webhook-Timestamp"].ToString();
-
-        if (string.IsNullOrWhiteSpace(publicKey))
-        {
-            _logger.LogWarning("Rejected SendGrid event webhook call: Email:SendGridEventWebhookPublicKey is not configured.");
-            return Unauthorized();
-        }
-        if (string.IsNullOrWhiteSpace(signature) || string.IsNullOrWhiteSpace(timestamp))
-        {
-            _logger.LogWarning("Rejected SendGrid event webhook call: missing signature or timestamp header.");
-            return Unauthorized();
-        }
-        // 663 (audit JOBS-11): the signature covers the time, but the time itself was never looked at, so a notice
-        // captured once could be sent again any day. Ten minutes either way, as SendGrid's own guidance allows.
-        if (!SendGridTimestampIsFresh(timestamp, DateTimeOffset.UtcNow))
-        {
-            _logger.LogWarning("Rejected SendGrid event webhook call: timestamp {Timestamp} is not within ten minutes of now.", timestamp);
-            return Unauthorized();
-        }
-
-        Request.EnableBuffering();
-        string rawBody;
-        using (var reader = new StreamReader(Request.Body, leaveOpen: true))
-        {
-            rawBody = await reader.ReadToEndAsync();
-        }
-        Request.Body.Position = 0;
-
-        bool verified;
-        try
-        {
-            var validator = new SendGrid.Helpers.EventWebhook.RequestValidator();
-            var ecdsaKey = validator.ConvertPublicKeyToECDSA(publicKey);
-            verified = validator.VerifySignature(ecdsaKey, rawBody, signature, timestamp);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Rejected SendGrid event webhook call: signature verification threw.");
-            verified = false;
-        }
-
-        if (!verified)
-        {
-            _logger.LogWarning("Rejected SendGrid event webhook call: signature did not verify.");
-            return Unauthorized();
-        }
-
-        JsonDocument document;
-        try
-        {
-            document = JsonDocument.Parse(rawBody);
-        }
-        catch (JsonException)
-        {
-            return BadRequest();
-        }
-
-        using (document)
-        {
-            var events = document.RootElement;
-            if (events.ValueKind != JsonValueKind.Array)
-            {
-                return BadRequest();
-            }
-
-            var consentEventFailed = false;
-
-            foreach (var item in events.EnumerateArray())
-            {
-                // Read the event name OUTSIDE the guard: the catch has to know whether what just
-                // failed was a consent instruction, and it cannot ask afterwards (H8).
-                string eventNameForClassification;
-                try { eventNameForClassification = ReadString(item, "event"); }
-                catch { eventNameForClassification = string.Empty; }
-
-                // JOBS-6 (fixed 2026-08-20): one malformed event used to throw and fail the WHOLE
-                // request -- SendGrid then retried the entire batch (duplicating everything before
-                // the bad event) or eventually gave up (losing everything after it). Each event
-                // now sinks or swims alone.
-                //
-                // H8 (fixed 2026-08-27): "sinks alone" was applied to EVERY event, including the
-                // three that carry a legal instruction. Every path that suppresses a client runs
-                // inside this try, so a database hiccup while recording an unsubscribe or a spam
-                // complaint was caught, logged, and answered 200 -- and 200 tells SendGrid the
-                // event is recorded and must never be sent again. The opt-out was gone with no
-                // way to recover it. Now a failed CONSENT event withholds the acknowledgement so
-                // SendGrid redelivers; ordinary delivery events still sink alone exactly as
-                // before. The cost is duplicated statistics on the redelivered batch, which is
-                // recoverable -- a lost opt-out is not.
-                try
-                {
-                var eventName = ReadString(item, "event");
-                var providerMessageId = ReadString(item, "sg_message_id");
-                var reason = ReadString(item, "reason");
-                if (string.IsNullOrWhiteSpace(reason))
-                {
-                    reason = ReadString(item, "response");
-                }
-                var occurredAt = ReadUnixTimestamp(item, "timestamp") ?? DateTime.UtcNow;
-
-                var recipientId = ReadCustomInt(item, "newsletter_recipient_id");
-                if (recipientId > 0)
-                {
-                    await _newsletters.RecordRecipientEventAsync(recipientId, eventName, providerMessageId, reason, occurredAt);
-                    continue;
-                }
-
-                var dripStepSendId = ReadCustomInt(item, "drip_step_send_id");
-                if (dripStepSendId > 0)
-                {
-                    await _newsletters.RecordDripStepEventAsync(dripStepSendId, eventName, providerMessageId, reason, occurredAt);
-                    continue;
-                }
-
-                // Every other sender. Until 2026-08-08 this fell off the end of the loop: E-Cards,
-                // E-Letters and Polls had been tagging their recipient ids since they were built,
-                // and every event for them was silently discarded here. Adding a sender means
-                // tagging it in its dispatcher and adding one line to this table -- nothing else.
-                foreach (var (customArg, entityKind) in TrackedRecipientArgs)
-                {
-                    var trackedId = ReadCustomInt(item, customArg);
-                    if (trackedId <= 0) continue;
-
-                    await _deliveryTracker.RecordAsync(entityKind, trackedId, eventName, providerMessageId, reason, occurredAt);
-                    break;
-                }
-                }
-                catch (Exception ex)
-                {
-                    if (IsConsentEvent(eventNameForClassification))
-                    {
-                        consentEventFailed = true;
-                        _logger.LogError(ex,
-                            "SendGrid webhook: a CONSENT event ({Event}) could not be processed. Withholding the " +
-                            "acknowledgement so SendGrid redelivers -- this batch will arrive again and its " +
-                            "delivery statistics may duplicate. That is the deliberate trade: a lost opt-out " +
-                            "cannot be recovered.", eventNameForClassification);
-                    }
-                    else
-                    {
-                        _logger.LogError(ex, "SendGrid webhook: one event in the batch could not be processed and was skipped.");
-                    }
-                }
-            }
-
-            if (!ShouldAcknowledge(consentEventFailed))
-            {
-                // 503, not 500: this is "try me again", not "this request was malformed".
-                return StatusCode(StatusCodes.Status503ServiceUnavailable);
-            }
-        }
-
-        return Ok();
-    }
-
-    // The three SendGrid events that carry an instruction in law -- stop mailing this person --
-    // rather than a delivery statistic. A spam complaint and an unsubscribe are the same
-    // instruction; group_unsubscribe is the one-click header carried by every card, letter and
-    // newsletter. Kept beside the webhook that branches on it so the pair cannot drift.
-    internal static bool IsConsentEvent(string? eventName) =>
-        eventName is not null &&
-        (eventName.Equals("unsubscribe", StringComparison.OrdinalIgnoreCase) ||
-         eventName.Equals("group_unsubscribe", StringComparison.OrdinalIgnoreCase) ||
-         eventName.Equals("spamreport", StringComparison.OrdinalIgnoreCase));
-
-    // The webhook's whole contract with SendGrid: 200 means "recorded -- never send it again".
-    // Only an unprocessed CONSENT event may withhold it.
-    internal static bool ShouldAcknowledge(bool consentEventFailed) => !consentEventFailed;
-
     // The in-browser preview is viewed on whatever host the adviser is signed in on, so its media
     // links may follow that host. Email bodies must not (LB-1 sibling, 492): test sends and every
     // dispatcher build from WebAppUrlHelper, the canonical base, because the mail outlives the request.
@@ -1130,52 +929,6 @@ public class NewsletterController : Controller
                 string.IsNullOrWhiteSpace(line)
                     ? "<br>"
                     : $"<p>{WebUtility.HtmlEncode(line)}</p>"));
-    }
-
-    private static string ReadString(JsonElement element, string name)
-    {
-        return element.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null
-            ? value.ToString()
-            : string.Empty;
-    }
-
-    private static int ReadInt(JsonElement element, string name)
-    {
-        if (!element.TryGetProperty(name, out var value)) return 0;
-        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number)) return number;
-        return int.TryParse(value.ToString(), out var parsed) ? parsed : 0;
-    }
-
-    private static int ReadCustomInt(JsonElement element, string name)
-    {
-        var direct = ReadInt(element, name);
-        if (direct > 0) return direct;
-
-        foreach (var containerName in new[] { "custom_args", "unique_args", "smtp-id" })
-        {
-            if (!element.TryGetProperty(containerName, out var container) || container.ValueKind != JsonValueKind.Object)
-            {
-                continue;
-            }
-
-            var nested = ReadInt(container, name);
-            if (nested > 0) return nested;
-        }
-
-        return 0;
-    }
-
-    private static DateTime? ReadUnixTimestamp(JsonElement element, string name)
-    {
-        if (!element.TryGetProperty(name, out var value)) return null;
-        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var seconds))
-        {
-            return DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime;
-        }
-
-        return long.TryParse(value.ToString(), out var parsed)
-            ? DateTimeOffset.FromUnixTimeSeconds(parsed).UtcDateTime
-            : null;
     }
 
     private static string GetShortTimeZoneLabel(string timeZone) => timeZone switch

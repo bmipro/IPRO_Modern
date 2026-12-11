@@ -17,8 +17,6 @@ using IPRO.Email;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using SendGrid;
-using SendGrid.Helpers.Mail;
 using Xunit;
 using EmailMessage = Azure.Communication.Email.EmailMessage;
 using EmailRecipient = IPRO.Email.EmailRecipient;
@@ -83,19 +81,6 @@ public class Batch31ATests
         Assert.Equal(CleanedSubject, request.Content.Simple.Subject.Data);
     }
 
-    [Fact]
-    public async Task SendGrid_is_given_the_subject_on_one_line()
-    {
-        var client = new StubSendGridClient();
-        var sendGrid = NewSendGrid(new ListLogger<SendGridEmailService>(), client);
-
-        var result = await sendGrid.SendDetailedAsync(Address, "Ann Client", BrokenSubject, "<p>Hi</p>", "Hi");
-        Assert.True(result.Success, result.DetailOrMessage);
-        var json = Assert.Single(client.Sent).Serialize();
-        Assert.Contains(CleanedSubject, json);
-        Assert.DoesNotContain("Ann\\r\\nBcc", json);
-    }
-
     // ---- X04-02 --------------------------------------------------------------------------------------
 
     [Fact]
@@ -155,21 +140,6 @@ public class Batch31ATests
         Assert.All(log.Lines, line => Assert.Contains("a***@example.test [agent_user_id=42, client_id=40, ipro_stream=notify]", line));
         // X04-03: the log line, not the adviser's sentence, carries what Amazon said.
         Assert.Contains("Email address is not verified.", log.Lines[0]);
-    }
-
-    [Fact]
-    public async Task SendGrid_never_writes_a_recipients_address_to_the_log()
-    {
-        var log = new ListLogger<SendGridEmailService>();
-        await NewSendGrid(log, new StubSendGridClient { Status = HttpStatusCode.Unauthorized, Body = "{\"errors\":[{\"message\":\"The provided authorization grant is invalid\"}]}" })
-            .SendDetailedAsync(Address, "Ann Client", "S", "<p>x</p>", "x");
-        await NewSendGrid(log, new StubSendGridClient { Throw = new HttpRequestException("socket closed") })
-            .SendDetailedAsync(Address, "Ann Client", "S", "<p>x</p>", "x");
-        await NewSendGrid(log, new StubSendGridClient(), apiKey: "").SendDetailedAsync(Address, "Ann Client", "S", "<p>x</p>", "x");
-
-        Assert.Equal(3, log.Lines.Count);
-        Assert.All(log.Lines, line => Assert.DoesNotContain("ann.client", line, StringComparison.OrdinalIgnoreCase));
-        Assert.All(log.Lines, line => Assert.Contains("a***@example.test", line));
     }
 
     // ---- X04-03 --------------------------------------------------------------------------------------
@@ -310,38 +280,6 @@ public class Batch31ATests
     }
 
     [Fact]
-    public async Task A_SendGrid_failure_reads_as_a_plain_sentence_and_keeps_SendGrids_answer_in_the_detail()
-    {
-        var quiet = NullLogger<SendGridEmailService>.Instance;
-        const string sendGridSays = "{\"errors\":[{\"message\":\"The provided authorization grant is invalid, expired, or revoked\"}]}";
-
-        var denied = await NewSendGrid(quiet, new StubSendGridClient { Status = HttpStatusCode.Unauthorized, Body = sendGridSays }).SendDetailedAsync(Address, "Ann", "S", "<p>x</p>", "x");
-        AssertAdviserSafe(denied);
-        Assert.Equal(EmailSendText.NotAvailable, denied.Message);
-        Assert.True(denied.IsTransient);
-        Assert.Contains("authorization grant is invalid", denied.Detail);
-
-        var throttled = await NewSendGrid(quiet, new StubSendGridClient { Status = HttpStatusCode.TooManyRequests }).SendDetailedAsync(Address, "Ann", "S", "<p>x</p>", "x");
-        Assert.Equal(EmailSendText.Busy, throttled.Message);
-        Assert.True(throttled.IsTransient);
-
-        var down = await NewSendGrid(quiet, new StubSendGridClient { Status = HttpStatusCode.BadGateway }).SendDetailedAsync(Address, "Ann", "S", "<p>x</p>", "x");
-        Assert.Equal(EmailSendText.NoAnswer, down.Message);
-        Assert.True(down.IsTransient);
-
-        var refused = await NewSendGrid(quiet, new StubSendGridClient { Status = HttpStatusCode.BadRequest, Body = "{\"errors\":[{\"message\":\"Does not contain a valid address.\"}]}" }).SendDetailedAsync(Address, "Ann", "S", "<p>x</p>", "x");
-        AssertAdviserSafe(refused);
-        Assert.Equal(EmailSendText.Refused, refused.Message);
-        Assert.False(refused.IsTransient);
-
-        var notSetUp = await NewSendGrid(quiet, new StubSendGridClient(), apiKey: "").SendDetailedAsync(Address, "Ann", "S", "<p>x</p>", "x");
-        AssertAdviserSafe(notSetUp);
-        Assert.Equal(EmailSendText.NotAvailable, notSetUp.Message);
-        Assert.True(notSetUp.IsTransient);
-        Assert.Contains("Email__SendGridApiKey", notSetUp.Detail);
-    }
-
-    [Fact]
     public void A_result_made_with_one_text_still_reads_as_before()
     {
         // The jobs and the test doubles make results with one text; nothing about them changes.
@@ -369,8 +307,6 @@ public class Batch31ATests
     [InlineData("   ", "Azure")]
     [InlineData("Azure", "Azure")]
     [InlineData(" azure ", "Azure")]
-    [InlineData("SendGrid", "SendGrid")]
-    [InlineData("SENDGRID", "SendGrid")]
     public void Production_starts_on_a_provider_it_knows_and_no_value_means_Azure(string? configured, string expected)
     {
         Assert.Equal(expected, EmailProviderChoice.Resolve(configured, isProduction: true));
@@ -381,6 +317,8 @@ public class Batch31ATests
     [InlineData("Azur")]
     [InlineData("Azure;")]
     [InlineData("Send Grid")]
+    [InlineData("SendGrid")]    // batch 32 (X06-13): its sending code is removed, so Production no longer knows it
+    [InlineData("SENDGRID")]
     [InlineData("Ses")]
     [InlineData("Folder")]      // the developer's-PC provider: never in Production
     [InlineData("None")]
@@ -388,7 +326,7 @@ public class Batch31ATests
     {
         var refused = Assert.Throws<InvalidOperationException>(() => EmailProviderChoice.Resolve(configured, isProduction: true));
         Assert.Contains("Email:Provider", refused.Message);
-        Assert.Contains("Azure, SendGrid", refused.Message);      // it says which values it knows
+        Assert.Contains("one of: Azure (or remove the setting", refused.Message);      // it says which values it knows
         Assert.Contains("does not start", refused.Message);
 
         // A developer's PC and a test host still start: the default provider, which sends nothing without its connection string.
@@ -408,7 +346,7 @@ public class Batch31ATests
     public void The_default_provider_is_Azure_in_the_code_and_in_both_tracked_settings_files()
     {
         Assert.Equal("Azure", new EmailSettings().Provider);
-        Assert.Equal(new[] { "Azure", "SendGrid" }, EmailProviderChoice.Known);
+        Assert.Equal(new[] { "Azure" }, EmailProviderChoice.Known);
 
         foreach (var app in new[] { "IPRO.Web", "IPRO.Admin" })
         {
@@ -428,7 +366,7 @@ public class Batch31ATests
         foreach (var app in new[] { @"src\IPRO.Web\Program.cs", @"src\IPRO.Admin\Program.cs" })
         {
             var program = File.ReadAllText(FindRepoFile(app));
-            Assert.Contains("EmailProviderChoice.Resolve(builder.Configuration[\"Email:Provider\"], builder.Environment.IsProduction()) == EmailProviderChoice.Azure", program);
+            Assert.Contains("EmailProviderChoice.Resolve(builder.Configuration[\"Email:Provider\"], builder.Environment.IsProduction());", program);
             Assert.DoesNotContain("string.Equals(builder.Configuration[\"Email:Provider\"], \"Azure\"", program);
         }
     }
@@ -488,55 +426,6 @@ public class Batch31ATests
 
         public override Task<SendEmailResponse> SendEmailAsync(SendEmailRequest request, CancellationToken cancellationToken = default) =>
             Task.FromException<SendEmailResponse>(_answer);
-    }
-
-    private static SendGridEmailService NewSendGrid(ILogger<SendGridEmailService> logger, StubSendGridClient client, string apiKey = "SG.test-key-b31")
-    {
-        var settings = Options.Create(new EmailSettings
-        {
-            Provider = "SendGrid",
-            SendGridApiKey = apiKey,
-            FromEmail = "no-reply@example.test",
-            FromName = "iPro"
-        });
-        return new SendGridEmailService(settings, logger) { ClientFactory = _ => client };
-    }
-
-    private sealed class StubSendGridClient : ISendGridClient
-    {
-        public HttpStatusCode Status { get; init; } = HttpStatusCode.Accepted;
-        public string Body { get; init; } = string.Empty;
-        public Exception? Throw { get; init; }
-        public List<SendGridMessage> Sent { get; } = new();
-
-        public string UrlPath { get; set; } = string.Empty;
-        public string Version { get; set; } = string.Empty;
-        public string MediaType { get; set; } = string.Empty;
-
-        public System.Net.Http.Headers.AuthenticationHeaderValue AddAuthorization(KeyValuePair<string, string> header) =>
-            new("Bearer", "test");
-
-        public Task<SendGrid.Response> MakeRequest(HttpRequestMessage request, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Answer());
-
-        public Task<SendGrid.Response> RequestAsync(BaseClient.Method method, string? requestBody = null,
-            string? queryParams = null, string? urlPath = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Answer());
-
-        public Task<SendGrid.Response> SendEmailAsync(SendGridMessage msg, CancellationToken cancellationToken = default)
-        {
-            if (Throw != null) return Task.FromException<SendGrid.Response>(Throw);
-            Sent.Add(msg);
-            return Task.FromResult(Answer());
-        }
-
-        private SendGrid.Response Answer()
-        {
-            // Real headers: the success path reads X-Message-Id.
-            var carrier = new HttpResponseMessage(Status);
-            carrier.Headers.TryAddWithoutValidation("X-Message-Id", "stub-message-id");
-            return new SendGrid.Response(Status, new StringContent(Body), carrier.Headers);
-        }
     }
 
     private sealed class ListLogger<T> : ILogger<T>

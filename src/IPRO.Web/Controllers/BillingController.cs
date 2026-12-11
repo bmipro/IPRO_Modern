@@ -334,6 +334,8 @@ public class BillingController : Controller
     // a stack trace in the log) for anything a stranger posted here.
     [RequestSizeLimit(IPRO.Web.Infrastructure.WebhookBodies.MostBytes)]
     [AllowAnonymous, HttpPost("/billing/webhook")]
+    // X02-06: PayPal is the caller, with no browser and no form token; PayPal's signature, checked by the service, is the key.
+    [IgnoreAntiforgeryToken]
     public async Task<IActionResult> Webhook()
     {
         // 683 (the sweeps of 2026-12-10, X02-02): a post PayPal does not vouch for is counted per address, and past

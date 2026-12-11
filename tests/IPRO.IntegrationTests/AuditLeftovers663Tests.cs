@@ -84,22 +84,6 @@ public class AuditLeftovers663Tests
         Assert.Contains("page=2", admin.Url.ToString());
     }
 
-    // ---- S8 (08-14 JOBS-11): the SendGrid notice's time is looked at ------------------------------------------
-
-    [Fact]
-    public void A_SendGrid_notice_older_or_newer_than_ten_minutes_is_refused()
-    {
-        var now = DateTimeOffset.UtcNow;
-        string At(long seconds) => seconds.ToString(CultureInfo.InvariantCulture);
-        Assert.True(NewsletterController.SendGridTimestampIsFresh(At(now.ToUnixTimeSeconds()), now));
-        Assert.True(NewsletterController.SendGridTimestampIsFresh(At(now.ToUnixTimeSeconds() - 590), now));
-        Assert.False(NewsletterController.SendGridTimestampIsFresh(At(now.ToUnixTimeSeconds() - 601), now));
-        Assert.False(NewsletterController.SendGridTimestampIsFresh(At(now.ToUnixTimeSeconds() + 601), now));
-        Assert.False(NewsletterController.SendGridTimestampIsFresh("1756000000", now));
-        Assert.False(NewsletterController.SendGridTimestampIsFresh("soon", now));
-        Assert.False(NewsletterController.SendGridTimestampIsFresh("-5", now));
-    }
-
     // ---- C1 (08-14 BILLING-12): a PENDING capture is not paid ---------------------------------------------------
 
     [Theory]

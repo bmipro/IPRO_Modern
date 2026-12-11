@@ -109,8 +109,8 @@ public class Batch26OpsTests
 
         var failing = groups[1];
         Assert.Equal("'$(IproFailOnVulnerablePackage)' == 'true'", failing.Attribute("Condition")!.Value);
-        // NU1903 = High, NU1904 = Critical. What was already an error (the SDK's own NU1605) is kept.
-        Assert.Equal("$(WarningsAsErrors);NU1903;NU1904", failing.Element("WarningsAsErrors")!.Value);
+        // NU1902 = Moderate (X06-12), NU1903 = High, NU1904 = Critical. What was already an error (the SDK's own NU1605) is kept.
+        Assert.Equal("$(WarningsAsErrors);NU1902;NU1903;NU1904", failing.Element("WarningsAsErrors")!.Value);
     }
 
     // Review C-1: the advisory list is read at every build. A commit that passed Tests in the morning must still be
@@ -139,7 +139,7 @@ public class Batch26OpsTests
         Assert.Contains(Workflows(), w => w.Name == "main_ipro-prod-admin.yml");
 
         var checklist = Read(@"DOCS\14_BACKUP_AND_RELEASE_CHECKLIST.md");
-        Assert.Contains("stops at restore with NU1903 or NU1904", checklist);
+        Assert.Contains("stops at restore with NU1902, NU1903 or NU1904", checklist);
         Assert.Contains("pin the fixed version of the\npackage named in the error in `Directory.Packages.props`", checklist);
         Assert.Contains("`dotnet build IPRO.sln -p:IproFailOnVulnerablePackage=false`", checklist);
     }

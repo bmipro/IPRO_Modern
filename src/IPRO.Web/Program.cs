@@ -126,12 +126,11 @@ builder.Services.AddScoped<IPRO.Business.Services.IUnsubscribeNotifier, IPRO.Ema
 builder.Services.AddScoped<IWebsiteService, WebsiteService>();
 builder.Services.AddScoped<IClientInvoiceService, ClientInvoiceService>();
 builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection("Email"));
-// Email provider switch (2026-08-30, TODO 431): "Azure" = Azure Communication Services,
-// "SendGrid" = the historical SendGrid implementation. Both classes stay registered-able so
-// a provider incident is a config flip (Email__Provider), not a deploy.
+// Email provider (2026-08-30, TODO 431): Azure Communication Services sends iPro's own email.
 // 683 (audit 2026-11-26, X06-13): it was "anything but Azure means SendGrid", so a mistyped value or an app
-// without the setting started cleanly and sent nothing. No value now means Azure, and in Production a value
-// that is neither does not start the app (EmailProviderChoice says which, and why).
+// without the setting started cleanly and sent nothing. No value now means Azure, and in Production any other
+// value does not start the app (EmailProviderChoice says which, and why). Batch 32: SendGrid's sending code,
+// dropped by the owner in 2026-09, is removed, so Resolve is called only for that start-up check.
 // 491: one gate per process paces every Azure send to the subscription's limits (EmailSettings).
 builder.Services.AddSingleton<EmailSendGate>();
 // 531 (2026-09-30): Amazon SES for email an adviser sends to their clients, stream by stream
@@ -140,17 +139,10 @@ builder.Services.AddSingleton<EmailSendGate>();
 builder.Services.AddSingleton<SesPacer>();
 builder.Services.AddSingleton<SesTenants>();
 builder.Services.AddSingleton<SesEmailService>();
-var emailViaAzure = EmailProviderChoice.Resolve(builder.Configuration["Email:Provider"], builder.Environment.IsProduction()) == EmailProviderChoice.Azure;
-if (emailViaAzure)
-{
-    builder.Services.AddScoped<AzureEmailService>();
-}
-else
-{
-    builder.Services.AddScoped<SendGridEmailService>();
-}
+EmailProviderChoice.Resolve(builder.Configuration["Email:Provider"], builder.Environment.IsProduction());
+builder.Services.AddScoped<AzureEmailService>();
 builder.Services.AddScoped<IEmailService>(sp => new RoutingEmailService(
-    emailViaAzure ? sp.GetRequiredService<AzureEmailService>() : sp.GetRequiredService<SendGridEmailService>(),
+    sp.GetRequiredService<AzureEmailService>(),
     sp.GetRequiredService<SesEmailService>(),
     sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<EmailSettings>>(),
     sp.GetRequiredService<ILogger<RoutingEmailService>>()));
@@ -306,7 +298,14 @@ builder.Services.AddInMemoryRateLimiting();
 // above keeps only the general per-address rule. See EndpointRateLimits.
 builder.Services.AddEndpointRateLimits();
 builder.Services.AddControllersWithViews()
-    .AddMvcOptions(o => o.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true);
+    .AddMvcOptions(o =>
+    {
+        o.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
+        // 683 (the sweeps of 2026-12-10, X02-06): every POST, PUT, PATCH and DELETE checks its antiforgery token unless
+        // the action says otherwise ([IgnoreAntiforgeryToken], each listed with its reason in Batch24AccountTests). An
+        // action that named no verb answered a POST from any site with no check, as SuperAdmin's did before A01-13.
+        o.Filters.Add(new Microsoft.AspNetCore.Mvc.AutoValidateAntiforgeryTokenAttribute());
+    });
 builder.Services.Configure<Microsoft.AspNetCore.Mvc.Razor.RazorViewEngineOptions>(o =>
     o.ViewLocationExpanders.Add(new IPRO.Web.Infrastructure.PublicWebsiteViewLocationExpander()));
 builder.Services.AddSession(o =>

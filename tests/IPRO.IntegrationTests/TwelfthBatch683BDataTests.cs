@@ -95,7 +95,6 @@ public class TwelfthBatch683BDataTests : IClassFixture<TwelfthBatch683BDataTests
             (HttpMethod.Post, "/AzureEmailEvents", "AzureEmailEventsController.Index ("),
             (HttpMethod.Post, "/payments/stripe/webhook", "PaymentsWebhookController.Stripe ("),
             (HttpMethod.Post, "/billing/webhook", "BillingController.Webhook ("),
-            (HttpMethod.Post, "/Newsletter/SendGridEvents", "NewsletterController.SendGridEvents ("),
             (HttpMethod.Post, "/Newsletter/Unsubscribe", "NewsletterController.UnsubscribeNow ("),
             (HttpMethod.Post, "/email-preferences", "EmailPreferencesController.OneClick ("),
             (HttpMethod.Get, "/t/o/news/abc.gif", "EmailTrackingController.Open ("),

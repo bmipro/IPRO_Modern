@@ -53,6 +53,7 @@ public class SesEmailEventsController : Controller
 
     internal const string MissDoor = "ses-email-events";
 
+    // X02-06: Amazon SNS is the caller, with no browser and no form token; the SNS signature and the shared secret are the key.
     [HttpPost]
     [IgnoreAntiforgeryToken]
     public async Task<IActionResult> Index()

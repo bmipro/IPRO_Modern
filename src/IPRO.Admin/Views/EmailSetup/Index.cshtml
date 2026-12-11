@@ -86,14 +86,7 @@
             This system is configured to send through <strong>@Model.ProviderDisplayName</strong>.
             Add its settings to both <strong>ipro-prod-web</strong> and <strong>ipro-prod-admin</strong>,
             then restart each App Service.
-            @if (Model.IsAzureProvider)
-            {
-                <text>The sender address must have a matching sender username on the verified domain in Azure.</text>
-            }
-            else
-            {
-                <text>The sender address must be verified in SendGrid.</text>
-            }
+            The sender address must have a matching sender username on the verified domain in Azure.
         </div>
     </div>
 }
@@ -168,6 +161,21 @@
                 <div class="d-flex justify-content-between py-2">
                     <span class="text-muted">Reply-to</span>
                     <span class="fw-semibold small text-end">@(string.IsNullOrWhiteSpace(Model.ReplyToEmail) ? "-" : Model.ReplyToEmail)</span>
+                </div>
+            </div>
+        </div>
+        @* Batch 32 (X06-13): what really sends, now that SendGrid's code is removed. Amazon SES is set on ipro-prod-web
+           only, so this admin app cannot read it; the card says where to look rather than showing a guess. *@
+        <div class="card border-0 shadow-sm mt-4">
+            <div class="card-body p-4">
+                <h5 class="fw-bold mb-3"><i class="fas fa-paper-plane me-2 text-primary"></i>Who Sends</h5>
+                <div class="small text-muted mb-2">
+                    <strong>Azure Communication Services</strong> sends iPro's own email (sign-in codes, password resets, invoices) from both apps.
+                </div>
+                <div class="small text-muted">
+                    <strong>Amazon SES</strong> sends the email advisers send to their own clients, stream by stream, from
+                    <strong>ipro-prod-web</strong> only: <span class="font-monospace">Email__Ses__Streams</span> there names the streams
+                    (notify, news); when it is empty that mail goes through Azure too. Those settings are not read by this admin app.
                 </div>
             </div>
         </div>

@@ -4,10 +4,20 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" />
+    <!-- X06-15: the EF Core tools are for adding migrations on the work PC. PrivateAssets="all" keeps them (and the
+         Design package, Roslyn and Mono.TextTemplating under them) out of every project that references this one,
+         so neither app publishes them. IPRODbContextFactory's IDesignTimeDbContextFactory is in EF Core itself.
+         Design is named as well: central transitive pinning lifts it to a reference of this project, and naming it
+         makes it private here whatever NuGet does with a lifted package's PrivateAssets. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
     <PackageReference Include="Pomelo.EntityFrameworkCore.MySql" />
-    <PackageReference Include="Hangfire.AspNetCore" />
-    <PackageReference Include="Hangfire.Core" />
+  </ItemGroup>
+  <!-- X06-14: no job-library reference here (nothing in this project uses it); the projects that run jobs (IPRO.Scheduler, IPRO.Web, IPRO.Admin) reference it themselves.
+       That package also brought the ASP.NET Core shared framework (Microsoft.Extensions.Logging, Configuration, Options);
+       it is named here instead, as IPRO.Business and IPRO.Billing name it, so what this project compiles against does not change. -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\IPRO.Entities\IPRO.Entities.csproj" />

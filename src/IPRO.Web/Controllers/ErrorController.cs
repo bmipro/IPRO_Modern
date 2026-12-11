@@ -10,7 +10,11 @@ namespace IPRO.Web.Controllers;
 // Reached by UseStatusCodePagesWithReExecute (the original path is in IStatusCodeReExecuteFeature)
 // and by UseExceptionHandler("/error/500"). Anonymous on purpose: a signed-out visitor's 404 is
 // still a 404. The real status code is kept, so monitors and search engines see the truth.
+// 683 (the sweeps of 2026-12-10, X02-06): and no antiforgery check, as SuperAdmin's. Every POST is checked by default
+// now (Program.cs); a refused form's 400, or a POST that failed, is shown here by re-running the same POST, which would
+// be refused again and end as a blank page. This page changes nothing.
 [AllowAnonymous]
+[IgnoreAntiforgeryToken]
 public class ErrorController : Controller
 {
     [Route("error/{code:int}")]

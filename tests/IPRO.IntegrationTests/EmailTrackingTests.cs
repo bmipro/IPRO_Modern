@@ -144,12 +144,13 @@ public class EmailTrackingTests
     }
 
     [Fact]
-    public void The_signing_key_falls_back_to_the_webhook_secret_already_in_production()
+    public void The_signing_key_is_its_own_setting_and_never_the_webhook_secret()
     {
+        // X04-05 (batch 32): the webhook secret rides in the query string of every event delivery; it no longer signs links.
         var hook = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Email:AzureEventWebhookSecret"] = "hook" })
             .Build();
-        Assert.Equal("hook", EmailTrackingLinks.SigningKey(hook));
+        Assert.Null(EmailTrackingLinks.SigningKey(hook));
 
         var own = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -420,7 +421,7 @@ public class EmailTrackingTests
     private static IPRO.Web.Controllers.EmailTrackingController NewController(IPRODbContext db)
     {
         var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["Email:AzureEventWebhookSecret"] = Key })
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Email:TrackingSigningKey"] = Key })
             .Build();
         var consent = new StubConsent();
         var controller = new IPRO.Web.Controllers.EmailTrackingController(

@@ -48,22 +48,21 @@ public static class EmailTrackingLinks
     public static bool IsEnabled(IConfiguration configuration) =>
         !string.Equals(configuration["Email:PlatformTrackingEnabled"], "false", StringComparison.OrdinalIgnoreCase);
 
-    // A dedicated Email__TrackingSigningKey if one is ever set; otherwise the Event Grid webhook
-    // secret that production already carries, so the redirect is signed from the first deploy with
-    // no new setting to create. Rotating either invalidates the links already in inboxes (they fall
+    // Email__TrackingSigningKey. Rotating it invalidates the links already in inboxes (they fall
     // to "This link is not valid" rather than to an unsigned redirect) -- unless the old value is
     // carried in Email__TrackingSigningKeyPrevious for a while (493, VerificationKeys below).
+    // 683 (audit 2026-11-26, X04-05): it fell back to the Event Grid webhook secret, which rides in the query string
+    // of every event delivery, so losing that one address lost the link signing too. Production and SuperAdmin have
+    // their own key (checked 2026-12-10). With no key set (staging), there is no key: the pixel still counts opens
+    // and the links go direct, exactly as when neither setting was there.
     public static string? SigningKey(IConfiguration configuration)
     {
         var own = configuration["Email:TrackingSigningKey"];
-        if (!string.IsNullOrWhiteSpace(own)) return own;
-
-        var hook = configuration["Email:AzureEventWebhookSecret"];
-        return string.IsNullOrWhiteSpace(hook) ? null : hook;
+        return string.IsNullOrWhiteSpace(own) ? null : own;
     }
 
     // 493: the keys a signature may verify against -- the signing key, then Email__TrackingSigningKeyPrevious
-    // if set. Production signed its first days of links with the webhook secret (the fallback above);
+    // if set. Production signed its first days of links with the webhook secret (the fallback removed by X04-05);
     // setting a dedicated key with the old value in Previous keeps every link already in an inbox
     // working until Previous is cleared, and unties the redirect from the webhook's own secret. Only
     // the first key ever SIGNS.

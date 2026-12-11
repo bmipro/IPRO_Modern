@@ -68,11 +68,12 @@ public class NarrowAuditFixTests
         Assert.Equal(new[] { NewKey, OldKey }, EmailTrackingLinks.VerificationKeys(both));
         Assert.Equal(NewKey, EmailTrackingLinks.SigningKey(both));
 
+        // X04-05 (batch 32): the webhook secret is no longer a key at all; Previous still verifies on its own.
         var hookOnly = Config(("Email:AzureEventWebhookSecret", OldKey));
-        Assert.Equal(new[] { OldKey }, EmailTrackingLinks.VerificationKeys(hookOnly));
+        Assert.Empty(EmailTrackingLinks.VerificationKeys(hookOnly));
 
         var hookAndPrevious = Config(("Email:AzureEventWebhookSecret", OldKey), ("Email:TrackingSigningKeyPrevious", "older"));
-        Assert.Equal(new[] { OldKey, "older" }, EmailTrackingLinks.VerificationKeys(hookAndPrevious));
+        Assert.Equal(new[] { "older" }, EmailTrackingLinks.VerificationKeys(hookAndPrevious));
 
         Assert.Empty(EmailTrackingLinks.VerificationKeys(new ConfigurationBuilder().Build()));
     }
@@ -111,7 +112,7 @@ public class NarrowAuditFixTests
         await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
         await using var db = testDb.CreateContext();
         var (recipientId, token) = await SeedSentCardAsync(db);
-        var config = Config(("Email:AzureEventWebhookSecret", OldKey));
+        var config = Config(("Email:TrackingSigningKey", OldKey));
         var controller = NewTrackingController(db, config, out var tracker);
 
         await controller.Open("ecard", token);

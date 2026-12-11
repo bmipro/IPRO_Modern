@@ -23,7 +23,6 @@ public class EmailSetupController : Controller
     {
         var provider = _configuration["Email:Provider"] ?? "Azure";
         var azureConnectionString = _configuration["Email:AzureCommunicationConnectionString"] ?? string.Empty;
-        var apiKey = _configuration["Email:SendGridApiKey"] ?? string.Empty;
         var fromEmail = _configuration["Email:FromEmail"] ?? string.Empty;
         var fromName = _configuration["Email:FromName"] ?? string.Empty;
         var replyToEmail = _configuration["Email:ReplyToEmail"] ?? string.Empty;
@@ -40,8 +39,6 @@ public class EmailSetupController : Controller
             Provider = provider,
             HasAzureConnectionString = IsAzureConnectionStringConfigured(azureConnectionString),
             AzureConnectionStringPreview = MaskAzureConnectionString(azureConnectionString),
-            HasSendGridApiKey = IsSendGridKeyConfigured(apiKey),
-            SendGridApiKeyPreview = MaskApiKey(apiKey),
             FromEmail = fromEmail,
             FromName = fromName,
             ReplyToEmail = replyToEmail,
@@ -57,23 +54,24 @@ public class EmailSetupController : Controller
     private static bool IsAzureConnectionStringConfigured(string value) =>
         !string.IsNullOrWhiteSpace(value) && value.Contains("endpoint=", StringComparison.OrdinalIgnoreCase);
 
+    // Batch 32 (X06-13): Azure Communication Services is the one provider iPro's own email goes through (SendGrid's code
+    // is removed), so every row is Azure's. The Provider row is OK when it is unset or "Azure"; any other value stops
+    // the app at start-up in Production (EmailProviderChoice), so it is shown as needing attention.
     internal static List<EmailSettingStatusViewModel> BuildSettings(EmailSetupViewModel model) =>
     [
         new()
         {
             Name = "Email__Provider",
-            Value = model.Provider,
-            IsConfigured = true,
-            HelpText = "Which service actually sends: \"Azure\" for Azure Communication Services, anything else for SendGrid. It must match on both ipro-prod-web and ipro-prod-admin -- a split leaves one app unable to send."
+            Value = string.IsNullOrWhiteSpace(model.Provider) ? "Not set (means Azure)" : model.Provider,
+            IsConfigured = model.IsAzureProvider,
+            HelpText = "The service that sends iPro's own email. \"Azure\" (Azure Communication Services) is the only value; with any other value the app does not start in Production."
         },
         new()
         {
-            Name = model.IsAzureProvider ? "Email__AzureCommunicationConnectionString" : "Email__SendGridApiKey",
-            Value = model.IsAzureProvider ? model.AzureConnectionStringPreview : model.SendGridApiKeyPreview,
+            Name = "Email__AzureCommunicationConnectionString",
+            Value = model.AzureConnectionStringPreview,
             IsConfigured = model.HasSendingCredential,
-            HelpText = model.IsAzureProvider
-                ? "Azure Communication Services connection string (starts with endpoint=). Required on both ipro-prod-web and ipro-prod-admin."
-                : "SendGrid API key. It should start with SG. and must exist on both ipro-prod-web and ipro-prod-admin."
+            HelpText = "Azure Communication Services connection string (starts with endpoint=). Required on both ipro-prod-web and ipro-prod-admin."
         },
         new()
         {
@@ -81,9 +79,7 @@ public class EmailSetupController : Controller
             Value = string.IsNullOrWhiteSpace(model.FromEmail) ? "Missing" : model.FromEmail,
             IsConfigured = !string.IsNullOrWhiteSpace(model.FromEmail),
             // 683 (audit 2026-11-26, A02-14): the help follows the provider that is sending; it named SendGrid on Azure.
-            HelpText = model.IsAzureProvider
-                ? "Sender address. Its domain must be verified in Azure Communication Services, with a matching sender username."
-                : "Sender address. This exact email or its domain must be verified in SendGrid."
+            HelpText = "Sender address. Its domain must be verified in Azure Communication Services, with a matching sender username."
         },
         new()
         {
@@ -101,11 +97,6 @@ public class EmailSetupController : Controller
         }
     ];
 
-    private static bool IsSendGridKeyConfigured(string value) =>
-        !string.IsNullOrWhiteSpace(value) &&
-        value.StartsWith("SG.", StringComparison.Ordinal) &&
-        !value.Contains("YOUR_SENDGRID_KEY", StringComparison.OrdinalIgnoreCase);
-
     // 683 (audit 2026-11-26, A02-14): the Azure connection string is judged as one: only its endpoint's host is shown,
     // never the access key. It went through the SendGrid check and read "does not look like a SendGrid key" on
     // production, the screen meant for an email outage pointing at a key that was never wrong.
@@ -120,12 +111,5 @@ public class EmailSetupController : Controller
                 : "Configured but its endpoint= is not a web address";
         }
         return "Configured but has no endpoint= part";
-    }
-
-    private static string MaskApiKey(string value)
-    {
-        if (string.IsNullOrWhiteSpace(value)) return "Missing";
-        if (!value.StartsWith("SG.", StringComparison.Ordinal)) return "Configured but does not look like a SendGrid key";
-        return value.Length <= 12 ? "SG..." : $"{value[..5]}...{value[^4..]}";
     }
 }

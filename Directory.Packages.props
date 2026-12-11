@@ -4,8 +4,10 @@
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
   <ItemGroup>
-    <PackageVersion Include="Hangfire.AspNetCore" Version="[1.8.23]" />
-    <PackageVersion Include="Hangfire.Core" Version="[1.8.23]" />
+    <!-- X06-16 (batch 32): 1.8.23 -> 1.8.25, patch level only (translations, a slow-log check; nothing about storage,
+         serialization or retries). Hangfire.Storage.MySql 2.1.0-beta asks for Hangfire.Core 1.7.18 or later. -->
+    <PackageVersion Include="Hangfire.AspNetCore" Version="[1.8.25]" />
+    <PackageVersion Include="Hangfire.Core" Version="[1.8.25]" />
     <PackageVersion Include="Hangfire.Storage.MySql" Version="[2.1.0-beta]" />
     <PackageVersion Include="AspNetCoreRateLimit" Version="[5.0.0]" />
     <PackageVersion Include="Azure.Communication.Email" Version="[1.0.1]" />
@@ -24,18 +26,18 @@
          and NuGet leaves the packages out. -->
     <!-- 596: the database library stays on the EF Core 8 line. Pomelo has no release for EF Core 10 (not even a
          preview, PomeloFoundation/Pomelo.EntityFrameworkCore.MySql#2007); EF Core 10 waits for one (TODO 596).
-         8.0.32 and not less: under C# 14 an array's Contains inside a query binds to MemoryExtensions.Contains,
+         8.0.15 or later: under C# 14 an array's Contains inside a query binds to MemoryExtensions.Contains,
          which EF Core translates from 8.0.15 (dotnet/efcore#35720) and 8.0.2 did not (ArrayContainsQueries596Tests).
-         EF Core and its Relational layer are pinned so Pomelo (it asks for [8.0.13, 8.0.999]) and the tools agree. -->
-    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="[8.0.32]" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="[8.0.32]" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="[8.0.32]" />
+         EF Core and its Relational layer are pinned so Pomelo (it asks for [8.0.13, 8.0.999]) and the tools agree.
+         X06-16 (batch 32): 8.0.32 -> 8.0.34, patch level only (same 8.0 line, inside Pomelo's range). -->
+    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="[8.0.34]" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="[8.0.34]" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="[8.0.34]" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="[17.11.1]" />
     <PackageVersion Include="xunit" Version="[2.9.2]" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="[2.8.2]" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Tools" Version="[8.0.32]" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Tools" Version="[8.0.34]" />
     <PackageVersion Include="Pomelo.EntityFrameworkCore.MySql" Version="[8.0.3]" />
-    <PackageVersion Include="SendGrid" Version="[9.28.1]" />
     <PackageVersion Include="Markdig" Version="[0.37.0]" />
     <!-- 593: the QR code on the two-step sign-in set-up page (an authenticator app reads it). QRCoder is
          MIT-licensed and fully managed; only its code generator is used, and the page draws the SVG itself. -->
@@ -50,7 +52,7 @@
          (DOCS/SECURITY_AUDIT_2026-07-24.md). DEP-AngleSharp CLOSED 2026-08-20: HtmlSanitizer
          9.2.995 depends on AngleSharp 1.7.1, which carries the sanitizer-bypass fix the old
          exact-pinned [0.17.1] lacked. The "no compatible upgrade exists" deferral is obsolete. -->
-    <!-- Newtonsoft.Json arrives only transitively (Hangfire.Core 1.8.23 asks for 11.0.1, as PayPalCheckoutSdk 1.0.4
+    <!-- Newtonsoft.Json arrives only transitively (Hangfire.Core 1.8.25 asks for 11.0.1, as PayPalCheckoutSdk 1.0.4
          did until 683 O01-08 removed that unused SDK: this pin is still needed for Hangfire), and
          before this pin a transitive package listing showed IPRO.Business,
          IPRO.DataAccess and IPRO.Utility resolving the vulnerable 11.0.1 while IPRO.Web and

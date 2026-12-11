@@ -122,7 +122,7 @@ public class ArrivalCheck545Tests
     private static IPRO.Web.Controllers.EmailTrackingController NewController(IPRODbContext db)
     {
         var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["Email:AzureEventWebhookSecret"] = Key })
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Email:TrackingSigningKey"] = Key })
             .Build();
         var consent = new EmailConsentService(db, config, NullLogger<EmailConsentService>.Instance, Array.Empty<IUnsubscribeNotifier>());
         return new IPRO.Web.Controllers.EmailTrackingController(

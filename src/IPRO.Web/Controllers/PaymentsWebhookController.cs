@@ -28,6 +28,8 @@ public class PaymentsWebhookController : Controller
     // 691: a notice without its signature header is refused before its body is read, and the body has a size.
     [RequestSizeLimit(IPRO.Web.Infrastructure.WebhookBodies.MostBytes)]
     [HttpPost("/payments/stripe/webhook")]
+    // X02-06: Stripe is the caller, with no browser and no form token; the Stripe-Signature header is the key.
+    [IgnoreAntiforgeryToken]
     public async Task<IActionResult> Stripe()
     {
         var signature = Request.Headers["Stripe-Signature"].ToString();

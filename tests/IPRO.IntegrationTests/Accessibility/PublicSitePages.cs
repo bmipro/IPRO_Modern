@@ -22,8 +22,8 @@ namespace IPRO.IntegrationTests.Accessibility;
 
 // 578: a public website as visitors get it, rendered by the real compiled views of IPRO.Web from a
 // site built in memory: every design, a page of every section type, a three-level menu, the footer
-// with everything switched on. Written to a folder with the stylesheet the pages load (Bootstrap, here
-// 5.3.3 from the .NET web template; the live pages load 5.3.0 from a CDN) so headless Edge can open it.
+// with everything switched on. Written to a folder with the stylesheet the pages load (Bootstrap: the
+// web app's own wwwroot/lib copy, the file visitors get) so headless Edge can open it.
 internal static class PublicSitePages
 {
     public const string Modern = "modern";
@@ -275,17 +275,19 @@ internal static class PublicSitePages
     {
         var folder = Path.Combine(Path.GetTempPath(), "ipro-a11y-pages", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
-        var vendor = Path.Combine(AppContext.BaseDirectory, "Accessibility", "vendor");
-        File.Copy(Path.Combine(vendor, "bootstrap-5.3.3.min.css"), Path.Combine(folder, "bootstrap.min.css"));
         File.WriteAllBytes(Path.Combine(folder, "photo.png"), Photo);
         // 683 batch 27 (W10-18): the pages name their library files on iPro's own site (/lib/..., from
         // IPRO.Utility.LocalLibraries). A page opened from disk has no site, so each is put beside the page:
-        //   - Bootstrap's stylesheet is the vendored copy above, as before (the axe results were taken with it);
-        //   - Bootstrap's script and SuperAdmin's Chart.js are the apps' own files, copied from wwwroot/lib (they used
-        //     to be fetched from an outside file host while the test ran);
+        //   - Bootstrap's stylesheet and script and SuperAdmin's Chart.js are the apps' own files, copied from
+        //     wwwroot/lib (they used to be fetched from an outside file host while the test ran);
         //   - Font Awesome's stylesheet is taken out, as before (icons are not part of what is checked).
-        html = html.Replace(IPRO.Utility.LocalLibraries.BootstrapCss, "bootstrap.min.css", StringComparison.Ordinal);
-        foreach (var (app, path) in new[] { ("IPRO.Web", IPRO.Utility.LocalLibraries.BootstrapJs), ("IPRO.Admin", IPRO.Utility.LocalLibraries.ChartJs) })
+        // 683 (audit 2026-11-26, X06-18): the stylesheet was a vendored Bootstrap 5.3.3 kept with the tests, so the
+        // axe and keyboard results were for a file visitors never get; it is now the web app's own 5.3.0 copy.
+        foreach (var (app, path) in new[]
+                 {
+                     ("IPRO.Web", IPRO.Utility.LocalLibraries.BootstrapCss), ("IPRO.Web", IPRO.Utility.LocalLibraries.BootstrapJs),
+                     ("IPRO.Admin", IPRO.Utility.LocalLibraries.ChartJs)
+                 })
         {
             if (!html.Contains(path, StringComparison.Ordinal)) continue;
             var fileName = Path.GetFileName(path);

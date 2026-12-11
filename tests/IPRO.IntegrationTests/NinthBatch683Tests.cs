@@ -192,34 +192,6 @@ public class NinthBatch683Tests
         Assert.Contains("return RedirectToAction(nameof(RecycleBin));", restore);
     }
 
-    // ---------------------------------------------------------------- W05-14
-
-    [Fact]
-    public void The_sendgrid_webhook_asks_its_three_questions_before_it_reads_the_body()
-    {
-        Assert.Equal(1_000_000, NewsletterController.SendGridEventsMostBytes);
-        var action = typeof(NewsletterController).GetMethod("SendGridEvents")!;
-        Assert.NotNull(action.GetCustomAttribute<RequestSizeLimitAttribute>());
-        Assert.NotNull(action.GetCustomAttribute<Microsoft.AspNetCore.Authorization.AllowAnonymousAttribute>());
-
-        var src = Read(@"src\IPRO.Web\Controllers\NewsletterController.cs");
-        Assert.Contains("[RequestSizeLimit(SendGridEventsMostBytes)]", src);
-        var body = src[src.IndexOf("public async Task<IActionResult> SendGridEvents()", StringComparison.Ordinal)..];
-        var read = body.IndexOf("Request.EnableBuffering();", StringComparison.Ordinal);
-        Assert.True(read > 0);
-        foreach (var question in new[]
-                 {
-                     "if (string.IsNullOrWhiteSpace(publicKey))",
-                     "if (string.IsNullOrWhiteSpace(signature) || string.IsNullOrWhiteSpace(timestamp))",
-                     "if (!SendGridTimestampIsFresh(timestamp, DateTimeOffset.UtcNow))",
-                 })
-        {
-            var at = body.IndexOf(question, StringComparison.Ordinal);
-            Assert.True(at > 0 && at < read, question);
-        }
-        Assert.True(read < body.IndexOf("rawBody = await reader.ReadToEndAsync();", StringComparison.Ordinal));
-    }
-
     // ---------------------------------------------------------------- W08-08
 
     [Fact]

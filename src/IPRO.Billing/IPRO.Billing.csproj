@@ -12,10 +12,7 @@
     <ProjectReference Include="..\IPRO.DataAccess\IPRO.DataAccess.csproj" />
     <ProjectReference Include="..\IPRO.Email\IPRO.Email.csproj" />
   </ItemGroup>
-  <ItemGroup>
-    <PackageReference Include="Hangfire.AspNetCore" />
-    <PackageReference Include="Hangfire.Core" />
-  </ItemGroup>
+  <!-- X06-14: no job-library reference here (nothing in this project uses it); the projects that run jobs (IPRO.Scheduler, IPRO.Web, IPRO.Admin) reference it themselves. -->
   <ItemGroup>
     <!-- Internal members (the webhook handlers, HandleVerifiedWebhookAsync: a PayPal notice after its signature
          check, and the billing math helpers) are reachable from the integration tests. -->

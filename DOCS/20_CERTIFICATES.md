@@ -115,7 +115,8 @@ A bought certificate now lasts at most 200 days (the industry limit since 2026-0
 - Let's Encrypt reads `_acme-challenge.247advisers.com`. At GoDaddy that name is a CNAME to
   `_acme-challenge.acme-dns.247advisers.com`, and `acme-dns.247advisers.com` is a small Azure DNS zone in
   `ipro-production`, delegated from GoDaddy. The job writes the TXT record there (with the IPRO Domain Automation
-  identity, which is Contributor on the resource group), waits until Azure's name servers show it, lets Let's
+  identity, which since 2026-12-09 holds Website Contributor on the resource group and DNS Zone Contributor on
+  this zone only, TODO 744), waits until Azure's name servers show it, lets Let's
   Encrypt check, and removes it. Nothing else in the domain's DNS, its mail included, is ever touched.
 - The certificate and its new key (RSA 2048) never leave the process except as a password-protected PFX sent to
   Azure; the password is made for the upload and kept nowhere. It is uploaded as `ipro-free-address-<UTC time>` and

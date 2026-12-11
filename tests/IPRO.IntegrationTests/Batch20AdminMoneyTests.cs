@@ -145,8 +145,8 @@ public class Batch20AdminMoneyTests
 
         Assert.Equal("Configured (endpoint acs-b20.canada.communication.azure.com)", model.AzureConnectionStringPreview);
         Assert.True(model.HasSendingCredential);
-        // The Provider row explains its own choices (Azure, or anything else for SendGrid); every other row is Azure's.
-        foreach (var row in model.Settings.Where(s => s.Name != "Email__Provider"))
+        // Batch 32 (X06-13): SendGrid's code is removed, so no row names it, the Provider row included.
+        foreach (var row in model.Settings)
         {
             Assert.DoesNotContain("SendGrid", row.Value);
             Assert.DoesNotContain("SendGrid", row.HelpText);
