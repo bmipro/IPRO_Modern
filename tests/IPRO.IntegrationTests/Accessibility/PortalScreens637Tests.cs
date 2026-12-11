@@ -128,6 +128,68 @@ public class PortalScreens637Tests : IClassFixture<EdgeFixture>
 
     // ---------------------------------------------------------------- the layouts --
 
+    // 752: "Choose picture" in the page editor opens a grid of the picture field's own list, the adviser's uploads
+    // first; hovering shows a larger view, the search narrows it, and a click sets the field and closes the grid.
+    [Fact]
+    public async Task The_page_editor_picture_grid_shows_the_pictures_and_picking_one_sets_the_field()
+    {
+        var page = await RenderScreenPageAsync("WebsitePages/Edit");
+        // The portal layout loads Bootstrap's script after the page; the checked page is the fragment alone.
+        page = page.Replace("</body>", "<script src=\"" + IPRO.Utility.LocalLibraries.BootstrapJs + "\"></script></body>", StringComparison.Ordinal);
+        await _edge.OpenAsync(page, "picture-grid-752", 1280);
+        const string field = "document.getElementById('f-imageUrl-301')";
+        const string tiles = "Array.from(document.querySelectorAll('#pictureGridGroups .picture-grid-tile'))";
+        Assert.Equal("photo.png", await _edge.Edge.EvaluateAsync<string>(field + ".value"));
+
+        await _edge.Edge.EvaluateAsync<int>("document.querySelector('.picture-grid-open[data-picture-select=\"f-imageUrl-301\"]').click(),0");
+        await WaitForAsync("document.getElementById('pictureGridDialog').classList.contains('show') && document.activeElement.classList.contains('picture-grid-tile')");
+
+        Assert.StartsWith("No picture or the current one|My uploaded images|",
+            await _edge.Edge.EvaluateAsync<string>("Array.from(document.querySelectorAll('#pictureGridGroups h3')).map(function(h){return h.textContent;}).join('|')"));
+        Assert.Equal(await _edge.Edge.EvaluateAsync<int>(field + ".options.length"), await _edge.Edge.EvaluateAsync<int>(tiles + ".length"));
+        // The picture in use is marked, has the focus, and is the one in the large view.
+        Assert.Equal("team-on-king-street.jpg", await _edge.Edge.EvaluateAsync<string>("document.activeElement.textContent.trim()"));
+        Assert.Equal("true", await _edge.Edge.EvaluateAsync<string>("document.activeElement.getAttribute('aria-pressed')"));
+        Assert.Equal("team-on-king-street.jpg", await _edge.Edge.EvaluateAsync<string>("document.getElementById('pictureGridLargeName').textContent"));
+        // For the eye only: the open grid as a picture, written when a folder is named (never in the gate).
+        var folder = Environment.GetEnvironmentVariable("PORTAL_SCREENS_OUT");
+        if (!string.IsNullOrEmpty(folder))
+            File.WriteAllBytes(Path.Combine(folder, "picture-grid-752.png"), Convert.FromBase64String((await _edge.Edge.SendAsync("Page.captureScreenshot"))!["data"]!.GetValue<string>()));
+        var findings = await _edge.AxeOpenPageAsync(Rules);
+        Assert.True(findings.Count == 0, "the open picture grid: " + string.Join("\n", findings));
+
+        // Hovering a tile shows it large.
+        var box = await _edge.Edge.EvaluateAsync<double[]>(tiles + ".filter(function(b){return b.textContent.trim()==='seminar-2026.png';}).map(function(b){var r=b.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2];})[0]");
+        await _edge.Edge.MoveMouseAsync(box![0], box[1]);
+        Assert.Equal("seminar-2026.png", await _edge.Edge.EvaluateAsync<string>("document.getElementById('pictureGridLargeName').textContent"));
+
+        const string type = "(function(s,v){s.value=v;s.dispatchEvent(new Event('input'));})(document.getElementById('pictureGridSearch'),'{0}'),0";
+        const string shown = tiles + ".filter(function(b){return !b.hidden;}).map(function(b){return b.textContent.trim();}).join('|')";
+        await _edge.Edge.EvaluateAsync<int>(type.Replace("{0}", "nothing-is-called-this"));
+        Assert.Equal("", await _edge.Edge.EvaluateAsync<string>(shown));
+        Assert.False(await _edge.Edge.EvaluateAsync<bool>("document.getElementById('pictureGridEmpty').classList.contains('d-none')"));
+        await _edge.Edge.EvaluateAsync<int>(type.Replace("{0}", "SEMINAR"));
+        Assert.Equal("seminar-2026.png", await _edge.Edge.EvaluateAsync<string>(shown));
+        Assert.True(await _edge.Edge.EvaluateAsync<bool>("document.getElementById('pictureGridEmpty').classList.contains('d-none')"));
+
+        await _edge.Edge.EvaluateAsync<int>(tiles + ".filter(function(b){return !b.hidden;})[0].click(),0");
+        await WaitForAsync("!document.getElementById('pictureGridDialog').classList.contains('show') && document.activeElement.classList.contains('picture-grid-open')");
+        Assert.Equal("photo.png?2", await _edge.Edge.EvaluateAsync<string>(field + ".value"));
+        // The small preview and the screen-reader note follow the field, as they do when the list is used.
+        Assert.EndsWith("photo.png?2", await _edge.Edge.EvaluateAsync<string>(field + ".parentElement.querySelector('.block-image-preview').src"));
+        Assert.StartsWith("No description yet", await _edge.Edge.EvaluateAsync<string>(field + ".parentElement.querySelector('.block-image-description').textContent"));
+    }
+
+    private async Task WaitForAsync(string condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!await _edge.Edge.EvaluateAsync<bool>("!!(" + condition + ")"))
+        {
+            if (DateTime.UtcNow > deadline) throw new TimeoutException("never true: " + condition);
+            await Task.Delay(50);
+        }
+    }
+
     private async Task CheckLayoutAsync(string html, string name)
     {
         html = WithPortalCss(html);

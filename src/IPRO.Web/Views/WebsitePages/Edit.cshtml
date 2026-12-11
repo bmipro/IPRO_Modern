@@ -320,6 +320,7 @@
                 </optgroup>
               }
             </select>
+            <button type="button" class="btn btn-outline-primary btn-sm mt-2 me-2 align-top picture-grid-open" data-picture-select="f-imageUrl-@block.Id"><i class="fas fa-images me-1" aria-hidden="true"></i>Choose picture</button>
             <img src="@block.ImageUrl" alt="" class="rounded mt-2 block-image-preview @(string.IsNullOrWhiteSpace(block.ImageUrl) ? "d-none" : "")" style="width:180px;height:74px;object-fit:cover" />
             @{
                 // 578: what a screen reader will say for this picture; the script below keeps it in step
@@ -797,6 +798,26 @@
     </section>
   }
 }
+@* 752: one picture grid for every block's picture field; the script at the end fills it from that field's own list. *@
+<div class="modal fade" id="pictureGridDialog" tabindex="-1" aria-labelledby="pictureGridTitle" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title fs-5" id="pictureGridTitle">Choose a picture</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <label for="pictureGridSearch" class="form-label fw-semibold">Search pictures</label>
+        <input type="search" id="pictureGridSearch" class="form-control mb-3" placeholder="For example: office, family, city" autocomplete="off" />
+        <div class="picture-grid-layout">
+          <div id="pictureGridGroups" class="picture-grid-groups"></div>
+          <figure class="picture-grid-large d-none d-lg-block" aria-hidden="true"><img id="pictureGridLarge" alt="" hidden /><figcaption id="pictureGridLargeName"></figcaption></figure>
+        </div>
+        <p id="pictureGridEmpty" class="text-muted d-none" role="status">No picture matches that search.</p>
+      </div>
+    </div>
+  </div>
+</div>
 <style>
 .banner-controls{padding:18px;border:1px solid #d8e3f0;border-radius:8px;background:#f7faff}
 .image-library-toolbar{display:grid;grid-template-columns:minmax(260px,430px) 1fr;gap:18px;align-items:end;padding:14px;border:1px solid #d8e3f0;border-radius:7px;background:#f7faff}
@@ -819,6 +840,21 @@
 .pl-edit-item{margin-top:10px;padding-top:10px;border-top:1px dashed #cdd9ea}
 /* 637: "Add an item" in Bootstrap's link blue is 4.3:1 on this pale panel; its darker link blue reads at 6:1. */
 .pl-edit-section .btn-link{--bs-btn-color:#0a58ca}
+/* 752: the picture grid. */
+.picture-grid-layout{display:flex;gap:16px;align-items:flex-start}
+.picture-grid-groups{flex:1;min-width:0}
+.picture-grid-group h3{font-size:.95rem;font-weight:600;margin:14px 0 8px}
+.picture-grid-group:first-child h3{margin-top:0}
+.picture-grid-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.picture-grid-tile{display:flex;flex-direction:column;padding:0;border:2px solid #d0d7e2;border-radius:6px;background:#fff;text-align:left;overflow:hidden}
+.picture-grid-tile:hover,.picture-grid-tile:focus-visible{border-color:#0d6efd;outline:0;box-shadow:0 0 0 3px rgba(13,110,253,.25)}
+.picture-grid-tile[aria-pressed="true"]{border-color:#198754;box-shadow:0 0 0 3px rgba(25,135,84,.25)}
+.picture-grid-tile img,.picture-grid-none{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:#eef2f7}
+.picture-grid-none{display:flex;align-items:center;justify-content:center;color:#475569;font-size:.85rem}
+.picture-grid-name{padding:5px 7px;font-size:.78rem;color:#1e293b;line-height:1.25;overflow-wrap:anywhere}
+.picture-grid-large{position:sticky;top:0;flex:0 0 340px;width:340px;margin:0}
+.picture-grid-large img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:6px;background:#eef2f7}
+.picture-grid-large figcaption{font-size:.85rem;color:#334155;margin-top:6px}
 </style>
 <script nonce="@Context.GetCspNonce()">
 document.querySelectorAll('select[name="imageUrl"]').forEach(select => {
@@ -1150,5 +1186,121 @@ document.querySelectorAll('[data-price-list]').forEach(root => {
   root.addEventListener('change', write);
   const form = root.closest('form');
   if (form) form.addEventListener('submit', write);
+});
+</script>
+<script nonce="@Context.GetCspNonce()">
+// 752: "Choose picture" opens a grid built from the picture field's own list, so that list stays the one record of
+// what can be chosen and what is posted. Picking a tile sets the field and fires its change event, which the script
+// above already uses for the small preview and the screen-reader note. Bootstrap loads after this page's body, so
+// the grid is wired once the document has loaded.
+document.addEventListener('DOMContentLoaded', () => {
+  const dialogElement = document.getElementById('pictureGridDialog');
+  if (!dialogElement || !window.bootstrap) return;
+  const dialog = bootstrap.Modal.getOrCreateInstance(dialogElement);
+  const groupsBox = document.getElementById('pictureGridGroups');
+  const search = document.getElementById('pictureGridSearch');
+  const empty = document.getElementById('pictureGridEmpty');
+  const large = document.getElementById('pictureGridLarge');
+  const largeName = document.getElementById('pictureGridLargeName');
+  let select = null;
+  let opener = null;
+
+  function showLarge(url, name) {
+    largeName.textContent = name || '';
+    large.hidden = !url;
+    if (url) large.src = url;
+  }
+
+  function tile(option) {
+    const name = option.textContent.trim();
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'picture-grid-tile';
+    button.setAttribute('aria-pressed', option.value === select.value ? 'true' : 'false');
+    button.dataset.search = name.toLowerCase();
+    if (option.value) {
+      const img = document.createElement('img');
+      img.src = option.value;
+      img.alt = '';
+      img.loading = 'lazy';
+      button.append(img);
+    } else {
+      const none = document.createElement('span');
+      none.className = 'picture-grid-none';
+      none.textContent = 'No picture';
+      button.append(none);
+    }
+    const label = document.createElement('span');
+    label.className = 'picture-grid-name';
+    label.textContent = name;
+    button.append(label);
+    const preview = () => showLarge(option.value, name);
+    button.addEventListener('mouseenter', preview);
+    button.addEventListener('focus', preview);
+    button.addEventListener('click', () => {
+      chooseBlockImage(select, option.value, name);
+      dialog.hide();
+    });
+    return button;
+  }
+
+  function group(title, options) {
+    if (!options.length) return;
+    const section = document.createElement('section');
+    section.className = 'picture-grid-group';
+    const heading = document.createElement('h3');
+    heading.textContent = title;
+    const tiles = document.createElement('div');
+    tiles.className = 'picture-grid-tiles';
+    options.forEach(option => tiles.append(tile(option)));
+    section.append(heading, tiles);
+    groupsBox.append(section);
+  }
+
+  function build() {
+    groupsBox.textContent = '';
+    const groups = Array.from(select.querySelectorAll('optgroup'));
+    const mine = groups.filter(g => g.label === 'My uploaded images');
+    // "No image", and an outside picture the block already uses, sit outside any group.
+    group('No picture or the current one', Array.from(select.children).filter(child => child.tagName === 'OPTION'));
+    mine.forEach(g => group(g.label, Array.from(g.children)));
+    groups.filter(g => !mine.includes(g)).forEach(g => group(g.label.replace(/^Starter: /, ''), Array.from(g.children)));
+    const current = select.selectedOptions[0];
+    showLarge(select.value, current ? current.textContent.trim() : '');
+  }
+
+  function filter() {
+    const words = search.value.trim().toLowerCase();
+    let shown = 0;
+    groupsBox.querySelectorAll('.picture-grid-group').forEach(section => {
+      let inGroup = 0;
+      section.querySelectorAll('.picture-grid-tile').forEach(button => {
+        const match = !words || button.dataset.search.includes(words);
+        button.hidden = !match;
+        if (match) inGroup++;
+      });
+      section.hidden = inGroup === 0;
+      shown += inGroup;
+    });
+    empty.classList.toggle('d-none', shown > 0);
+  }
+
+  document.querySelectorAll('.picture-grid-open').forEach(button => {
+    button.addEventListener('click', () => {
+      select = document.getElementById(button.dataset.pictureSelect);
+      if (!select) return;
+      opener = button;
+      search.value = '';
+      build();
+      filter();
+      dialog.show();
+    });
+  });
+  search.addEventListener('input', filter);
+  dialogElement.addEventListener('shown.bs.modal', () => {
+    const chosen = groupsBox.querySelector('.picture-grid-tile[aria-pressed="true"]');
+    (chosen || search).focus();
+  });
+  dialogElement.addEventListener('hidden.bs.modal', () => { if (opener) opener.focus(); });
 });
 </script>
