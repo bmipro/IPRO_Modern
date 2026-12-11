@@ -34,6 +34,9 @@ namespace IPRO.Web.Controllers;
 public class BuilderApiController : Controller
 {
     public const string ServiceKeyHeader = "X-Ipro-Service-Key";
+    // iPro TODO 753: where the browser posted the pass to the builder from (its Origin, else its Referer), as the
+    // builder saw it. A builder older than 753 sends none (it took a pass only from iPro's own address).
+    public const string PostedFromHeader = "X-Ipro-Pass-Posted-From";
     // The contract's 40 MB and a little room.
     private const long BodyLimit = BuilderContract.MaxZipBytes + 1024 * 1024;
     private const string Ended = "Your session has ended. Open the builder again from My Website.";
@@ -58,12 +61,17 @@ public class BuilderApiController : Controller
 
     private string PortalBase => WebAppUrlHelper.GetWebAppBaseUrl(_configuration);
 
+    // iPro TODO 753: the portal address a session's adviser signed in on (WebsiteBuilderSession.PortalOrigin), for the
+    // links that need their sign-in; iPro's own for a session from before.
+    private string PortalOf(WebsiteBuilderSession session) => BuilderPortalOrigin.Of(session.PortalOrigin) ?? PortalBase;
+
     [HttpPost("session")]
     public async Task<IActionResult> Open()
     {
         if (!FromTheBuilder()) return NotFound();
         var now = DateTime.UtcNow;
-        var (granted, refusal) = await BuilderBeta.RedeemPassAsync(_db, Bearer(), now);
+        var postedFrom = Request.Headers[PostedFromHeader].ToString().Trim();
+        var (granted, refusal) = await BuilderBeta.RedeemPassAsync(_db, Bearer(), now, postedFrom.Length > 0 ? postedFrom : null);
         if (granted == null) return Problem401(refusal);
         var agent = granted.Agent;
         if (await NotIncludedAsync(agent.Id) is { } notIncluded)
@@ -97,7 +105,9 @@ public class BuilderApiController : Controller
             startFresh = granted.Session.StartFresh,
             adviser = adviser.Length <= 120 ? adviser : adviser[..120],
             publishing = granted.Beta.AdviserPublishes ? "adviser" : "staff",
-            returnTo = PortalBase + "/portal/Website",
+            returnTo = PortalOf(granted.Session) + "/portal/Website",
+            // iPro TODO 753: the address the adviser signed in on; the builder sends them back only there.
+            portal = PortalOf(granted.Session),
             look = BuilderBeta.Look(granted.Site, agent),
             notInMenu = await BuilderBeta.NotInMenuAsync(_db, granted.Site.Id),
             site = siteName.Length <= 120 ? siteName : siteName[..120],
@@ -329,7 +339,7 @@ public class BuilderApiController : Controller
             return StatusCode(StatusCodes.Status202Accepted, new
             {
                 publishing = "adviser",
-                reviewUrl = $"{PortalBase}/portal/WebsiteBuilder/Review/{import.Id}",
+                reviewUrl = $"{PortalOf(session)}/portal/WebsiteBuilder/Review/{import.Id}",
                 message = "Sent. Review it in iPro and publish it when you are ready."
             });
         }

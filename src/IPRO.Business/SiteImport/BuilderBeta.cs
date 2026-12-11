@@ -130,7 +130,10 @@ public static class BuilderBeta
     public sealed record SignedIn(int TeamMemberId, string? PasswordStamp, string? TwoStepStamp);
 
     // A pass for this adviser's site. startFresh: they chose "Start again from my live site".
-    public static async Task<string> IssuePassAsync(IPRODbContext db, AgentWebsite site, bool startFresh, DateTime now, SignedIn? by = null)
+    // portalOrigin (TODO 753): the address the pass was issued on, iPro's own or one checked to be the adviser's
+    // (BuilderPortalOrigin.ForRequestAsync).
+    public static async Task<string> IssuePassAsync(IPRODbContext db, AgentWebsite site, bool startFresh, DateTime now, SignedIn? by = null,
+        string? portalOrigin = null)
     {
         var token = NewToken();
         db.WebsiteBuilderSessions.Add(new WebsiteBuilderSession
@@ -145,7 +148,8 @@ public static class BuilderBeta
             ExpiresAt = now.Add(PassLifetime),
             TeamMemberId = by?.TeamMemberId ?? 0,
             PasswordStamp = by?.PasswordStamp,
-            TwoStepStamp = by?.TwoStepStamp
+            TwoStepStamp = by?.TwoStepStamp,
+            PortalOrigin = portalOrigin
         });
         await db.SaveChangesAsync();
         return token;
@@ -160,7 +164,13 @@ public static class BuilderBeta
     // The session starts bound to the site's newest hand-over while a package of it can still come back
     // (the draft the builder continues is of that one), and to none otherwise, until the builder fetches
     // a fresh hand-over.
-    public static async Task<(Granted? Granted, string Refusal)> RedeemPassAsync(IPRODbContext db, string? pass, DateTime now)
+    //
+    // postedFrom (TODO 753): the address the browser posted the pass to the builder from, as the builder saw it (its
+    // Origin, else its Referer), or null from a builder older than 753, which itself took a pass only from iPro's own
+    // address (and so never one issued on an adviser's own address). A pass is honoured only from the address it was
+    // issued on; one posted from anywhere else is refused before it is claimed, so it is not spent either.
+    public static async Task<(Granted? Granted, string Refusal)> RedeemPassAsync(IPRODbContext db, string? pass, DateTime now,
+        string? postedFrom = null)
     {
         const string spent = "This link to the builder was already used or has expired. Open the builder again from My Website.";
         if (!LooksLikeToken(pass)) return (null, spent);
@@ -168,6 +178,8 @@ public static class BuilderBeta
         var row = await db.WebsiteBuilderSessions.AsNoTracking()
             .FirstOrDefaultAsync(s => s.TokenSha256 == hash && s.Kind == WebsiteBuilderSessionKinds.Pass);
         if (row == null || row.UsedAt != null || row.EndedAt != null || row.ExpiresAt <= now) return (null, spent);
+        if (postedFrom != null && !BuilderPortalOrigin.SameAs(postedFrom, row.PortalOrigin))
+            return (null, "Open the builder from My Website in iPro, on the address you signed in on.");
         var claimed = await db.WebsiteBuilderSessions
             .Where(s => s.Id == row.Id && s.UsedAt == null && s.EndedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.UsedAt, now));
@@ -190,7 +202,8 @@ public static class BuilderBeta
             ExpiresAt = now.Add(SessionLifetime),
             TeamMemberId = row.TeamMemberId,
             PasswordStamp = row.PasswordStamp,
-            TwoStepStamp = row.TwoStepStamp
+            TwoStepStamp = row.TwoStepStamp,
+            PortalOrigin = row.PortalOrigin
         };
         db.WebsiteBuilderSessions.Add(session);
         await db.SaveChangesAsync();

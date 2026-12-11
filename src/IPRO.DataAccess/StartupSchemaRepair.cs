@@ -1849,6 +1849,8 @@ public static class StartupSchemaRepair
             "ALTER TABLE `WebsiteBuilderSessions` ADD COLUMN `PasswordStamp` varchar(64) CHARACTER SET utf8mb4 NULL");
         await EnsureTableColumnAsync(db, "WebsiteBuilderSessions", "TwoStepStamp",
             "ALTER TABLE `WebsiteBuilderSessions` ADD COLUMN `TwoStepStamp` varchar(64) CHARACTER SET utf8mb4 NULL");
+        await EnsureTableColumnAsync(db, "WebsiteBuilderSessions", "PortalOrigin",
+            "ALTER TABLE `WebsiteBuilderSessions` ADD COLUMN `PortalOrigin` varchar(200) CHARACTER SET utf8mb4 NULL");
         await db.Database.ExecuteSqlRawAsync(@"
     CREATE TABLE IF NOT EXISTS `BuilderTenantErasures` (
         `Id` int NOT NULL AUTO_INCREMENT,

@@ -68,18 +68,20 @@ public class WebsiteBuilderController : Controller
             TempData["Error"] = "The new builder is not available here yet.";
             return RedirectToAction("Index", "Website");
         }
-        // The builder takes a pass only from iPro's own address (its post must come from there), so on
-        // any other one (an adviser's own domain also answers /portal) the adviser is sent there instead.
+        // iPro TODO 753: the builder opens from the address the adviser signed in on -- iPro's own, or their own
+        // domain or free address -- and the pass remembers it: the builder's post must come from there, and it sends
+        // the adviser back there. Any other name the portal answers on still sends them to iPro's own address.
         var portal = WebAppUrlHelper.GetWebAppBaseUrl(_configuration);
-        if (Request.Host.HasValue && Uri.TryCreate(portal, UriKind.Absolute, out var home)
-            && !string.Equals(Request.Host.Host, home.Host, StringComparison.OrdinalIgnoreCase))
+        var origin = await BuilderPortalOrigin.ForRequestAsync(_db, AgentId, gate.Site!.Id, Request.Host.Value, portal);
+        if (origin == null)
         {
-            TempData["Error"] = $"The new builder opens from iPro's own address. Sign in at {home.Host} and open it from My Website there.";
+            var home = Uri.TryCreate(portal, UriKind.Absolute, out var homeUri) ? homeUri.Host : portal;
+            TempData["Error"] = $"The new builder opens from iPro's own address or your own website's address. Sign in at {home} and open it from My Website there.";
             return RedirectToAction("Index", "Website");
         }
 
         // iPro TODO 680 (audit G-1): the session remembers this sign-in and ends when it would.
-        var pass = await BuilderBeta.IssuePassAsync(_db, gate.Site!, startFresh, DateTime.UtcNow, IPRO.Web.Infrastructure.BuilderSessionSignIn.From(User));
+        var pass = await BuilderBeta.IssuePassAsync(_db, gate.Site!, startFresh, DateTime.UtcNow, IPRO.Web.Infrastructure.BuilderSessionSignIn.From(User), origin);
         _logger.LogInformation("Agent {AgentId} opened the builder ({Kind})", AgentId, startFresh ? "start again" : "open");
         Response.Headers.CacheControl = "no-store";
         return View(new WebsiteBuilderOpenViewModel(builder + "/open", pass));

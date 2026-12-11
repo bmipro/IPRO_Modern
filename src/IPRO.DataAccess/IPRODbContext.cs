@@ -526,6 +526,7 @@ public class IPRODbContext : DbContext
             e.Property(s => s.HandoverId).HasMaxLength(20);
             e.Property(s => s.PasswordStamp).HasMaxLength(64);
             e.Property(s => s.TwoStepStamp).HasMaxLength(64);
+            e.Property(s => s.PortalOrigin).HasMaxLength(BuilderPortalOrigin.MaxLength);
             e.HasIndex(s => s.TokenSha256).IsUnique();
             e.HasIndex(s => s.AgentUserId);
             e.HasIndex(s => s.ExpiresAt);

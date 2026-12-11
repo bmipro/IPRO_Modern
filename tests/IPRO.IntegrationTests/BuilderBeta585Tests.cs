@@ -927,6 +927,89 @@ public class BuilderBeta585Tests
     }
 
     // The fitting site of 572, its package including the website.
+    // iPro TODO 753 (owner, 2026-12-11): advisers are asked to sign in on their own domain, and "Open the builder" there
+    // sent them to sign in again on iPro's own address. The builder now opens from the address they signed in on, when
+    // that address is theirs, and a pass is honoured only when the browser posted it from that same address.
+    [Fact]
+    public async Task The_builder_opens_from_the_address_the_adviser_signed_in_on_and_only_from_there()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var blob = new BuilderImport571Tests.MemoryBlob();
+        var seeded = await SeedAsync(db, blob);
+        var agentId = seeded.Site.AgentUserId;
+        await BuilderBeta.SetAsync(db, agentId, enabled: true, adviserPublishes: true, "owner");
+        db.AgentDomains.Add(new AgentDomain
+        {
+            AgentUserId = agentId, AgentWebsiteId = seeded.Site.Id, DomainName = "www.theirs.example", WwwDomain = "www.theirs.example",
+            RootDomain = "theirs.example", OwnershipVerifiedAt = DateTime.UtcNow
+        });
+        db.AgentDomains.Add(new AgentDomain
+        {
+            AgentUserId = agentId, AgentWebsiteId = seeded.Site.Id, DomainName = "www.unproven.example", WwwDomain = "www.unproven.example",
+            RootDomain = "unproven.example"
+        });
+        await db.SaveChangesAsync();
+        await db.AgentUsers.Where(a => a.Id == agentId).ExecuteUpdateAsync(a => a.SetProperty(x => x.DomainName, "bakery.247advisers.example"));
+
+        // The address each "Open the builder" press issues a pass for; null when none is issued.
+        async Task<string?> OpenOn(string host)
+        {
+            var before = await db.WebsiteBuilderSessions.CountAsync();
+            var portal = Portal(db, blob, agentId);
+            portal.ControllerContext.HttpContext.Request.Host = new HostString(host);
+            var result = await portal.Open();
+            if (result is not ViewResult)
+            {
+                Assert.Equal(before, await db.WebsiteBuilderSessions.CountAsync());
+                Assert.Contains("Sign in at portal.example.test", (string)portal.TempData["Error"]!);
+                return null;
+            }
+            return await db.WebsiteBuilderSessions.OrderByDescending(s => s.Id).Select(s => s.PortalOrigin).FirstAsync();
+        }
+
+        Assert.Equal("https://portal.example.test", await OpenOn("portal.example.test"));
+        Assert.Equal("https://www.theirs.example", await OpenOn("WWW.Theirs.example"));
+        Assert.Equal("https://theirs.example", await OpenOn("theirs.example"));
+        Assert.Equal("https://bakery.247advisers.example", await OpenOn("bakery.247advisers.example"));
+        Assert.Null(await OpenOn("www.unproven.example"));        // added, never proven theirs (592)
+        Assert.Null(await OpenOn("www.someone-else.example"));    // a name that is not theirs
+        Assert.Null(await OpenOn("www.theirs.example:8443"));     // not the usual port
+
+        // The builder says where the browser posted the pass from. From anywhere else the pass is refused and not spent.
+        var pass = await BuilderBeta.IssuePassAsync(db, seeded.Site, false, DateTime.UtcNow, null, "https://www.theirs.example");
+        foreach (var wrong in new[] { "https://evil.example", "https://portal.example.test", "http://www.theirs.example", "not an address" })
+        {
+            var refused = Api(db, blob, new RecordingEmail(), pass);
+            refused.ControllerContext.HttpContext.Request.Headers[BuilderApiController.PostedFromHeader] = wrong;
+            Assert.IsType<UnauthorizedObjectResult>(await refused.Open());
+        }
+        Assert.Null(await db.WebsiteBuilderSessions.Where(s => s.Kind == WebsiteBuilderSessionKinds.Pass).OrderByDescending(s => s.Id).Select(s => s.UsedAt).FirstAsync());
+
+        // From its own address (a Referer is a whole page address) it opens, and every way back goes there.
+        var api = Api(db, blob, new RecordingEmail(), pass);
+        api.ControllerContext.HttpContext.Request.Headers[BuilderApiController.PostedFromHeader] = "https://www.theirs.example/portal/Website";
+        var opened = Body(await api.Open());
+        Assert.Equal("https://www.theirs.example/portal/Website", opened["returnTo"]!.GetValue<string>());
+        Assert.Equal("https://www.theirs.example", opened["portal"]!.GetValue<string>());
+        Assert.Equal("https://www.theirs.example", await db.WebsiteBuilderSessions.Where(s => s.Kind == WebsiteBuilderSessionKinds.Session)
+            .OrderByDescending(s => s.Id).Select(s => s.PortalOrigin).FirstAsync());
+
+        // A builder from before 753 sends no address (it took a pass only from iPro's own address itself).
+        var homePass = await BuilderBeta.IssuePassAsync(db, seeded.Site, false, DateTime.UtcNow, null, "https://portal.example.test");
+        var older = Body(await Api(db, blob, new RecordingEmail(), homePass).Open());
+        Assert.Equal("https://portal.example.test/portal/Website", older["returnTo"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("https://www.theirs.example", "https://WWW.theirs.example/portal/Website?x=1", true)]
+    [InlineData("https://www.theirs.example", "https://theirs.example", false)]
+    [InlineData("https://www.theirs.example", "https://www.theirs.example:444", false)]
+    [InlineData("https://www.theirs.example", "", false)]
+    [InlineData(null, "https://portal.example.test", false)]
+    public void A_pass_counts_as_posted_from_its_address_only_on_the_same_scheme_name_and_port(string? issuedOn, string postedFrom, bool same) =>
+        Assert.Equal(same, BuilderPortalOrigin.SameAs(postedFrom, issuedOn));
+
     private static async Task<SiteHandoverReturn572Tests.Seeded> SeedAsync(IPRODbContext db, BuilderImport571Tests.MemoryBlob blob)
     {
         var seeded = await SiteHandoverReturn572Tests.SeedFittingSiteAsync(db, blob);

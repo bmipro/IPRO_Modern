@@ -57,6 +57,10 @@ public class WebsiteBuilderSession
     public int TeamMemberId { get; set; }
     public string? PasswordStamp { get; set; }
     public string? TwoStepStamp { get; set; }
+    // iPro TODO 753: the address the adviser was signed in on when the pass was issued (iPro's own, or their own domain
+    // as "https://www.their-domain.com"): the builder may be opened only from it, and sends them back to it. Null on a
+    // pass or session from before.
+    public string? PortalOrigin { get; set; }
 }
 
 // 585: an adviser whose account was deleted, whose draft the builder still holds. A job asks the
