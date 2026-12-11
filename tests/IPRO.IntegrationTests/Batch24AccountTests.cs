@@ -305,11 +305,11 @@ public class Batch24AccountTests
         Assert.False(ShellPaths.IsErrorPage("/Clients/error/500"));
         Assert.False(ShellPaths.IsErrorPage(null));
 
-        var program = Lock583.Read(@"src\IPRO.Web\Program.cs");
-        var gate = program.IndexOf("        path = path[\"/portal\".Length..];", StringComparison.Ordinal);
-        var pass = program.IndexOf("    if (IPRO.Web.Infrastructure.ShellPaths.IsErrorPage(path))\n    {\n        await next();\n        return;\n    }\n", StringComparison.Ordinal);
-        var password = program.IndexOf("    if (mustChangePassword && !canChangePassword && !canLogout)", StringComparison.Ordinal);
-        var twoStep = program.IndexOf("    if (twoStepSetupRequired && !canChangePassword && !canLogout && !canUseTwoStep)", StringComparison.Ordinal);
+        var program = Lock583.Read(@"src\IPRO.Web\Infrastructure\PortalAccessGate.cs");   // X06-01: the gate moved out of Program.cs
+        var gate = program.IndexOf("            path = path[\"/portal\".Length..];", StringComparison.Ordinal);
+        var pass = program.IndexOf("        if (IPRO.Web.Infrastructure.ShellPaths.IsErrorPage(path))\n        {\n            await next();\n            return;\n        }\n", StringComparison.Ordinal);
+        var password = program.IndexOf("        if (mustChangePassword && !canChangePassword && !canLogout)", StringComparison.Ordinal);
+        var twoStep = program.IndexOf("        if (twoStepSetupRequired && !canChangePassword && !canLogout && !canUseTwoStep)", StringComparison.Ordinal);
         var billing = program.IndexOf("IsAccessGatedAsync(gateAgentId)", StringComparison.Ordinal);
         Assert.True(gate > 0 && pass > gate, "inside the gate, after /portal is taken off the path");
         Assert.True(password > pass && twoStep > pass && billing > pass, "before the password, two-step and billing redirects");

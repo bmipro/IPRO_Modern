@@ -66,7 +66,7 @@ public class AuditBatch1678Tests
     [Fact]
     public void The_middleware_and_the_website_actions_refuse_team_members_by_the_one_list()
     {
-        var program = Read(@"src\IPRO.Web\Program.cs");
+        var program = Read(@"src\IPRO.Web\Infrastructure\PortalAccessGate.cs");   // X06-01: the gate moved out of Program.cs
         Assert.Contains("isTeamMemberSession && IPRO.Web.Infrastructure.OwnerOnlyAreas.IsOwnerOnly(path)", program);
         var website = Read(@"src\IPRO.Web\Controllers\WebsiteController.cs").Replace("\r\n", "\n");
         foreach (var action in new[] { "KeepOwnWebsite", "SaveOwnWebsite", "UseIproWebsite", "Domains", "DomainDisplay", "AddDomain", "RemoveDomain", "RetryDomain", "DomainGuide", "DomainHelp", "SetPrimaryDomain", "WebsiteSetupFeeReturn", "WebsiteSetupFeeCancel" })

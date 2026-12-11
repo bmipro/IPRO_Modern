@@ -53,8 +53,8 @@ public class TenthBatch683SiteTests
         Assert.True(OwnerOnlyAreas.IsOwnerOnly(BillingGatePaths.GatedLanding(teamMember: false)));
         Assert.Contains("Only the account owner can renew it", BillingGatePaths.TeamMemberNotice);
 
-        // The pipeline itself is run by no test: the gate asks the rule, leaves the landing page open, and says why.
-        var program = Read(@"src\IPRO.Web\Program.cs");
+        // X06-01: the gate is now run by Batch33ATests; these lines keep its wording in PortalAccessGate.cs.
+        var program = Read(@"src\IPRO.Web\Infrastructure\PortalAccessGate.cs");
         Assert.Contains("context.Response.Redirect(IPRO.Web.Infrastructure.BillingGatePaths.GatedLanding(isTeamMemberSession));", program);
         Assert.DoesNotContain("context.Response.Redirect(\"/Billing\");", program);
         Assert.Contains("var canUseOwnAccount = path.StartsWith(\"/Account/Profile\", StringComparison.OrdinalIgnoreCase)", program);

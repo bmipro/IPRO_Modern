@@ -36,6 +36,10 @@
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="[17.11.1]" />
     <PackageVersion Include="xunit" Version="[2.9.2]" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="[2.8.2]" />
+    <!-- 683 (X06-02, batch 33): the test project starts each app in memory (WebApplicationFactory) to build its real service
+         container. Tests only. 10.0.13 is the release already in the work PC's package cache (the builder's tests use it);
+         it runs on the installed .NET 10 shared framework. -->
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="[10.0.13]" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Tools" Version="[8.0.34]" />
     <PackageVersion Include="Pomelo.EntityFrameworkCore.MySql" Version="[8.0.3]" />
     <PackageVersion Include="Markdig" Version="[0.37.0]" />

@@ -1,0 +1,167 @@
+name: Linux check (both published apps start on Linux and serve their files)
+# 683 X06-10 (the sweeps of 2026-12-10): the work PC and the Tests workflow both run Windows, where a file name's letter
+# case does not matter; production and staging run on Linux App Service, where it does. A view that names
+# /lib/Bootstrap-5.3.0/... loads on Windows and in every test, and is a 404 on Linux, first seen on staging by eye.
+# This job publishes both apps the way staging.yml does, starts them on Linux against a throwaway MySQL in a container,
+# and asks each for /health and for the library, stylesheet, script and picture files its layout loads. The letter
+# case of every file a view names is checked on any system by Batch33CTests; this is the same question asked of a real
+# Linux file system.
+#
+# It does NOT gate anything: staging does not wait for it and neither production release workflow reads it. It runs
+# beside the staging deploy and the Tests run on every push to main; a red run here is a file to fix before the next
+# release. It does not run the integration tests (those stay on Windows, in tests.yml).
+#
+# Nothing here reaches Azure, PayPal or any email service, and it holds no secret. Each app runs in Production mode
+# with the shipped appsettings.json and these overrides only: a local database; no Hangfire server and no recurring
+# job (Jobs__RecurringDisabled); PayPal__IsSandbox false, so the start-up QA seeder makes no PayPal call; blob storage
+# pointed at the local emulator's address, where nothing listens (the two start-up container checks fail, are logged,
+# and the start goes on, as StartupGuard allows); no Application Insights connection string, so nothing is sent.
+# Email is never sent: no job runs and no request here sends any.
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+concurrency:
+  group: linux-check-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      # MySQL 8.0.44, as tests.yml and the work PC. Table names stored lower-case, as production's server keeps them
+      # (lower_case_table_names 1): this job looks at file names, not at table names. The setting can only be given
+      # when the data folder is made, so the server is started with docker run, not as a service container.
+      MYSQL_IMAGE: mysql:8.0.44
+      MYSQL_DATABASE: ipro_linux_check
+      WEB_URL: http://127.0.0.1:5100
+      ADMIN_URL: http://127.0.0.1:5200
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Set up .NET Core
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          global-json-file: global.json
+      - name: Start MySQL 8.0
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
+        run: |
+          docker run -d --name ipro-mysql -p 127.0.0.1:3306:3306 -e MYSQL_ALLOW_EMPTY_PASSWORD -e MYSQL_DATABASE "$MYSQL_IMAGE" --lower-case-table-names=1
+      - name: Restore dependencies
+        run: dotnet restore IPRO.sln
+      - name: Build
+        run: dotnet build IPRO.sln --configuration Release --no-restore -nologo
+      - name: Publish both apps
+        run: |
+          dotnet publish src/IPRO.Web/IPRO.Web.csproj -c Release -o ./publish-web -p:SourceRevisionId=${{ github.sha }}
+          dotnet publish src/IPRO.Admin/IPRO.Admin.csproj -c Release -o ./publish-admin -p:SourceRevisionId=${{ github.sha }}
+      # The image's first start makes the database on a server that takes no network connections, then restarts; a
+      # TCP answer therefore means the real server is up.
+      - name: Wait for MySQL
+        run: |
+          for attempt in $(seq 1 60); do
+            if docker exec ipro-mysql mysqladmin ping --protocol=TCP -h 127.0.0.1 -u root --silent >/dev/null 2>&1; then echo "MySQL answering after $attempt check(s)"; exit 0; fi
+            sleep 3
+          done
+          docker logs ipro-mysql | tail -n 50
+          echo "::error::MySQL did not start"; exit 1
+      - name: Start the portal (IPRO.Web)
+        working-directory: ./publish-web
+        env:
+          ASPNETCORE_ENVIRONMENT: Production
+          ASPNETCORE_URLS: http://127.0.0.1:5100
+          ConnectionStrings__DefaultConnection: server=127.0.0.1;port=3306;database=ipro_linux_check;user=root;SslMode=None;AllowPublicKeyRetrieval=True
+          Jobs__RecurringDisabled: 'true'
+          PayPal__IsSandbox: 'false'
+          Azure__StorageConnectionString: UseDevelopmentStorage=true
+          Azure__StorageAccountName: devstoreaccount1
+        run: |
+          nohup dotnet IPRO.Web.dll > "$RUNNER_TEMP/web.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/web.pid"
+      # The first start on an empty database runs every migration and schema repair before the app listens.
+      - name: Wait for the portal's /health
+        run: |
+          for attempt in $(seq 1 90); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$WEB_URL/health" || true)
+            if [ "$code" = "200" ]; then echo "portal healthy after $attempt check(s)"; exit 0; fi
+            if ! kill -0 "$(cat "$RUNNER_TEMP/web.pid")" 2>/dev/null; then echo "::error::the portal stopped before it answered"; exit 1; fi
+            sleep 5
+          done
+          echo "::error::the portal did not answer /health with 200"; exit 1
+      - name: The portal serves this commit and its layout's files
+        run: |
+          actual=$(curl -fsS --max-time 10 "$WEB_URL/health/version" || echo '')
+          if [ "$actual" != "${{ github.sha }}" ]; then echo "::error::the portal reports '$actual', not ${{ github.sha }}"; exit 1; fi
+          fail=0
+          for path in \
+            /lib/bootstrap-5.3.0/bootstrap.min.css \
+            /lib/bootstrap-5.3.0/bootstrap.bundle.min.js \
+            /lib/font-awesome-6.6.0/css/all.min.css \
+            /lib/font-awesome-6.6.0/webfonts/fa-solid-900.woff2 \
+            /css/site.css \
+            /js/site.js \
+            /images/favicon.ico \
+            /images/ipro-advisers-logo.png; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$WEB_URL$path" || true)
+            echo "$code $path"
+            if [ "$code" != "200" ]; then echo "::error::the portal answered $code for $path"; fail=1; fi
+          done
+          # The same file with one letter's case changed must NOT be served: proof this file system tells case apart,
+          # so the answers above mean what they say.
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$WEB_URL/lib/Bootstrap-5.3.0/bootstrap.min.css" || true)
+          echo "$code /lib/Bootstrap-5.3.0/bootstrap.min.css (must not be 200)"
+          if [ "$code" = "200" ]; then echo "::error::a wrong-case address was served: this check cannot see case mistakes"; fail=1; fi
+          # Gallery resizing is native code (535). Reported, never failed on: the runner's Linux is not App Service's.
+          echo "imaging: $(curl -s --max-time 30 "$WEB_URL/health/imaging" || echo 'no answer')"
+          exit $fail
+      # SuperAdmin runs with its Microsoft sign-in check on, as in production. The sign-in in front of it (App Service)
+      # is not here, so each file request carries the header that sign-in would add; /health needs none.
+      - name: Start SuperAdmin (IPRO.Admin)
+        working-directory: ./publish-admin
+        env:
+          ASPNETCORE_ENVIRONMENT: Production
+          ASPNETCORE_URLS: http://127.0.0.1:5200
+          ConnectionStrings__DefaultConnection: server=127.0.0.1;port=3306;database=ipro_linux_check;user=root;SslMode=None;AllowPublicKeyRetrieval=True
+          Jobs__RecurringDisabled: 'true'
+          PayPal__IsSandbox: 'false'
+          Azure__StorageConnectionString: UseDevelopmentStorage=true
+          Azure__StorageAccountName: devstoreaccount1
+        run: |
+          nohup dotnet IPRO.Admin.dll > "$RUNNER_TEMP/admin.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/admin.pid"
+      - name: Wait for SuperAdmin's /health
+        run: |
+          for attempt in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$ADMIN_URL/health" || true)
+            if [ "$code" = "200" ]; then echo "SuperAdmin healthy after $attempt check(s)"; exit 0; fi
+            if ! kill -0 "$(cat "$RUNNER_TEMP/admin.pid")" 2>/dev/null; then echo "::error::SuperAdmin stopped before it answered"; exit 1; fi
+            sleep 5
+          done
+          echo "::error::SuperAdmin did not answer /health with 200"; exit 1
+      - name: SuperAdmin serves this commit and its layout's files
+        run: |
+          actual=$(curl -fsS --max-time 10 "$ADMIN_URL/health/version" || echo '')
+          if [ "$actual" != "${{ github.sha }}" ]; then echo "::error::SuperAdmin reports '$actual', not ${{ github.sha }}"; exit 1; fi
+          fail=0
+          for path in \
+            /lib/bootstrap-5.3.0/bootstrap.min.css \
+            /lib/bootstrap-5.3.0/bootstrap.bundle.min.js \
+            /lib/font-awesome-6.6.0/css/all.min.css \
+            /lib/chart.js-4.4.0/chart.umd.js \
+            /favicon.ico \
+            /images/ipro-advisers-logo.png; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H 'X-MS-CLIENT-PRINCIPAL-ID: linux-check' "$ADMIN_URL$path" || true)
+            echo "$code $path"
+            if [ "$code" != "200" ]; then echo "::error::SuperAdmin answered $code for $path"; fail=1; fi
+          done
+          exit $fail
+      - name: Show the apps' output after a failure
+        if: failure()
+        run: |
+          for name in web admin; do
+            if [ -f "$RUNNER_TEMP/$name.log" ]; then echo "---- $name (last 200 lines)"; tail -n 200 "$RUNNER_TEMP/$name.log"; fi
+          done
+          docker logs ipro-mysql 2>&1 | tail -n 50 || true

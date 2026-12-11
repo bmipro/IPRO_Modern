@@ -334,7 +334,7 @@ public class Batch23AccountTests
         Assert.True(BillingGatePaths.IsOwnEmailChange("/account/confirmemailchange"));
         Assert.False(BillingGatePaths.IsOwnEmailChange("/Account/Profile2"));
         Assert.False(BillingGatePaths.IsOwnEmailChange(null));
-        Assert.Contains("|| IPRO.Web.Infrastructure.BillingGatePaths.IsOwnEmailChange(path)   // Review fix (batch 23)", Lock583.Read(@"src\IPRO.Web\Program.cs"));
+        Assert.Contains("|| IPRO.Web.Infrastructure.BillingGatePaths.IsOwnEmailChange(path)   // Review fix (batch 23)", Lock583.Read(@"src\IPRO.Web\Infrastructure\PortalAccessGate.cs"));
     }
 
     // AD F3: one page's sealed code made any number of accounts for 30 minutes; now the one it made.

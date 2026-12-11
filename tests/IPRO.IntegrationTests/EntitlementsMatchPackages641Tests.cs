@@ -219,7 +219,7 @@ public class EntitlementsMatchPackages641Tests
         Assert.Contains("Context.Items.TryGetValue(IPRO.Web.Infrastructure.BillingGatePaths.GateAnswerItem, out var gateAnswer)", layout);
 
         Assert.Equal("IproAccessGated", IPRO.Web.Infrastructure.BillingGatePaths.GateAnswerItem);
-        var program = File.ReadAllText(Path.Combine(Root(), "src", "IPRO.Web", "Program.cs"));
+        var program = File.ReadAllText(Path.Combine(Root(), "src", "IPRO.Web", "Infrastructure", "PortalAccessGate.cs"));   // X06-01
         Assert.Contains("context.Items[IPRO.Web.Infrastructure.BillingGatePaths.GateAnswerItem] = false;", program);
 
         // Every feature the menu asks about is a line of the catalogue (the list is no longer inside a call the

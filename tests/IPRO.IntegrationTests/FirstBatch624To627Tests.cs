@@ -165,7 +165,7 @@ public class FirstBatch624To627Tests
     {
         // 683 (audit 2026-11-26, W04-05): the rule is asked, not read from Program.cs (BillingGatePaths); the page
         // is drawn for a limited account in SeventhBatch683Tests.
-        var program = Read("src/IPRO.Web/Program.cs");
+        var program = Read("src/IPRO.Web/Infrastructure/PortalAccessGate.cs");   // X06-01: the gate moved out of Program.cs
         foreach (var path in new[] { "/Clients/ExportCsv", "/ClientInvoices/Export", "/WebsiteLeads/Export" })
         {
             Assert.True(IPRO.Web.Infrastructure.BillingGatePaths.IsOwnDataExport(path));

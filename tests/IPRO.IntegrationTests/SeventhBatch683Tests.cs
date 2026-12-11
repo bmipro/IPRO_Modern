@@ -264,7 +264,7 @@ public class SeventhBatch683Tests
         }
         foreach (var path in new[] { "/ClientInvoices/ExportQuickBooks", "/Clients/ExportCsv/1", "/Clients", "/ClientInvoices", "/WebsiteLeads/Export2", "", null })
             Assert.False(BillingGatePaths.IsOwnDataExport(path));
-        var program = Read(@"src\IPRO.Web\Program.cs");
+        var program = Read(@"src\IPRO.Web\Infrastructure\PortalAccessGate.cs");   // X06-01
         Assert.Contains("var canExportOwnData = IPRO.Web.Infrastructure.BillingGatePaths.IsOwnDataExport(path);", program);
         Assert.Contains("&& !canExportOwnData)", program);
     }

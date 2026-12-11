@@ -539,7 +539,7 @@ public class TwoStepSessions593Tests
             await TwoStepStore.SetRequiredAsync(db, otherId, true, "owner-admin", DateTime.UtcNow);
             Assert.Equal(AgentCookieRevalidator.TwoStepVerdict.SetupRequired, await TwoStep593.VerdictAsync(db, required.SignedIn!));
         }
-        var program = TwoStep593.Read(@"src\IPRO.Web\Program.cs");
+        var program = TwoStep593.Read(@"src\IPRO.Web\Infrastructure\PortalAccessGate.cs");   // X06-01
         Assert.Contains("if (twoStepSetupRequired && !canChangePassword && !canLogout && !canUseTwoStep)", program);
         Assert.Contains("context.Response.Redirect(IPRO.Web.Infrastructure.TwoStepGate.SetupPath);", program);
         Assert.Contains("context.HttpContext.Items[TwoStepGate.SetupRequiredItem] = true;", TwoStep593.Read(@"src\IPRO.Web\Infrastructure\AgentCookieRevalidator.cs"));
