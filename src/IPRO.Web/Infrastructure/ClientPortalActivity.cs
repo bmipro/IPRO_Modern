@@ -75,7 +75,8 @@ public static class ClientPortalActivity
             var adviser = client.AgentUser;
             var result = await email.SendDetailedAsync(adviser.Email, $"{adviser.FirstName} {adviser.LastName}".Trim(), $"New in your client portal: {name}", html);
             if (!result.Success)
-                logger.LogWarning("Client portal activity notice to adviser {AdviserId} was not sent: {Message}", adviser.Id, result.Message);
+                // TODO 748 (X04-03): the log gets the provider's own answer, not the sentence an adviser reads.
+                logger.LogWarning("Client portal activity notice to adviser {AdviserId} was not sent: {Message}", adviser.Id, result.DetailOrMessage);
         }
         catch (Exception ex)
         {

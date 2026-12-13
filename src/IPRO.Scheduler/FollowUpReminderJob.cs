@@ -198,14 +198,15 @@ public class FollowUpReminderJob
                     {
                         // No send slot inside the gate's bound: everyone behind this adviser would get
                         // the same answer. The next pass is an hour away and picks them all up.
-                        _logger.LogInformation("Follow-up reminders paused at agent {AgentId}: {Reason}", agent.Id, result.Message);
+                        // TODO 748 (X04-03): the three log lines here give the provider's own answer, not the sentence an adviser reads.
+                        _logger.LogInformation("Follow-up reminders paused at agent {AgentId}: {Reason}", agent.Id, result.DetailOrMessage);
                         break;
                     }
-                    _logger.LogWarning("Follow-up reminder for agent {AgentId} was not sent and will be retried next hour: {Reason}", agent.Id, result.Message);
+                    _logger.LogWarning("Follow-up reminder for agent {AgentId} was not sent and will be retried next hour: {Reason}", agent.Id, result.DetailOrMessage);
                 }
                 else
                 {
-                    _logger.LogError("Follow-up reminder for agent {AgentId} was rejected and will not be retried today: {Reason}", agent.Id, result.Message);
+                    _logger.LogError("Follow-up reminder for agent {AgentId} was rejected and will not be retried today: {Reason}", agent.Id, result.DetailOrMessage);
                 }
             }
             catch (Exception ex)

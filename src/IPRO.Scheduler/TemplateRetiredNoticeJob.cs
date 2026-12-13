@@ -156,7 +156,8 @@ public class TemplateRetiredNoticeJob
                 break;
             }
             refused++;
-            _logger.LogWarning("Template {TemplateId} retirement notice to adviser {AdviserId} was refused by the mail provider: {Reason}", templateId, adviserId, result.Message);
+            // TODO 748 (X04-03): the log gets the provider's own answer, not the sentence an adviser reads.
+            _logger.LogWarning("Template {TemplateId} retirement notice to adviser {AdviserId} was refused by the mail provider: {Reason}", templateId, adviserId, result.DetailOrMessage);
         }
 
         var toldNow = told.Count(id => toTell.Contains(id)) + sent;

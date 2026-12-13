@@ -991,7 +991,8 @@ public class AccountController : Controller
         {
             var result = await _email.SendDetailedAsync(letter.To, letter.ToName, letter.Subject, letter.Html);
             if (result.Success) return null;
-            _logger.LogWarning("The link to confirm a new login email was not sent for adviser {AgentId}: {Message}", agent.Id, result.Message);
+            // TODO 748 (X04-03): the log gets the provider's own answer; the page keeps its own sentence (NotSent).
+            _logger.LogWarning("The link to confirm a new login email was not sent for adviser {AgentId}: {Message}", agent.Id, result.DetailOrMessage);
         }
         catch (Exception ex)
         {

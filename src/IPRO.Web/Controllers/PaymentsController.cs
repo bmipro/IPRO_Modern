@@ -333,6 +333,17 @@ public class PaymentsController : Controller
             var owner = await _db.AgentUsers.AsNoTracking().Where(a => a.Id == agentId)
                 .Select(a => new { a.Email, a.FirstName, a.LastName }).FirstOrDefaultAsync();
             if (owner == null || string.IsNullOrWhiteSpace(owner.Email)) return;
+            // TODO 748 (X02-03): one save is one email, and nothing counted them: a script on the signed-in account
+            // changing a link back and forth sent one each time from iPro's own address. Twenty an hour for the
+            // account (PaymentChangeNoticesAnHour); by then the owner has twenty emails saying their payment
+            // details are being changed. The save stands either way, as it does when the send fails.
+            if (!await AdviserSendAllowances.TryTakeHourlyAsync(_db, agentId, AdviserSendAllowances.PaymentChangeNotice,
+                    AdviserSendAllowances.PaymentChangeNoticesAnHour, DateTime.UtcNow))
+            {
+                _logger.LogWarning("Payment-details change notice to agent {AgentId} was not sent: the account has had {Most} of them in the last hour.",
+                    agentId, AdviserSendAllowances.PaymentChangeNoticesAnHour);
+                return;
+            }
             var zone = await AgentTimeZoneHelper.ResolveForAgentAsync(_db, agentId);
             var local = AgentTimeZoneHelper.FromUtc(DateTime.UtcNow, zone);
             var when = $"on {local:MMMM d, yyyy} at {local:h:mm tt}";
@@ -341,7 +352,8 @@ public class PaymentsController : Controller
                 PaymentChangeNotice.Subject, PaymentChangeNotice.Html(owner.FirstName, lines, when, url));
             if (!result.Success)
             {
-                _logger.LogWarning("Payment-details change notice to agent {AgentId} was not sent: {Error}", agentId, result.Message);
+                // TODO 748 (X04-03): the log gets the provider's own answer, not the sentence an adviser reads.
+                _logger.LogWarning("Payment-details change notice to agent {AgentId} was not sent: {Error}", agentId, result.DetailOrMessage);
             }
         }
         catch (Exception ex)

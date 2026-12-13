@@ -230,7 +230,8 @@ public sealed class SignInLockNotices : ISignInLockNotices
         else
         {
             await TwoStepStore.ReleaseCodeLockNoticeAsync(db, account, now);
-            logger.LogWarning("Two-step lock email to {Account} was not sent: {Message}", TwoStepNotices.Describe(account), result.Message);
+            // TODO 748 (X04-03): the log gets the provider's own answer, not the sentence an adviser reads.
+            logger.LogWarning("Two-step lock email to {Account} was not sent: {Message}", TwoStepNotices.Describe(account), result.DetailOrMessage);
             // A permanent refusal (a bad address) is not tried again: repeated sends to it harm the sending account.
             if (held && result.IsTransient) RetryHeldLater(jobs, logger, account, pass);
         }
@@ -338,7 +339,8 @@ public sealed class SignInLockNotices : ISignInLockNotices
         else
         {
             await SignInLockout.ReleaseNoticeAsync(db, account, now);
-            logger.LogWarning("Sign-in lock email to {Kind} {Id} was not sent: {Message}", account.Kind, account.Id, result.Message);
+            // TODO 748 (X04-03): the log gets the provider's own answer, not the sentence an adviser reads.
+            logger.LogWarning("Sign-in lock email to {Kind} {Id} was not sent: {Message}", account.Kind, account.Id, result.DetailOrMessage);
         }
         return result;
     }

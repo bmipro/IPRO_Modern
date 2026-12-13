@@ -184,8 +184,9 @@ public class CancelledAccountsDueJob
         if (!result.Success)
         {
             await _db.AdminAuditLogEntries.Where(e => e.Id == claim.Id).ExecuteDeleteAsync();
+            // TODO 748 (X04-03): the log gets the provider's own answer, not the sentence an adviser reads.
             _logger.LogWarning("Cancelled accounts: the email naming {Count} account(s) was not sent ({Message}); the next run tries again.",
-                fresh.Count, result.Message);
+                fresh.Count, result.DetailOrMessage);
             return 0;
         }
 

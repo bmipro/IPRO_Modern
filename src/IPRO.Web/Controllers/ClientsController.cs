@@ -853,6 +853,16 @@ public class ClientsController : Controller
             .Select(i => new { i.Email, i.DisplayName })
             .FirstOrDefaultAsync();
         if (binned == null) return NotFound();
+        // TODO 748 (X05-01): the limit is counted, the address looked up and the contact put back in one transaction,
+        // behind the account's contact lock (LockContactsAsync), as Create, Edit and the import do. Without it a
+        // restore at the same moment as an import (or two presses of Restore) passed both checks and stored one
+        // address twice, or went past the plan's limit. Leaving without the commit undoes whatever was written.
+        await using var restoring = await _db.Database.BeginTransactionAsync();
+        if (!await TryLockContactsAsync(restoring))
+        {
+            TempData["Error"] = $"{binned.DisplayName} was not restored. {ContactsBusyOnRestore}";
+            return RedirectToAction(nameof(RecycleBin));
+        }
         var limit = await GetContactLimitStatusAsync();
         if (!limit.CanAdd)
         {
@@ -880,6 +890,7 @@ public class ClientsController : Controller
             return RedirectToAction(nameof(RecycleBin));
         }
         if (restoredId == null) return NotFound();
+        await restoring.CommitAsync();
         // 683 (W05-05): someone who pressed Unsubscribe while they were in Recently Deleted comes back unsubscribed.
         var restoredClientId = restoredId.Value;
         var restored = await _db.Clients.FirstOrDefaultAsync(c => c.Id == restoredClientId && c.AgentUserId == AgentId);
@@ -1346,9 +1357,11 @@ public class ClientsController : Controller
 
     // 683 (X05-01): inside the caller's transaction, the account's own row is locked (as TeamController.LockSeatsAsync
     // does for seats), so two of the requests that take it go one after the other and the second sees what the first
-    // saved. Three take it: the import, Create and Edit. Restoring from Recently Deleted and the public website's
-    // forms (a sign-up, a contact form) add contacts WITHOUT it for now (a later item), so one of those at the same
-    // moment as an import can still store an address twice. It must come before the transaction's first plain read:
+    // saved. Four take it: the import, Create, Edit and, since TODO 748, Restore from Recently Deleted. The public
+    // website's forms (a sign-up, a contact form) do NOT take it, by decision: a visitor's form must never wait or
+    // fail because the adviser is importing. They take a short lock of their own per adviser and address
+    // (PublicContactLock), which stops a visitor's double click making two contacts; a form sent at the same moment
+    // as an import of the same address can still store it twice. It must come before the transaction's first plain read:
     // that read fixes what the later ones see. No unique index does this job: the same mailbox can be written in
     // more than one way (CanonicalEmail), and older data may already hold two rows with one address.
     private async Task LockContactsAsync()
@@ -1364,6 +1377,8 @@ public class ClientsController : Controller
     // screen, to try again. False only then; every other database error still goes up as it did.
     internal const string ContactsBusyOnImport = "Another import or contact change on your account is still being saved. Nothing was imported this time; please try again in a minute.";
     internal const string ContactsBusyOnSave = "Another import or contact change on your account is still being saved. This contact was not saved this time; please try again in a minute.";
+    // TODO 748 (X05-01): the same answer on the Recently Deleted screen, after the person's name and "was not restored."
+    internal const string ContactsBusyOnRestore = "Another import or contact change on your account is still being saved. Nothing was changed; please try again in a minute.";
 
     private async Task<bool> TryLockContactsAsync(Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction)
     {
@@ -1541,36 +1556,17 @@ public class ClientsController : Controller
 
     private async Task TryDeleteGoogleEventAsync(int followUpId, string googleEventId)
     {
-        try
-        {
-            var connection = await _db.GoogleCalendarConnections.FirstOrDefaultAsync(c => c.AgentUserId == AgentId && c.IsActive);
-            if (connection == null) return;
-
-            var accessToken = _googleTokenProtector.Unprotect(connection.EncryptedAccessToken);
-            if (connection.AccessTokenExpiresAt <= DateTime.UtcNow.AddMinutes(5))
-            {
-                var refreshToken = _googleTokenProtector.Unprotect(connection.EncryptedRefreshToken);
-                var (newAccessToken, expiresAt) = await _googleCalendar.RefreshAccessTokenAsync(refreshToken);
-                accessToken = newAccessToken;
-                connection.EncryptedAccessToken = _googleTokenProtector.Protect(newAccessToken);
-                connection.AccessTokenExpiresAt = expiresAt;
-                await _db.SaveChangesAsync();
-            }
-
-            await _googleCalendar.DeleteEventAsync(accessToken, connection.GoogleCalendarId, googleEventId);
-        }
-        catch (Exception ex)
-        {
-            // Best-effort: the follow-up is still deleted in iPro when Google cannot be reached or the connection
-            // has been withdrawn.
-            // 683 (X05-06): this said the sync job would reconcile it. It does not: nothing tries the Google delete
-            // again, so the event stays on the adviser's Google Calendar, and when GoogleCalendarSyncJob next reads
-            // that event it finds no follow-up for it and keeps it as one of the adviser's own Google events (it
-            // shows on the iPro Calendar again, as a Google event). The failure left no trace either; it is logged
-            // now, with ids only, so a "deleted follow-up came back" report can be traced.
-            HttpContext?.RequestServices?.GetService<ILogger<ClientsController>>()
-                ?.LogWarning(ex, "The Google Calendar event {GoogleEventId} of deleted follow-up {FollowUpId} (agent {AgentId}) could not be deleted on Google; it stays there",
-                    googleEventId, followUpId, AgentId);
-        }
+        // Best-effort: the follow-up is still deleted in iPro when Google cannot be reached or the connection has been
+        // withdrawn.
+        // 683 (X05-06): a failed delete left no trace and nothing tried it again, so the event stayed on the adviser's
+        // Google Calendar and came back onto the iPro Calendar as one of their own Google events.
+        // TODO 748 (X05-06): Google now gets ten seconds here (it had up to 100, with the adviser's page waiting), and a
+        // delete that did not go through is written down (GoogleCalendarPendingDeletes); GoogleCalendarSyncJob tries it
+        // again on its next runs. The failure is still logged, with ids only.
+        var failure = await IPRO.Scheduler.GoogleCalendarSyncJob.DeleteEventNowOrLaterAsync(_db, _googleCalendar, _googleTokenProtector, AgentId, googleEventId);
+        if (failure == null) return;
+        HttpContext?.RequestServices?.GetService<ILogger<ClientsController>>()
+            ?.LogWarning(failure, "The Google Calendar event {GoogleEventId} of deleted follow-up {FollowUpId} (agent {AgentId}) could not be deleted on Google; it will be tried again",
+                googleEventId, followUpId, AgentId);
     }
 }

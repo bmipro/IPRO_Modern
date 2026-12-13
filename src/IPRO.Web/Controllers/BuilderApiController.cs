@@ -371,6 +371,16 @@ public class BuilderApiController : Controller
         {
             var to = SignupNotice.Recipient(_configuration);
             if (to == null) return;
+            // TODO 748 (X02-03): the account's hour of these (BuilderStaffNoticesAnHour), kept with the other
+            // allowances so a restart does not forget it. Past it the package still waits for review, where staff
+            // already have this hour's emails about the same site; only one more email to iPro's mailbox is not sent.
+            if (!await AdviserSendAllowances.TryTakeHourlyAsync(_db, site.AgentUserId, AdviserSendAllowances.BuilderStaffNotice,
+                    AdviserSendAllowances.BuilderStaffNoticesAnHour, DateTime.UtcNow))
+            {
+                _logger.LogWarning("The notice of a site sent from the builder (import {ImportId}) was not sent: agent {AgentId} has had {Most} of them in the last hour",
+                    import.Id, site.AgentUserId, AdviserSendAllowances.BuilderStaffNoticesAnHour);
+                return;
+            }
             var agent = await _db.AgentUsers.AsNoTracking().FirstAsync(a => a.Id == site.AgentUserId);
             var notice = BuilderBetaNotice.SentForReview(agent, import, _configuration);
             await _services.GetRequiredService<IEmailService>().SendAsync(to, "iPro", notice.Subject, notice.Html, notice.Text);

@@ -201,7 +201,8 @@ public class SupportTicketsController : Controller
             var result = await _email.SendDetailedAsync(ticket.AgentUser.Email, $"{ticket.AgentUser.FirstName} {ticket.AgentUser.LastName}".Trim(), $"[Ticket #{ticket.Id}] {ticket.Subject}", html);
             if (!result.Success)
             {
-                _logger.LogWarning("Failed to notify agent {AgentUserId} of reply on ticket {TicketId}: {Reason}", ticket.AgentUserId, ticket.Id, result.Message);
+                // TODO 748 (X04-03): the log gets the provider's own answer, not the sentence an adviser reads.
+                _logger.LogWarning("Failed to notify agent {AgentUserId} of reply on ticket {TicketId}: {Reason}", ticket.AgentUserId, ticket.Id, result.DetailOrMessage);
             }
             return result.Success;
         }

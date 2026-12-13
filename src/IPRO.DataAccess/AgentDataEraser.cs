@@ -169,6 +169,8 @@ public static class AgentDataEraser
         ("GoogleCalendarConnections",   "AgentUserId = @agentId"),
         // 632: which Google account the follow-ups were written to (a hash, kept past Disconnect).
         ("AgentGoogleCalendarAccounts", "AgentUserId = @agentId"),
+        // TODO 748 (X05-06): events iPro still owed Google a delete for; with the connection gone nothing can try them.
+        ("GoogleCalendarPendingDeletes", "AgentUserId = @agentId"),
         ("TestimonialSubmissions",      "AgentUserId = @agentId"),
         ("SocialPostDrafts",            "AgentUserId = @agentId"),
         ("AgentDailyInsights",          "AgentUserId = @agentId"),

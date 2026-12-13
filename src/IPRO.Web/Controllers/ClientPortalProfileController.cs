@@ -57,6 +57,20 @@ public class ClientPortalProfileController : Controller
         var client = await _db.Clients.FirstOrDefaultAsync(c => c.Id == ClientId);
         if (client == null) return NotFound();
 
+        // TODO 748 (X03-01): the client's own name is saved without control characters. It was only trimmed at its
+        // ends, so a line break or a tab typed (or posted) inside it went into the client record, and from there
+        // into the adviser's lists, exports and the greeting and subject of every email built from the name. Each
+        // one becomes a space (CleanName), as on the public forms. A name of nothing else is asked for again.
+        var firstName = CleanName(model.FirstName);
+        var lastName = CleanName(model.LastName);
+        if (firstName.Length == 0) ModelState.AddModelError(nameof(model.FirstName), "Enter your first name.");
+        if (lastName.Length == 0) ModelState.AddModelError(nameof(model.LastName), "Enter your last name.");
+        if (!ModelState.IsValid)
+        {
+            model.CurrentPassword = null;
+            return View(model);
+        }
+
         // 678 (audit 2026-11-24 A-2): the email is the portal sign-in, and the adviser's invoices and invitations go to
         // it. Changing it takes the current password (a session left open on a shared computer is not enough), the
         // old address is told, and every session signed in under the old address ends (ClientPortalCookieRevalidator),
@@ -87,8 +101,8 @@ public class ClientPortalProfileController : Controller
         // polls, e-cards and e-letters for everyone; a 41-character cell number was an error page.
         var tooLong = IPRO.Entities.ClientFieldLimits.Problems(new IPRO.Entities.Client
         {
-            FirstName = model.FirstName.Trim(),
-            LastName = model.LastName.Trim(),
+            FirstName = firstName,
+            LastName = lastName,
             Email = model.Email.Trim(),
             Phone = model.Phone?.Trim() ?? string.Empty,
             CellPhone = model.CellPhone?.Trim() ?? string.Empty,
@@ -111,9 +125,22 @@ public class ClientPortalProfileController : Controller
             model.CurrentPassword = null;
             return View(model);
         }
+        // TODO 748 (X02-03): each change emails the address being left (TellOldAddressAsync), and that address need
+        // not be the client's own: they can type anyone's, then change again, and the stranger is mailed from iPro's
+        // sending address each time round. Three changes an hour for one client, asked once the password is proven
+        // and before anything is saved, so a refused change leaves the sign-in as it was and the first change of
+        // the hour is never refused. The change is refused, not the notice: the notice is what tells the owner of
+        // the old address about a change they did not make.
+        if (emailChanging && !await AdviserSendAllowances.TryTakeHourlyAsync(_db, client.AgentUserId,
+                AdviserSendAllowances.PortalEmailChange(client.Id), AdviserSendAllowances.PortalEmailChangesAnHour, DateTime.UtcNow))
+        {
+            ModelState.AddModelError(nameof(model.Email), TooManyEmailChanges);
+            model.CurrentPassword = null;
+            return View(model);
+        }
 
-        client.FirstName = model.FirstName.Trim();
-        client.LastName = model.LastName.Trim();
+        client.FirstName = firstName;
+        client.LastName = lastName;
         // 538: the client replacing their own address ends a bounce on the old one (and nothing else:
         // an unsubscribe or a spam complaint stays; they undo those on their preferences page).
         var newEmail = model.Email.Trim().ToLowerInvariant();
@@ -144,6 +171,14 @@ public class ClientPortalProfileController : Controller
         TempData["Success"] = "Your information was updated.";
         return RedirectToAction(nameof(Index));
     }
+
+    // TODO 748 (X02-03): what a client reads when their email was changed three times in the hour already.
+    public const string TooManyEmailChanges =
+        "Your email was changed a few times in the last hour, so it was not changed this time. Please try again in an hour, or ask your adviser.";
+
+    // TODO 748 (X03-01): a typed name on one line with no control characters, trimmed (the public forms' rule).
+    private static string CleanName(string? typed) => IPRO.Email.EmailSendText.CleanSubject(typed);
+
     private async Task<bool> CurrentPasswordProvenAsync(IPRO.Entities.Client client, string? password)
     {
         var account = new SignInAccount(SignInAccountKind.Client, client.Id);

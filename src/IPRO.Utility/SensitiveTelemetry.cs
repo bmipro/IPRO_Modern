@@ -78,9 +78,39 @@ public static class SensitiveTelemetry
         }
     }
 
-    // Any text: the token in a path, and the sensitive names' values in a query.
+    // TODO 748 (X04-02): an email address anywhere in the text. iPro's own log lines name a recipient by a masked
+    // form and ids (EmailSendText.Recipient), but a provider's exception text can repeat the address it was given,
+    // and that text reaches the monitoring logs, where erasing a client later does not reach.
+    //
+    // The pattern is the plain shape and no more: name characters, @, one or more labels, a dot and a last label of
+    // letters. So "user@" alone, "a@b" with no dot, a SQL parameter (" = @p0") and a version ("pkg@1.2.3") are left
+    // as they are, and so is the masked form ("p***@example.com": no name character stands before its @).
+    // NonBacktracking: the time taken grows with the length of the text and nothing else, whatever the text is.
+    public const string EmailToken = "[email]";
+    private static readonly Regex EmailAddress = new(
+        @"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}",
+        RegexOptions.NonBacktracking | RegexOptions.CultureInvariant);
+
+    // A file's name can have the same shape ("logo@2x.png"): what ends in one of these is a file, and is left.
+    private static readonly HashSet<string> FileEndings = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "png", "jpg", "jpeg", "gif", "svg", "webp", "ico", "css", "js", "map", "json", "html", "zip", "gz", "tgz", "dll"
+    };
+
+    private static string ScrubEmails(string text)
+    {
+        // Most text has no @ at all: nothing to look for.
+        if (text.IndexOf('@') < 0) return text;
+        return EmailAddress.Replace(text, match =>
+        {
+            var ending = match.Value[(match.Value.LastIndexOf('.') + 1)..];
+            return FileEndings.Contains(ending) ? match.Value : EmailToken;
+        });
+    }
+
+    // Any text: the token in a path, the sensitive names' values in a query, and any email address.
     public static string ScrubText(string text) =>
-        SensitiveParamInText.Replace(TokenPathSegment.Replace(text, "$1REDACTED"), "$1REDACTED");
+        ScrubEmails(SensitiveParamInText.Replace(TokenPathSegment.Replace(text, "$1REDACTED"), "$1REDACTED"));
 
     private static void ScrubRequest(RequestTelemetry request)
     {

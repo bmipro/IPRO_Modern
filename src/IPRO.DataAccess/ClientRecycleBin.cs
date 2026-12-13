@@ -122,6 +122,12 @@ public static class ClientRecycleBin
     }
 
     // Returns the restored client's new id, or null when the item is not this agent's (or is gone).
+    //
+    // TODO 748 (X05-01): the restore joins a transaction the caller already has open (as ClientDataEraser.EraseAsync
+    // does) and opens its own only when there is none. It always opened its own, so the Clients screen could not run
+    // it behind the account's contact lock, and a restore at the same moment as an import of the same address stored
+    // that address twice. Inside a caller's transaction nothing is committed or rolled back here: null, or an
+    // exception, tells the caller to leave without its commit, which undoes whatever this wrote.
     public static async Task<int?> RestoreAsync(IPRODbContext db, int itemId, int agentUserId)
     {
         var item = await db.ClientRecycleBinItems.FirstOrDefaultAsync(i => i.Id == itemId && i.AgentUserId == agentUserId);
@@ -132,7 +138,7 @@ public static class ClientRecycleBin
         catch (JsonException) { return null; }
         if (snapshot == null || snapshot.Client.Count == 0) return null;
 
-        await using var transaction = await db.Database.BeginTransactionAsync();
+        await using var ownTransaction = db.Database.CurrentTransaction == null ? await db.Database.BeginTransactionAsync() : null;
 
         var clientValues = ToValues(snapshot.Client, await ColumnsAsync(db, "Clients"));
         clientValues["AgentUserId"] = (long)agentUserId; // never anyone else's, whatever the snapshot says
@@ -140,7 +146,8 @@ public static class ClientRecycleBin
         var newClientId = await InsertAsync(db, "Clients", clientValues, readNewId: true);
         if (newClientId == null)
         {
-            await transaction.RollbackAsync();
+            // Nothing was written: the one insert tried was refused.
+            if (ownTransaction != null) await ownTransaction.RollbackAsync();
             return null;
         }
 
@@ -188,7 +195,7 @@ public static class ClientRecycleBin
 
         db.ClientRecycleBinItems.Remove(item);
         await db.SaveChangesAsync();
-        await transaction.CommitAsync();
+        if (ownTransaction != null) await ownTransaction.CommitAsync();
         return (int)newClientId.Value;
     }
 

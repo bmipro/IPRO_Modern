@@ -118,6 +118,8 @@ public class IPRODbContext : DbContext
     public DbSet<ExternalCalendarEvent> ExternalCalendarEvents => Set<ExternalCalendarEvent>();
     // 632: which Google account the follow-ups were written to (AgentGoogleCalendarAccount).
     public DbSet<AgentGoogleCalendarAccount> AgentGoogleCalendarAccounts => Set<AgentGoogleCalendarAccount>();
+    // TODO 748 (X05-06): events iPro still owes Google a delete for (GoogleCalendarPendingDelete).
+    public DbSet<GoogleCalendarPendingDelete> GoogleCalendarPendingDeletes => Set<GoogleCalendarPendingDelete>();
     public DbSet<ClientLifeEvent> ClientLifeEvents => Set<ClientLifeEvent>();
     public DbSet<AgentDocument> AgentDocuments => Set<AgentDocument>();
     public DbSet<SocialPostDraft> SocialPostDrafts => Set<SocialPostDraft>();
@@ -596,6 +598,17 @@ public class IPRODbContext : DbContext
             e.Property(x => x.GoogleEventId).HasMaxLength(255);
             e.Property(x => x.Title).HasMaxLength(500);   // as StartupSchemaRepair makes it; the sync cuts to it (S01-06)
             e.HasIndex(x => new { x.AgentUserId, x.GoogleEventId });
+        });
+        // TODO 748 (X05-06): events iPro still owes Google a delete for. Found by adviser (the sync job, and the
+        // eraser when an adviser is deleted), so indexed by adviser. No relationship, like ExternalCalendarEvents:
+        // AgentDataEraser removes the rows. Lengths as StartupSchemaRepair.EnsureClientPortalSchemaAsync makes them.
+        modelBuilder.Entity<GoogleCalendarPendingDelete>(e =>
+        {
+            e.Property(x => x.GoogleCalendarId).HasMaxLength(GoogleCalendarPendingDelete.GoogleCalendarIdLength);
+            e.Property(x => x.GoogleEventId).HasMaxLength(GoogleCalendarPendingDelete.GoogleEventIdLength);
+            e.Property(x => x.AccountHash).HasMaxLength(GoogleCalendarPendingDelete.AccountHashLength);
+            e.Property(x => x.LastError).HasMaxLength(GoogleCalendarPendingDelete.LastErrorLength);
+            e.HasIndex(x => x.AgentUserId);
         });
 
         // 661: Google review requests; both their own tables, for AgentFollowUpReminder's reason above.

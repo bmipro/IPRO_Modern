@@ -785,8 +785,9 @@ public class AgentsController : Controller
             }
             var letter = TwoStepLetters.EmailChanged(TwoStepLetters.ForAdviser(agent), previousEmail, DateTime.UtcNow, bySupport: true);
             var result = await email.SendDetailedAsync(letter.To, letter.ToName, letter.Subject, letter.Html);
+            // TODO 748 (X04-03): the log gets the provider's own answer, not the sentence an adviser reads.
             if (!result.Success)
-                _logger.LogWarning("The login email change notice for agent {AgentId} was not sent: {Message}", agent.Id, result.Message);
+                _logger.LogWarning("The login email change notice for agent {AgentId} was not sent: {Message}", agent.Id, result.DetailOrMessage);
             return result.Success;
         }
         catch (Exception ex)

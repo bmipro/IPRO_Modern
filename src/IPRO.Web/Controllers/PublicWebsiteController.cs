@@ -243,8 +243,9 @@ public class PublicWebsiteController : Controller
         }
 
         var submissionType = ResolveSubmissionType(model.SubmissionType);
-        model.FirstName = model.FirstName?.Trim() ?? string.Empty;
-        model.LastName = model.LastName?.Trim() ?? string.Empty;
+        // TODO 748 (X03-01): names are saved without control characters (CleanFirstName, CleanName).
+        model.FirstName = CleanFirstName(model.FirstName);
+        model.LastName = CleanName(model.LastName);
         model.Email = (model.Email?.Trim() ?? string.Empty).ToLowerInvariant();
         model.Phone = model.Phone?.Trim() ?? string.Empty;
         model.Message = model.Message?.Trim() ?? string.Empty;
@@ -333,6 +334,12 @@ public class PublicWebsiteController : Controller
             return LocalRedirect(AddResult(returnPath, "submitted", SubmittedResult(model, submissionType)));
         }
 
+        // TODO 748 (X05-01): a visitor's double click sent this form twice at once; both posts found no contact with
+        // the address and both added one. The look-up below and the save of a new contact now happen behind a short
+        // named lock for this adviser and this mailbox (PublicContactLock), so the second post waits for the first
+        // and finds its contact. The lock never refuses a visitor: when it does not come in a few seconds the form
+        // goes on without it. It is given back as soon as the contact is saved (and on every other way out).
+        await using var contactLock = await PublicContactLock.AcquireAsync(_db, website.AgentUserId, CanonicalEmail.Canonical(model.Email), _logger);
         var client = await _db.Clients.FirstOrDefaultAsync(c => c.AgentUserId == website.AgentUserId && c.Email == model.Email);
         // 683 (EML-4): another spelling of a Gmail address is the same mailbox. a.b@gmail.com, ab@gmail.com and
         // ab+1@gmail.com each became a contact of their own, each with its own confirmation a day and none of the
@@ -413,6 +420,7 @@ public class PublicWebsiteController : Controller
             }
             client.UpdatedAt = DateTime.UtcNow;
         }
+        await contactLock.DisposeAsync();   // TODO 748 (X05-01): a new contact is saved by now; the emails below are sent outside the lock
 
         // 678 (audit D-4): a newsletter sign-up waits for the person's click unless they are subscribed now.
         var newsletterNeedsConfirmation = submissionType == WebsiteLeadTypes.Newsletter && client != null
@@ -871,7 +879,9 @@ public class PublicWebsiteController : Controller
             if (sent) _confirmationSent = true;
             if (!result.Success)
             {
-                _logger.LogWarning("Sign-up confirmation ({Kind}) for client {ClientId} was not sent: {Message}", kind, client.Id, result.Message);
+                // TODO 748 (X04-03): the log gets the provider's own words when there are any (DetailOrMessage); Message
+                // is the general sentence written for an adviser's screen. This goes to the log only, never to the visitor.
+                _logger.LogWarning("Sign-up confirmation ({Kind}) for client {ClientId} was not sent: {Message}", kind, client.Id, result.DetailOrMessage);
             }
         }
         catch (Exception ex)
@@ -1024,8 +1034,9 @@ public class PublicWebsiteController : Controller
             return KeepForRetry(returnPath, CustomFormRetry(model, SecurityRetryMessage(model.CaptchaToken)).Problem("CaptchaAnswer", "Security check", SecurityAnswerProblem));
         }
 
-        model.FirstName = model.FirstName?.Trim() ?? string.Empty;
-        model.LastName = model.LastName?.Trim() ?? string.Empty;
+        // TODO 748 (X03-01): names are saved without control characters (CleanFirstName, CleanName).
+        model.FirstName = CleanFirstName(model.FirstName);
+        model.LastName = CleanName(model.LastName);
         model.Email = (model.Email?.Trim() ?? string.Empty).ToLowerInvariant();
         model.Phone = model.Phone?.Trim() ?? string.Empty;
 
@@ -1127,6 +1138,8 @@ public class PublicWebsiteController : Controller
             return LocalRedirect(AddResult(returnPath, "submitted", "form", "formId", form.Id.ToString()));
         }
 
+        // TODO 748 (X05-01): the look-up and the save of a new contact happen behind the visitor lock (see SubmitLead).
+        await using var contactLock = await PublicContactLock.AcquireAsync(_db, website.AgentUserId, CanonicalEmail.Canonical(model.Email), _logger);
         var client = await _db.Clients.FirstOrDefaultAsync(c => c.AgentUserId == website.AgentUserId && c.Email == model.Email);
         var processingNote = string.Empty;
         if (client == null)
@@ -1162,6 +1175,7 @@ public class PublicWebsiteController : Controller
             // a contact found by email alone.
             client.UpdatedAt = DateTime.UtcNow;
         }
+        await contactLock.DisposeAsync();   // TODO 748 (X05-01): a new contact is saved by now
 
         var lead = new WebsiteLead
         {
@@ -1234,8 +1248,9 @@ public class PublicWebsiteController : Controller
             return KeepForRetry(returnPath, TestimonialRetry(model, SecurityRetryMessage(model.CaptchaToken)).Problem("CaptchaAnswer", "Security check", SecurityAnswerProblem));
         }
 
-        model.FirstName = model.FirstName?.Trim() ?? string.Empty;
-        model.LastName = model.LastName?.Trim() ?? string.Empty;
+        // TODO 748 (X03-01): names are saved without control characters (CleanFirstName, CleanName).
+        model.FirstName = CleanFirstName(model.FirstName);
+        model.LastName = CleanName(model.LastName);
         model.Email = (model.Email?.Trim() ?? string.Empty).ToLowerInvariant();
         model.Body = model.Body?.Trim() ?? string.Empty;
 
@@ -1428,8 +1443,9 @@ public class PublicWebsiteController : Controller
             return View("LeadFormEmbed", NewLeadForm(id, target.BusinessName, model, SecurityRetryMessage(model.CaptchaToken)));
         }
 
-        var firstName = Truncate(model.FirstName, 80);
-        var lastName = Truncate(model.LastName, 80);
+        // TODO 748 (X03-01): names are saved without control characters (CleanName); an empty first name is asked for below.
+        var firstName = Truncate(CleanName(model.FirstName), 80);
+        var lastName = Truncate(CleanName(model.LastName), 80);
         var email = Truncate(model.Email, 200).ToLowerInvariant();
         var phone = Truncate(model.Phone, 40);
         var message = Truncate(model.Message, 4000);
@@ -1453,6 +1469,8 @@ public class PublicWebsiteController : Controller
             return View("LeadFormEmbed", thanks);
         }
 
+        // TODO 748 (X05-01): the look-up and the save of a new contact happen behind the visitor lock (see SubmitLead).
+        await using var contactLock = await PublicContactLock.AcquireAsync(_db, website.AgentUserId, CanonicalEmail.Canonical(email), _logger);
         var client = await _db.Clients.FirstOrDefaultAsync(c => c.AgentUserId == website.AgentUserId && c.Email == email);
         var processingNote = string.Empty;
         var sourceDomain = AgentOwnWebsite.DisplayHost(target.WebsiteUrl);
@@ -1483,6 +1501,7 @@ public class PublicWebsiteController : Controller
             // the contact found by email alone.
             client.UpdatedAt = DateTime.UtcNow;
         }
+        await contactLock.DisposeAsync();   // TODO 748 (X05-01): a new contact is saved by now
 
         var lead = new WebsiteLead
         {
@@ -2135,6 +2154,23 @@ public class PublicWebsiteController : Controller
     private static string AddResult(string path, string key, string value) => $"{path}?{Uri.EscapeDataString(key)}={Uri.EscapeDataString(value)}";
     private static string AddResult(string path, string key, string value, string extraKey, string extraValue) =>
         $"{AddResult(path, key, value)}&{Uri.EscapeDataString(extraKey)}={Uri.EscapeDataString(extraValue)}";
+
+    // TODO 748 (X03-01): a name typed into a public form was saved as typed, only trimmed at its ends, so a line break,
+    // a tab or another control character inside it went into the contact and the lead (and from there into every
+    // "Dear <first name>" and every list the adviser exports). The email providers already take them out of a
+    // subject (EmailSendText.CleanSubject); the same rule is applied here, where the name is first read: each such
+    // character becomes a space and the ends are trimmed. Messages are not touched: a line break belongs there.
+    private static string CleanName(string? typed) => EmailSendText.CleanSubject(typed);
+
+    // The first name is required. One that was typed but is nothing once cleaned is a missing first name, and the
+    // form says so the way it does for an empty box (PersonProblems), not by saving a contact with no name.
+    private string CleanFirstName(string? typed)
+    {
+        var name = CleanName(typed);
+        if (name.Length == 0 && !string.IsNullOrWhiteSpace(typed)) ModelState.TryAddModelError("FirstName", "Enter your first name.");
+        return name;
+    }
+
     private static string Truncate(string? value, int length) => string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim()[..Math.Min(value.Trim().Length, length)];
 
     // 578: what a turned-down form says, and what it keeps for the visitor (PublicFormRetry).

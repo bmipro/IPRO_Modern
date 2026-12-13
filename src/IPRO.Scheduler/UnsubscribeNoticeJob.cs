@@ -124,7 +124,7 @@ public class UnsubscribeNoticeJob
             // The markers stay, so nothing is lost: the next hourly run sends the same list (and anyone added since).
             _logger.LogWarning(
                 "The hourly email-stopped notice for adviser {AdviserId} ({Count} client(s)) was not sent: {Reason}. It is tried again next hour.",
-                adviserId, stopped.Count, result.Message);
+                adviserId, stopped.Count, result.DetailOrMessage);   // TODO 748 (X04-03): the provider's own answer, for support
             return !result.IsDeferred;
         }
 

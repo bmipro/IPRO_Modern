@@ -49,6 +49,30 @@ public static class AdviserSendAllowances
     public const string SupportMessage = "support-message";
     public const int SupportMessagesAnHour = 20;
 
+    // TODO 748 (X02-03): the one-to-one emails batch 31 left uncounted, on the same rows and by the same statement.
+    //   - the confirmation or refusal a client is emailed when their appointment request is answered. Each request
+    //     can be answered once only, so one press is one email; 200 like the invitations, because an office answers
+    //     a morning's requests in one sitting.
+    //   - the owner's "your payment details changed" email: one per save. 20, like the support mailbox's.
+    //   - the notice to iPro's staff that a site sent from the builder waits for review. The builder already allows
+    //     five sends a site in ten minutes and one email per waiting package; this is the account's hour on top.
+    public const string PortalRequestReply = "portal-request-reply";
+    public const int PortalRequestRepliesAnHour = 200;
+    public const string PaymentChangeNotice = "payment-change-notice";
+    public const int PaymentChangeNoticesAnHour = 20;
+    public const string BuilderStaffNotice = "builder-staff-notice";
+    public const int BuilderStaffNoticesAnHour = 6;
+    // A client changing their own portal email: each change emails the address they are leaving, which need not be
+    // theirs (they can type anyone's, then change again). Counted per client on the adviser's rows, so one client
+    // cannot use up anything another client or the adviser needs. Three: a change, a typo put right, and one more.
+    public const int PortalEmailChangesAnHour = 3;
+    public static string PortalEmailChange(int clientId) =>
+        "portal-email-change-c" + clientId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    // A testimonial request to one client. TestimonialSubmission has no "last emailed at" to ask, so the client's
+    // two minutes (SameRecipientGap) are kept on a row of their own: the purpose names the client.
+    public static string TestimonialRequestTo(int clientId) =>
+        "testimonial-request-c" + clientId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
     // 683 (X02-03, the review of batch 31): the same email to the same person is not sent again within this long
     // (a portal invitation to one client, one invoice to its client). Asked before the hour's allowance is taken.
     // A Google review request and an invoice reminder have a day of their own already.
@@ -57,6 +81,27 @@ public static class AdviserSendAllowances
     // True when `lastEmailedAt` is so recent that the same email must not go to the same person again yet.
     public static bool TooSoonForSameRecipient(DateTime? lastEmailedAt, DateTime now) =>
         lastEmailedAt.HasValue && now - lastEmailedAt.Value < SameRecipientGap;
+
+    // TODO 748 (X02-03): the same two minutes where no column holds "last emailed at": claimed on the row named by
+    // `purpose` (one per recipient, such as TestimonialRequestTo), in the one statement every allowance uses, so two
+    // presses at the same moment send one email. True when the email may go now.
+    public static Task<bool> TryTakeSameRecipientAsync(IPRODbContext db, int agentUserId, string purpose, DateTime now) =>
+        TryTakeAsync(db, agentUserId, purpose, SameRecipientGap, 1, SameRecipientGap, now);
+
+    // The claim given back, when the email it was taken for did not go (the provider refused it): the adviser
+    // corrects the address and sends again without waiting, as with an invitation that could not be emailed.
+    public static async Task GiveBackAsync(IPRODbContext db, int agentUserId, string purpose)
+    {
+        try
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                "DELETE FROM `AdviserSendAllowances` WHERE `AgentUserId` = {0} AND `Purpose` = {1}", agentUserId, purpose);
+        }
+        catch (MySqlException ex) when (ex.ErrorCode == MySqlErrorCode.NoSuchTable)
+        {
+            // No table, no claim: TryTakeAsync answered yes without one.
+        }
+    }
 
     // One of the hourly allowances above: true when one more may be sent now (and it is counted).
     public static Task<bool> TryTakeHourlyAsync(IPRODbContext db, int agentUserId, string purpose, int mostAnHour, DateTime now) =>

@@ -957,6 +957,23 @@ public static class StartupSchemaRepair
         CONSTRAINT `FK_AgentGoogleCalendarAccounts_AgentUsers_AgentUserId` FOREIGN KEY (`AgentUserId`) REFERENCES `AgentUsers` (`Id`) ON DELETE CASCADE
     ) CHARACTER SET=utf8mb4;");
 
+        // TODO 748 (X05-06): events iPro still owes Google a delete for (GoogleCalendarPendingDelete). Matches the
+        // EF model column for column, its index included.
+        await db.Database.ExecuteSqlRawAsync(@"
+    CREATE TABLE IF NOT EXISTS `GoogleCalendarPendingDeletes` (
+        `Id` int NOT NULL AUTO_INCREMENT,
+        `AgentUserId` int NOT NULL,
+        `GoogleCalendarId` varchar(255) CHARACTER SET utf8mb4 NOT NULL,
+        `GoogleEventId` varchar(255) CHARACTER SET utf8mb4 NOT NULL,
+        `AccountHash` varchar(64) CHARACTER SET utf8mb4 NOT NULL,
+        `Attempts` int NOT NULL,
+        `CreatedAt` datetime(6) NOT NULL,
+        `LastAttemptAt` datetime(6) NULL,
+        `LastError` varchar(200) CHARACTER SET utf8mb4 NULL,
+        PRIMARY KEY (`Id`),
+        KEY `IX_GoogleCalendarPendingDeletes_AgentUserId` (`AgentUserId`)
+    ) CHARACTER SET=utf8mb4;");
+
         await db.Database.OpenConnectionAsync();
         try
         {

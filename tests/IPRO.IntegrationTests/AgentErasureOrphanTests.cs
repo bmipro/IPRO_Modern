@@ -548,6 +548,7 @@ public class AgentErasureOrphanTests
             new ExternalCalendarEvent { AgentUserId = id, GoogleEventId = $"ev{id}", Title = mark, StartAt = later },
             new GoogleCalendarConnection { AgentUserId = id, GoogleAccountEmail = $"{mark}.g{id}@example.com", EncryptedRefreshToken = "sealed", AccessTokenExpiresAt = day },
             new AgentGoogleCalendarAccount { AgentUserId = id, AccountHash = $"acct{id}" },
+            new GoogleCalendarPendingDelete { AgentUserId = id, GoogleEventId = $"pd{id}", AccountHash = $"acct{id}" },   // TODO 748 (X05-06)
             new AgentDailyInsight { AgentUserId = id, SuggestedActionText = mark },
             new AgentFollowUpReminder { AgentUserId = id },
             new AgentGoogleReviewSettings { AgentUserId = id, ReviewUrl = "https://review.example.test/r", AskEnabled = true },

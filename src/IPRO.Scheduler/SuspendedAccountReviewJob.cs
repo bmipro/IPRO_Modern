@@ -58,7 +58,8 @@ public class SuspendedAccountReviewJob
             var result = await _email.SendDetailedAsync(to, "iPro", $"Suspended account review: {company}", html);
             if (!result.Success)
             {
-                _logger.LogWarning("Suspended-account review email for agent {AgentId} was not sent: {Message}", agent.Id, result.Message);
+                // TODO 748 (X04-03): the log gets the provider's own answer, not the sentence an adviser reads.
+                _logger.LogWarning("Suspended-account review email for agent {AgentId} was not sent: {Message}", agent.Id, result.DetailOrMessage);
                 continue;
             }
             agent.DataReviewNoticeSentAt = now;

@@ -52,6 +52,7 @@ public class GoogleCalendarSyncJob
     public async Task RunAsync()
     {
         await RevokeClosedAccountsAsync();
+        await RetryPendingDeletesAsync();   // TODO 748 (X05-06)
 
         // 632 (the audit's L-4): the job synced every connection it found, whatever the adviser's account and
         // package -- a suspended account's calendar kept being read, and an adviser who moved from Platinum to
@@ -147,7 +148,8 @@ public class GoogleCalendarSyncJob
         var result = await _email.SendDetailedAsync(agent.Email, string.IsNullOrWhiteSpace(name) ? agent.Email : name, "Your Google Calendar has stopped syncing with iPro", html, text);
         if (!result.Success)
         {
-            _logger.LogWarning("The stopped-syncing email for agent {AgentUserId} was not sent: {Message}; Profile still shows the notice", connection.AgentUserId, result.Message);
+            // TODO 748 (X04-03): the provider's own reason when there is one; Message is the sentence for a screen.
+            _logger.LogWarning("The stopped-syncing email for agent {AgentUserId} was not sent: {Message}; Profile still shows the notice", connection.AgentUserId, result.DetailOrMessage);
         }
     }
 
@@ -197,6 +199,260 @@ public class GoogleCalendarSyncJob
             }
         }
         if (owed.Count > 0) await _db.SaveChangesAsync();
+    }
+
+    // ---- TODO 748 (X05-06): the Google deletes iPro still owes ---------------------------------------------
+    //
+    // An adviser who deletes a follow-up that was copied to Google has its event deleted at Google in the same
+    // request (ClientsController). Two things were wrong. A failure was only logged, and nothing tried again, so
+    // the event stayed in the adviser's Google Calendar for good. And the request waited for Google for as long
+    // as Google took, up to 100 seconds, with the adviser looking at a page that did not answer.
+    //
+    // Now the request gives Google ten seconds (DeleteEventNowOrLaterAsync). An event not deleted in that time is
+    // written to GoogleCalendarPendingDeletes, and each run of this job tries the oldest of them again. A try that
+    // ends with the event gone (deleted, or 404/410: not there any more) removes the row. Eight tries is two hours
+    // of runs, past any passing outage (FailedRunsBeforeTelling's reason); after that the row is dropped with one
+    // warning. A row is also dropped when the adviser has disconnected, or connected another Google account: the
+    // permission the delete needs is gone.
+
+    // How long one delete may wait for Google, in the adviser's request and in this job.
+    public static readonly TimeSpan DeleteLimit = TimeSpan.FromSeconds(10);
+    public const int PendingDeleteAttempts = 8;
+    // A run tries at most this many, and stops starting new ones after PendingDeletesBudget: with Google down
+    // every try waits its full ten seconds, and the advisers' syncs wait behind this step.
+    public const int PendingDeletesPerRun = 20;
+    private static readonly TimeSpan PendingDeletesBudget = TimeSpan.FromSeconds(60);
+    // How many rows left without a connection one run clears.
+    private const int PendingDeletesDroppedPerRun = 200;
+
+    // The delete made while the adviser waits. Returns null when the event is gone or there is no connection to
+    // delete it with, and otherwise what went wrong, for the caller's log line; the event has then been written
+    // down for this job. It never throws: the adviser's own action goes ahead either way.
+    public static async Task<Exception?> DeleteEventNowOrLaterAsync(IPRODbContext db, IGoogleCalendarService googleCalendar, IDataProtector tokenProtector, int agentUserId, string googleEventId, TimeSpan? limit = null)
+    {
+        GoogleCalendarConnection? connection = null;
+        try
+        {
+            connection = await db.GoogleCalendarConnections.FirstOrDefaultAsync(c => c.AgentUserId == agentUserId && c.IsActive);
+            if (connection == null) return null;
+
+            // One limit for everything asked of Google here: a token refresh that hangs is the same wait to the adviser.
+            using var limitSource = new CancellationTokenSource(limit ?? DeleteLimit);
+            var accessToken = tokenProtector.Unprotect(connection.EncryptedAccessToken);
+            if (connection.AccessTokenExpiresAt <= DateTime.UtcNow.AddMinutes(5))
+            {
+                var refreshToken = tokenProtector.Unprotect(connection.EncryptedRefreshToken);
+                var (newAccessToken, expiresAt) = await googleCalendar.RefreshAccessTokenAsync(refreshToken).WaitAsync(limitSource.Token);
+                accessToken = newAccessToken;
+                connection.EncryptedAccessToken = tokenProtector.Protect(newAccessToken);
+                connection.AccessTokenExpiresAt = expiresAt;
+                await db.SaveChangesAsync();
+            }
+
+            await googleCalendar.DeleteEventOrThrowAsync(accessToken, connection.GoogleCalendarId, googleEventId, limitSource.Token);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            if (connection == null) return ex;
+            try
+            {
+                await QueuePendingDeleteAsync(db, connection, googleEventId, ex);
+                return ex;
+            }
+            catch (Exception notWritten)
+            {
+                // Both reasons reach the caller's log line: the event stays in Google and nothing will try again.
+                return new AggregateException("The Google Calendar event was not deleted, and it could not be written down to try again.", ex, notWritten);
+            }
+        }
+    }
+
+    // One statement straight to the table, not a tracked row: the caller's context holds the adviser's own
+    // unsaved work (the follow-up being deleted), and this must neither save it early nor wait for its save.
+    private static async Task QueuePendingDeleteAsync(IPRODbContext db, GoogleCalendarConnection connection, string googleEventId, Exception why)
+    {
+        var accountHash = GoogleCalendarAccountMemory.Hash(connection.AgentUserId, connection.GoogleAccountEmail);
+        var error = ShortError(why);
+        var now = DateTime.UtcNow;
+        await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO `GoogleCalendarPendingDeletes` (`AgentUserId`, `GoogleCalendarId`, `GoogleEventId`, `AccountHash`, `Attempts`, `CreatedAt`, `LastAttemptAt`, `LastError`) VALUES ({connection.AgentUserId}, {connection.GoogleCalendarId}, {googleEventId}, {accountHash}, 0, {now}, NULL, {error})");
+    }
+
+    // What is kept, and logged, about a failed try: a sentence of iPro's own chosen by the kind of failure. Never
+    // the exception's text, which can carry Google's answer and with it an address or an event's title.
+    public static string ShortError(Exception ex) => ex switch
+    {
+        OperationCanceledException or TimeoutException => "Google did not answer in time",
+        HttpRequestException { StatusCode: { } status } => $"Google answered {(int)status}",
+        HttpRequestException => "Google could not be reached",
+        System.Security.Cryptography.CryptographicException => "The stored Google token could not be opened",
+        InvalidOperationException when GoogleCalendarService.IsForAdviser(ex) => "Google did not accept the stored permission",
+        _ => ClientLifeEventReminderJob.Clip(ex.GetType().Name, GoogleCalendarPendingDelete.LastErrorLength)
+    };
+
+    private async Task RetryPendingDeletesAsync()
+    {
+        try
+        {
+            _db.ChangeTracker.Clear();
+            await DropPendingDeletesWithoutConnectionAsync();
+
+            // The same rule as the sync below (L-4): only an open account with a connection whose package has the
+            // sync. A paused adviser's rows wait, untried and uncounted, and do not take the places of the others.
+            var agentIds = await _db.GoogleCalendarPendingDeletes.AsNoTracking()
+                .Where(p => _db.GoogleCalendarConnections.Any(c => c.AgentUserId == p.AgentUserId && c.IsActive)
+                    && _db.AgentUsers.Any(a => a.Id == p.AgentUserId && a.IsActive))
+                .Select(p => p.AgentUserId)
+                .Distinct()
+                .ToListAsync();
+            if (agentIds.Count == 0) return;
+            var access = await _entitlements.HasAccessBulkAsync(agentIds, PackageFeatureCodes.GoogleCalendarSync);
+            var allowed = agentIds.Where(id => access.GetValueOrDefault(id)).ToList();
+            if (allowed.Count == 0) return;
+
+            // Oldest first, by when each was last tried (or written, if never): a row that keeps failing goes to
+            // the back and does not hold the others up.
+            var due = await _db.GoogleCalendarPendingDeletes.AsNoTracking()
+                .Where(p => allowed.Contains(p.AgentUserId))
+                .OrderBy(p => p.LastAttemptAt ?? p.CreatedAt)
+                .ThenBy(p => p.Id)
+                .Take(PendingDeletesPerRun)
+                .ToListAsync();
+
+            // An adviser whose token could not be had (unreadable, or Google refused the refresh) fails the same
+            // way for each of their rows: asked once a run, and the others counted with it.
+            var noToken = new Dictionary<int, Exception>();
+            var started = System.Diagnostics.Stopwatch.StartNew();
+            foreach (var pending in due)
+            {
+                if (started.Elapsed > PendingDeletesBudget) break;
+
+                _db.ChangeTracker.Clear();
+                var connection = await _db.GoogleCalendarConnections.FirstOrDefaultAsync(c => c.AgentUserId == pending.AgentUserId && c.IsActive);
+                if (connection == null) continue;   // disconnected since the list was read: the next run drops the row
+
+                Exception? failure = null;
+                if (pending.AccountHash != GoogleCalendarAccountMemory.Hash(connection.AgentUserId, connection.GoogleAccountEmail))
+                {
+                    // Another Google account is connected now: its calendar never had this event.
+                    await _db.GoogleCalendarPendingDeletes.Where(p => p.Id == pending.Id).ExecuteDeleteAsync();
+                    _logger.LogWarning("TODO 748 (X05-06): Google Calendar event {GoogleEventId} of agent {AgentUserId} was not deleted on Google: another Google account is connected now. iPro has stopped trying; the event stays in the earlier account's calendar", pending.GoogleEventId, pending.AgentUserId);
+                    continue;
+                }
+
+                if (noToken.TryGetValue(pending.AgentUserId, out var sameFailure))
+                {
+                    failure = sameFailure;
+                }
+                else
+                {
+                    string? accessToken = null;
+                    try
+                    {
+                        accessToken = await EnsureFreshAccessTokenAsync(connection);   // saved under the connection's lock
+                    }
+                    catch (ConnectionChangedException)
+                    {
+                        continue;   // disconnected or reconnected this moment: the next run decides
+                    }
+                    catch (Exception ex)
+                    {
+                        failure = ex;
+                        noToken[pending.AgentUserId] = ex;
+                    }
+
+                    if (accessToken != null)
+                    {
+                        try
+                        {
+                            using var limit = new CancellationTokenSource(DeleteLimit);
+                            await _googleCalendar.DeleteEventOrThrowAsync(accessToken, pending.GoogleCalendarId, pending.GoogleEventId, limit.Token);
+                        }
+                        catch (Exception ex)
+                        {
+                            failure = ex;
+                        }
+                    }
+                }
+
+                await RecordPendingDeleteAsync(pending, connection, failure);
+            }
+        }
+        catch (Exception ex)
+        {
+            // The deletes owed are tried again next run; they never stop the advisers' syncs below.
+            _logger.LogError(ex, "TODO 748 (X05-06): the Google Calendar deletes still owed could not be worked through in this run");
+        }
+        finally
+        {
+            _db.ChangeTracker.Clear();
+        }
+    }
+
+    // Rows whose adviser has no connection any more (Disconnect deletes it and withdraws iPro's access at Google,
+    // so the event can no longer be deleted by iPro). The delete statement asks again, so a connection made
+    // between the read and the delete keeps its rows.
+    private async Task DropPendingDeletesWithoutConnectionAsync()
+    {
+        var orphaned = await _db.GoogleCalendarPendingDeletes.AsNoTracking()
+            .Where(p => !_db.GoogleCalendarConnections.Any(c => c.AgentUserId == p.AgentUserId && c.IsActive))
+            .OrderBy(p => p.Id)
+            .Take(PendingDeletesDroppedPerRun)
+            .Select(p => new { p.Id, p.AgentUserId })
+            .ToListAsync();
+        foreach (var adviser in orphaned.GroupBy(p => p.AgentUserId))
+        {
+            var ids = adviser.Select(p => p.Id).ToList();
+            var dropped = await _db.GoogleCalendarPendingDeletes
+                .Where(p => ids.Contains(p.Id) && !_db.GoogleCalendarConnections.Any(c => c.AgentUserId == p.AgentUserId && c.IsActive))
+                .ExecuteDeleteAsync();
+            if (dropped > 0)
+            {
+                _logger.LogWarning("TODO 748 (X05-06): {Count} Google Calendar event(s) of agent {AgentUserId} were not deleted on Google: the calendar is no longer connected. iPro has stopped trying; the events stay in that Google Calendar", dropped, adviser.Key);
+            }
+        }
+    }
+
+    // What a try ended in, written under the connection's row lock like every other write of this job
+    // (SaveForThisConnectionAsync says why), and by statements on the one row, so nothing else the run holds is saved.
+    private async Task RecordPendingDeleteAsync(GoogleCalendarPendingDelete pending, GoogleCalendarConnection connection, Exception? failure)
+    {
+        _db.ChangeTracker.Clear();
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        await _db.Database.ExecuteSqlInterpolatedAsync($"SELECT `Id` FROM `GoogleCalendarConnections` WHERE `Id` = {connection.Id} FOR UPDATE");
+        var current = await _db.GoogleCalendarConnections.AsNoTracking()
+            .Where(c => c.Id == connection.Id)
+            .Select(c => new { c.IsActive, c.GoogleAccountEmail })
+            .FirstOrDefaultAsync();
+        var stillConnected = current != null && current.IsActive && current.GoogleAccountEmail == connection.GoogleAccountEmail;
+        var row = _db.GoogleCalendarPendingDeletes.Where(p => p.Id == pending.Id);
+
+        if (failure == null)
+        {
+            await row.ExecuteDeleteAsync();   // the event is gone from Google
+        }
+        else if (!stillConnected)
+        {
+            await row.ExecuteDeleteAsync();
+            _logger.LogWarning("TODO 748 (X05-06): Google Calendar event {GoogleEventId} of agent {AgentUserId} was not deleted on Google: the calendar was disconnected or another account connected meanwhile. iPro has stopped trying", pending.GoogleEventId, pending.AgentUserId);
+        }
+        else if (pending.Attempts + 1 >= PendingDeleteAttempts)
+        {
+            await row.ExecuteDeleteAsync();
+            _logger.LogWarning("TODO 748 (X05-06): Google Calendar event {GoogleEventId} of agent {AgentUserId} could not be deleted on Google after {Attempts} tries ({Reason}). iPro has stopped trying; the event stays in the adviser's Google Calendar", pending.GoogleEventId, pending.AgentUserId, pending.Attempts + 1, ShortError(failure));
+        }
+        else
+        {
+            var attempts = pending.Attempts + 1;
+            DateTime? now = DateTime.UtcNow;
+            string? error = ShortError(failure);
+            await row.ExecuteUpdateAsync(s => s
+                .SetProperty(p => p.Attempts, attempts)
+                .SetProperty(p => p.LastAttemptAt, now)
+                .SetProperty(p => p.LastError, error));
+        }
+
+        await transaction.CommitAsync();
     }
 
     private async Task SyncConnectionAsync(GoogleCalendarConnection connection)

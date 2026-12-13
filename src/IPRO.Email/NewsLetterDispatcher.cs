@@ -549,7 +549,9 @@ public class NewsLetterDispatcher
             _logger.LogError(saveError, "Drip step {Step} of campaign {Campaign}: the email's outcome could not be saved on its row", stepIndex, campaignId);
         }
 
-        _logger.LogInformation("Drip step {Step} of campaign {Campaign} sent to {Email}. Success: {Success}", stepIndex, campaignId, toEmail, result.Success);
+        // TODO 748 (X04-02): the address itself is not written to a log line, which erasing the client later does
+        // not reach. The masked form and the send's ids (EmailSendText.Recipient) are enough to trace it.
+        _logger.LogInformation("Drip step {Step} of campaign {Campaign} sent to {Recipient}. Success: {Success}", stepIndex, campaignId, EmailSendText.Recipient(toEmail, customArgs), result.Success);
         return result;
     }
 }

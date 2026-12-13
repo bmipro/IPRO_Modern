@@ -25,6 +25,12 @@ public class PortalRequestsController : Controller
     // 683 (audit 2026-11-26, W03-21): what a second press, or a stale tab, is told when the request was answered already.
     public const string AlreadyAnswered = "This request was already answered, so nothing was changed and the client was not emailed again.";
 
+    // TODO 748 (X02-03): what the adviser reads when the hour's emails to clients about their requests are used up.
+    // The request itself was answered, so the sentence says only why no email went; the screens put their own
+    // words before and after it.
+    public static readonly string RepliesUsedUp =
+        $"your account has emailed {AdviserSendAllowances.PortalRequestRepliesAnHour} answers to appointment requests in the last hour, which is the most one account can send in an hour.";
+
     public PortalRequestsController(IPRODbContext db, IEmailService email, IPackageEntitlementService entitlements, IConfiguration configuration)
     {
         _db = db;
@@ -141,6 +147,17 @@ public class PortalRequestsController : Controller
 
         if (!string.IsNullOrWhiteSpace(request.Client.Email))
         {
+            // TODO 748 (X02-03): the hour's replies for the account (PortalRequestRepliesAnHour), asked when an email
+            // is about to go. A request is answered once only (the claim above), so one press is one email and an
+            // ordinary answer is never held back; past the hour's number the appointment stands and the adviser is
+            // told no email went, as for an address that bounced.
+            if (!await AdviserSendAllowances.TryTakeHourlyAsync(_db, AgentId, AdviserSendAllowances.PortalRequestReply,
+                    AdviserSendAllowances.PortalRequestRepliesAnHour, DateTime.UtcNow))
+            {
+                TempData["Warning"] = $"Appointment scheduled. No confirmation was emailed: {RepliesUsedUp} Let {request.Client.FirstName} know another way.";
+                return RedirectToAction(nameof(Index));
+            }
+
             // 460: "from your client portal" now says where that is -- the agent's own domain when
             // one is attached, otherwise the platform (ClientPortalUrls, the same rule as the invite).
             var loginUrl = IPRO.Web.Infrastructure.ClientPortalUrls.LoginUrl(
@@ -202,6 +219,14 @@ public class PortalRequestsController : Controller
         }
         if (!string.IsNullOrWhiteSpace(request.Client.Email))
         {
+            // TODO 748 (X02-03): counted with the confirmations (Schedule); the request stays declined either way.
+            if (!await AdviserSendAllowances.TryTakeHourlyAsync(_db, AgentId, AdviserSendAllowances.PortalRequestReply,
+                    AdviserSendAllowances.PortalRequestRepliesAnHour, DateTime.UtcNow))
+            {
+                TempData["Warning"] = $"Request declined. No email was sent: {RepliesUsedUp} Let {request.Client.FirstName} know another way.";
+                return RedirectToAction(nameof(Index));
+            }
+
             var loginUrl = IPRO.Web.Infrastructure.ClientPortalUrls.LoginUrl(
                 await IPRO.Web.Infrastructure.ClientPortalUrls.GetBaseUrlAsync(_db, AgentId, _configuration), AgentId, _configuration);
             var adviser = await _db.AgentUsers.AsNoTracking().FirstOrDefaultAsync(a => a.Id == AgentId);

@@ -26,6 +26,13 @@ public interface IGoogleCalendarService
     Task<string> CreateEventAsync(string accessToken, string calendarId, string title, DateTime localStart, DateTime? localEnd, TimeZoneInfo zone);
     Task UpdateEventAsync(string accessToken, string calendarId, string googleEventId, string title, DateTime localStart, DateTime? localEnd, TimeZoneInfo zone);
     Task DeleteEventAsync(string accessToken, string calendarId, string googleEventId);
+    // TODO 748 (X05-06): the delete whose failure the caller can see, and that gives up when the caller's limit
+    // passes. DeleteEventAsync above only logs a refusal from Google and returns as if it had worked, so nothing
+    // could try again. This one returns only when the event is gone (deleted now, or already gone: 404 or 410) and
+    // throws for anything else. The default body is for the stand-ins the tests use: their own delete, under the
+    // same limit.
+    Task DeleteEventOrThrowAsync(string accessToken, string calendarId, string googleEventId, CancellationToken cancellationToken) =>
+        DeleteEventAsync(accessToken, calendarId, googleEventId).WaitAsync(cancellationToken);
     Task RevokeTokenAsync(string token);
 }
 
@@ -316,6 +323,20 @@ public class GoogleCalendarService : IGoogleCalendarService
             _logger.LogWarning("Google event delete returned {Status}: {Response}", response.StatusCode, json);
         }
     }
+
+    // TODO 748 (X05-06): see the interface. Google's answer text is not logged or put in the exception: the caller
+    // stores a short reason, and only the status is needed for it.
+    public async Task DeleteEventOrThrowAsync(string accessToken, string calendarId, string googleEventId, CancellationToken cancellationToken)
+    {
+        var client = AuthorizedClient(accessToken);
+        using var response = await client.DeleteAsync($"{CalendarApiBase}/calendars/{Uri.EscapeDataString(calendarId)}/events/{Uri.EscapeDataString(googleEventId)}", cancellationToken);
+        if (DeleteIsDone(response.StatusCode)) return;
+        throw new HttpRequestException($"Google did not delete the event: it answered {(int)response.StatusCode}.", null, response.StatusCode);
+    }
+
+    // Deleted now, or not there to delete (404 not found, 410 already deleted): either way the event is gone.
+    public static bool DeleteIsDone(System.Net.HttpStatusCode status) =>
+        ((int)status >= 200 && (int)status < 300) || status == System.Net.HttpStatusCode.NotFound || status == System.Net.HttpStatusCode.Gone;
 
     private HttpClient AuthorizedClient(string accessToken)
     {

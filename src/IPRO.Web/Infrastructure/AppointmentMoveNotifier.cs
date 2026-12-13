@@ -66,7 +66,7 @@ public sealed class AppointmentMoveNotifier : IAppointmentMoveNotifier
         if (!result.Success)
         {
             _logger.LogWarning("The appointment-moved email to client {ClientId} (follow-up {FollowUpId}) was not sent: {Message}",
-                request.ClientId, followUpId, result.Message);
+                request.ClientId, followUpId, result.DetailOrMessage);   // TODO 748 (X04-03): the provider's own answer, for support
         }
     }
 

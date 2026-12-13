@@ -187,7 +187,8 @@ public class TeamController : Controller
             IPRO.Web.Infrastructure.TeamSignInLinks.Subject(owner), IPRO.Web.Infrastructure.TeamSignInLinks.Html(member, owner, url));
         if (!sent.Success)
         {
-            _logger.LogWarning("The sign-in link for team member {MemberId} was not sent: {Message}", member.Id, sent.Message);
+            // TODO 748 (X04-03): the log gets the provider's own answer; the adviser reads the sentence below.
+            _logger.LogWarning("The sign-in link for team member {MemberId} was not sent: {Message}", member.Id, sent.DetailOrMessage);
             TempData["Error"] = "The email could not be sent just now. Try again in a few minutes, or reset their password instead.";
             return RedirectToAction(nameof(Index));
         }

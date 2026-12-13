@@ -217,7 +217,9 @@ public class DidYouKnowEmailDispatchJob
                     await _db.DidYouKnowEmailQueueItems
                         .Where(q => q.Id == item.Id)
                         .ExecuteUpdateAsync(s => s.SetProperty(q => q.ClaimedAtUtc, (DateTime?)null));
-                    _logger.LogInformation("Did You Know dispatch paused at item {ItemId}: {Reason}", item.Id, result.Message);
+                    // TODO 748 (X04-03): the four log lines below give the provider's own answer (DetailOrMessage).
+                    // What is kept on the queue row (FailureReason, which a screen shows) stays the plain sentence.
+                    _logger.LogInformation("Did You Know dispatch paused at item {ItemId}: {Reason}", item.Id, result.DetailOrMessage);
                     break;
                 }
 
@@ -232,13 +234,13 @@ public class DidYouKnowEmailDispatchJob
                     {
                         _logger.LogError(
                             "Did You Know queued email {ItemId} (article {ArticleId}) gave up after {Max} transient failures: {Error}",
-                            item.Id, item.ArticleId, MaxSendAttempts, result.Message);
+                            item.Id, item.ArticleId, MaxSendAttempts, result.DetailOrMessage);
                     }
                     else
                     {
                         _logger.LogWarning(
                             "Did You Know queued email {ItemId} (article {ArticleId}) hit a transient send failure (attempt {Attempt} of {Max}) and will be retried: {Error}",
-                            item.Id, item.ArticleId, item.SendAttempts + 1, MaxSendAttempts, result.Message);
+                            item.Id, item.ArticleId, item.SendAttempts + 1, MaxSendAttempts, result.DetailOrMessage);
                     }
                     continue;
                 }
@@ -249,7 +251,7 @@ public class DidYouKnowEmailDispatchJob
                 {
                     _logger.LogError(
                         "Did You Know queued email {ItemId} (article {ArticleId}) was rejected and will NOT be retried: {Error}",
-                        item.Id, item.ArticleId, result.Message);
+                        item.Id, item.ArticleId, result.DetailOrMessage);
                 }
             }
             catch (Exception ex)

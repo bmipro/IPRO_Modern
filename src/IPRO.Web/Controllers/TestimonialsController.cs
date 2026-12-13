@@ -137,6 +137,9 @@ public class TestimonialsController : Controller
         return RedirectToAction(nameof(Index));
     }
 
+    // TODO 748 (X02-03): what a second press within two minutes is told, in the words the portal invitation uses.
+    internal const string RequestedAMomentAgo = "A testimonial request was emailed to this client a moment ago. Please wait two minutes before sending another.";
+
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> RequestFromClient(int clientId)
     {
@@ -161,11 +164,23 @@ public class TestimonialsController : Controller
             return RedirectToAction("Details", "Clients", new { id = clientId });
         }
 
+        // TODO 748 (X02-03): one client is not emailed a testimonial request again within two minutes of the last
+        // one. The hour's sixty did not stop sixty going to ONE person. Their two minutes are claimed on a row of
+        // their own (TestimonialRequestTo), before the hour's allowance, so a refused press costs none of it.
+        var sameClient = AdviserSendAllowances.TestimonialRequestTo(clientId);
+        if (!await AdviserSendAllowances.TryTakeSameRecipientAsync(_db, AgentId, sameClient, DateTime.UtcNow))
+        {
+            TempData["Error"] = RequestedAMomentAgo;
+            return RedirectToAction("Details", "Clients", new { id = clientId });
+        }
+
         // 683 (X02-03): sixty requests an hour for the account, asked when an email is about to go. A send the
         // provider then refuses still counts.
         if (!await AdviserSendAllowances.TryTakeHourlyAsync(_db, AgentId, AdviserSendAllowances.TestimonialRequest,
                 AdviserSendAllowances.TestimonialRequestsAnHour, DateTime.UtcNow))
         {
+            // Nothing went to this client, so their two minutes are given back.
+            await AdviserSendAllowances.GiveBackAsync(_db, AgentId, sameClient);
             TempData["Error"] = AdviserSendAllowances.HourlyRefusal(AdviserSendAllowances.TestimonialRequestsAnHour, "testimonial requests");
             return RedirectToAction("Details", "Clients", new { id = clientId });
         }
@@ -207,6 +222,9 @@ public class TestimonialsController : Controller
         if (!result.Success)
         {
             // 454: no "sent" banner for a request that never left.
+            // TODO 748 (X02-03): and it does not hold the next one back: the adviser corrects the address and tries
+            // again, as with an invitation that could not be emailed. The hour's count keeps it, as before.
+            await AdviserSendAllowances.GiveBackAsync(_db, AgentId, sameClient);
             TempData["Error"] = $"The testimonial request could not be sent to {client.Email}: {result.Message} Check the address and try again.";
             return RedirectToAction("Details", "Clients", new { id = clientId });
         }

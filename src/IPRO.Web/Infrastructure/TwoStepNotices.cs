@@ -38,7 +38,8 @@ public sealed class TwoStepNotices : ITwoStepNotices
             var letter = TwoStepLetters.Code(person, code, forSetup);
             var result = await services.GetRequiredService<IEmailService>().SendDetailedAsync(letter.To, letter.ToName, letter.Subject, letter.Html);
             if (!result.Success)
-                logger.LogWarning("Two-step sign-in code email to {Account} was not sent: {Message}", Describe(account), result.Message);
+                // TODO 748 (X04-03): the log gets the provider's own answer, not the sentence an adviser reads.
+                logger.LogWarning("Two-step sign-in code email to {Account} was not sent: {Message}", Describe(account), result.DetailOrMessage);
             return result.Success;
         }
         catch (Exception ex)
@@ -164,7 +165,8 @@ public sealed class TwoStepNotices : ITwoStepNotices
         {
             var result = await email.SendDetailedAsync(letter.To, letter.ToName, letter.Subject, letter.Html);
             if (!result.Success)
-                logger.LogWarning("Two-step sign-in notice {What} was not sent: {Message}", what, result.Message);
+                // TODO 748 (X04-03): the same for the notices.
+                logger.LogWarning("Two-step sign-in notice {What} was not sent: {Message}", what, result.DetailOrMessage);
         }
         catch (Exception ex)
         {
