@@ -20,6 +20,8 @@
     var googleSyncNow = ViewBag.GoogleSyncNow as bool? ?? false;
     var syncingSince = Context.Request.Query["syncing"].ToString();
     var syncing = googleSyncNow && syncingSince.Length is > 0 and <= 20 && syncingSince.All(char.IsDigit);
+    // 763: the page a finished sync loads says so. A sync that found nothing new used to look like nothing happened.
+    var synced = googleSyncNow && !syncing && Context.Request.Query["synced"].ToString() == "1";
     string DayCellClass(DateTime day)
     {
         var classes = new List<string> { "calendar-day" };
@@ -68,7 +70,7 @@
 
 @if (syncing)
 {
-  <div id="google-sync-wait" class="alert alert-info d-flex align-items-center gap-2" role="status" data-since="@syncingSince" data-done="@MonthUrl(monthStart)">
+  <div id="google-sync-wait" class="alert alert-info d-flex align-items-center gap-2" role="status" data-since="@syncingSince" data-done="@(MonthUrl(monthStart))&synced=1">
     <i class="fas fa-hourglass-half fa-spin" aria-hidden="true"></i>
     <span id="google-sync-wait-text">Syncing with Google Calendar now. This page will refresh by itself when it is done.</span>
   </div>
@@ -99,6 +101,14 @@
       setTimeout(ask, 2000);
     })();
   </script>
+}
+
+@if (synced)
+{
+  <div id="google-sync-done" class="alert alert-success" role="status">
+    <i class="fas fa-check-circle me-1" aria-hidden="true"></i>This calendar and Google Calendar are up to date as of now.
+    A change made on a phone can take a minute to reach Google: if it is not here yet, wait a moment and press <strong>Sync now</strong> again.
+  </div>
 }
 
 <div class="card border-0 shadow-sm">

@@ -199,7 +199,10 @@ public class GoogleCalendarController : Controller
     // 762 (the owner, 2026-12-13): Sync now on the Follow-up Calendar. The sync itself runs in the background
     // (GoogleCalendarSyncJob.SyncNowAsync, behind the fifteen-minute run's own lock); the page then asks SyncStatus
     // until the connection's last-synced time moves, and loads itself again. One press a minute per account.
-    public const string SyncNowTooSoon = "A sync with Google Calendar was started a moment ago. Please give it a minute.";
+    // 763: the wait between presses was a minute. A change made on a phone can take a minute to reach Google, so the
+    // first sync often finds nothing and the adviser presses again: fifteen seconds still stops a held-down button.
+    public static readonly TimeSpan SyncNowWait = TimeSpan.FromSeconds(15);
+    public const string SyncNowTooSoon = "A sync with Google Calendar was started a few seconds ago. Please wait a moment, then press Sync now again.";
     public const string SyncNowNotConnected = "Google Calendar is not connected. Connect it on your Profile page first.";
 
     [HttpPost, ValidateAntiForgeryToken]
@@ -236,7 +239,7 @@ public class GoogleCalendarController : Controller
         }
         var agentId = AgentId;
         jobs.Enqueue<IPRO.Scheduler.GoogleCalendarSyncJob>(job => job.SyncNowAsync(agentId));
-        cache?.Set(key, true, TimeSpan.FromMinutes(1));
+        cache?.Set(key, true, SyncNowWait);
 
         var since = (connection.LastSyncedAt ?? DateTime.MinValue).Ticks;
         return Redirect(back + (back.Contains('?') ? "&" : "?") + "syncing=" + since);

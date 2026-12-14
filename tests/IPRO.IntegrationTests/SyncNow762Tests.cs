@@ -197,6 +197,12 @@ public class SyncNow762Tests
         Assert.Contains("role=\"status\"", view);
         Assert.Contains("/portal/GoogleCalendar/SyncStatus", view);
         Assert.Contains("<script nonce=\"@Context.GetCspNonce()\">", view);
+        // 763: a finished sync says so (one that found nothing new looked like nothing had happened), and the wait
+        // between presses is fifteen seconds, not a minute.
+        Assert.Contains("data-done=\"@(MonthUrl(monthStart))&synced=1\"", view);
+        Assert.Contains("id=\"google-sync-done\"", view);
+        Assert.Contains("var synced = googleSyncNow && !syncing && Context.Request.Query[\"synced\"].ToString() == \"1\";", view);
+        Assert.Equal(TimeSpan.FromSeconds(15), GoogleCalendarController.SyncNowWait);
 
         var action = typeof(GoogleCalendarController).GetMethod(nameof(GoogleCalendarController.SyncNow))!;
         Assert.NotNull(action.GetCustomAttribute<HttpPostAttribute>());
