@@ -349,7 +349,7 @@ public class BuilderImportsController : Controller
         BuilderImportService.ApplyResult result;
         try
         {
-            result = await BuilderImportService.RestoreAsync(_db, import, blob);
+            result = await BuilderImportService.RestoreAsync(_db, import, blob, _logger);
         }
         catch (DbUpdateException ex)
         {

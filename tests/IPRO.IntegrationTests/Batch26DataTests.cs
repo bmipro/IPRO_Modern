@@ -247,7 +247,7 @@ public class Batch26DataTests
         db.ChangeTracker.Clear();
         Assert.True(whole.Id > BuilderImportCopyPurgeJob.BatchRows);
 
-        var job = new BuilderImportCopyPurgeJob(db, NullLogger<BuilderImportCopyPurgeJob>.Instance);
+        var job = new BuilderImportCopyPurgeJob(db, new MemoryBlob(), NullLogger<BuilderImportCopyPurgeJob>.Instance);
         Assert.Equal(2, await job.RunAsync(now, TimeSpan.FromMinutes(2)));
         Assert.Equal(0, await db.WebsiteBuilderImports.CountAsync(i => i.TemplateJson != "" || i.AssetMapJson != "[]"));
         Assert.Equal(BuilderImportCopyPurgeJob.BatchRows + 7, await db.WebsiteBuilderImports.CountAsync());

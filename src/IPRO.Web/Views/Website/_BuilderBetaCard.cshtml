@@ -97,7 +97,7 @@
         @* Decision 68: the kept copy of the previous site is deleted 90 days after the changes went on. *@
         @if (state.PutBack.AppliedAt is { } wentOn)
         {
-          <p class="small text-muted mb-2">iPro keeps your previous site for @IPRO.Business.SiteImport.BuilderImportService.PutBackDays days. You can put it back until <strong>@Model.PlainDay(IPRO.Business.SiteImport.BuilderImportService.PutBackLastDay(wentOn))</strong>; after that day it is deleted and this button goes away.</p>
+          <p class="small text-muted mb-2">iPro keeps your previous site for @IPRO.Business.SiteImport.BuilderImportService.PutBackDays days. You can put it back until <strong>@Model.PlainDay(IPRO.Business.SiteImport.BuilderImportService.PutBackLastDay(wentOn))</strong>; after that day it is deleted and this button goes away. The photos of a gallery your changes removed are deleted with it, unless your website still uses them.</p>
         }
         @if (Model.ChangedSincePublish.Count > 0)
         {

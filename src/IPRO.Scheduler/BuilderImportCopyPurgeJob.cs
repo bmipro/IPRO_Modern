@@ -2,6 +2,7 @@ using System.Diagnostics;
 using IPRO.Business.SiteImport;
 using IPRO.DataAccess;
 using IPRO.Entities;
+using IPRO.Utility;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -30,8 +31,14 @@ namespace IPRO.Scheduler;
 // BuilderImportService.PutBackDays days (the same 90), counted from AppliedAt; a "Start the website again" record is
 // such a row too. From then on the screens stop offering the put-back (BuilderImportService.PutBackableIdAsync) and
 // RestoreAsync refuses with CopyGone. The first run empties every copy already older than that. An Applied row with
-// no AppliedAt is left as it is. No file is deleted here: a picture only that copy named simply stops being held
-// back by it (BlobReferences reads SnapshotJson), exactly as after a put-back.
+// no AppliedAt is left as it is.
+//
+// TODO 708 (decision 13: deleting a gallery deletes its photos). A package brought in, or a start-again, may have
+// removed a photo gallery; its photos stayed because the kept copy names them. When the copy goes they go too,
+// unless something still uses them (GalleryPhotos: asked after the copy is emptied, the gallery's own container
+// only). Only for a copy that says so (SiteSnapshot.GalleryPhotosGoWithIt, written from 708 on): the photos of a
+// copy made earlier stay in storage (TODO 705, the owner's word first). Any other picture only the copy named
+// simply stops being held back by it (BlobReferences reads SnapshotJson), exactly as after a put-back.
 //
 // A little at a time: BatchRows rows an UPDATE, each its own short transaction, by rising Id so a run always moves
 // on; the whole run stops after TimeBudget and the next night goes on. A failure is logged and ends the run; nothing
@@ -51,11 +58,12 @@ public class BuilderImportCopyPurgeJob
     public static readonly TimeSpan TimeBudget = TimeSpan.FromMinutes(2);
 
     private readonly IPRODbContext _db;
+    private readonly IBlobStorageService _blob;
     private readonly ILogger<BuilderImportCopyPurgeJob> _logger;
 
-    public BuilderImportCopyPurgeJob(IPRODbContext db, ILogger<BuilderImportCopyPurgeJob> logger)
+    public BuilderImportCopyPurgeJob(IPRODbContext db, IBlobStorageService blob, ILogger<BuilderImportCopyPurgeJob> logger)
     {
-        _db = db; _logger = logger;
+        _db = db; _blob = blob; _logger = logger;
     }
 
     public static DateTime Cutoff(DateTime nowUtc) => nowUtc.AddDays(-KeepDays);
@@ -70,6 +78,7 @@ public class BuilderImportCopyPurgeJob
         var started = Stopwatch.GetTimestamp();
         var rows = 0;
         var replaced = 0;
+        var photos = 0;
         var finished = true;
         var after = 0;
         try
@@ -121,10 +130,29 @@ public class BuilderImportCopyPurgeJob
                     .ToListAsync();
                 if (applied.Count == 0) break;
                 after = applied[^1];
-                replaced += await _db.WebsiteBuilderImports
+                // One copy at a time (each is a whole site): read for the galleries it names (708), then emptied.
+                var withCopy = await _db.WebsiteBuilderImports.AsNoTracking()
                     .Where(i => applied.Contains(i.Id) && i.Status == WebsiteBuilderImportStatus.Applied
                                 && i.AppliedAt != null && i.AppliedAt < replacedCutoff && i.SnapshotJson != null)
-                    .ExecuteUpdateAsync(s => s.SetProperty(i => i.SnapshotJson, (string?)null));
+                    .OrderBy(i => i.Id)
+                    .Select(i => i.Id)
+                    .ToListAsync();
+                foreach (var id in withCopy)
+                {
+                    if (Stopwatch.GetElapsedTime(started) >= budget) { finished = false; break; }
+                    var copy = await _db.WebsiteBuilderImports.AsNoTracking().Where(i => i.Id == id).Select(i => i.SnapshotJson).FirstOrDefaultAsync();
+                    var galleryFiles = GalleryPhotos.Files(SiteSnapshot.FromJson(copy));
+                    var emptied = await _db.WebsiteBuilderImports
+                        .Where(i => i.Id == id && i.Status == WebsiteBuilderImportStatus.Applied
+                                    && i.AppliedAt != null && i.AppliedAt < replacedCutoff && i.SnapshotJson != null)
+                        .ExecuteUpdateAsync(s => s.SetProperty(i => i.SnapshotJson, (string?)null));
+                    if (emptied != 1) continue;   // put back in between: the site has its galleries again
+                    replaced++;
+                    var gone = await GalleryPhotos.DeleteUnusedAsync(_db, _blob, galleryFiles, _logger,
+                        $"The kept copy of the previous site was deleted after {BuilderImportService.PutBackDays} days (import {id})");
+                    photos += gone.Deleted;
+                }
+                if (!finished) break;
                 if (applied.Count < BatchRows) break;
             }
         }
@@ -148,8 +176,8 @@ public class BuilderImportCopyPurgeJob
         // A warning, so production's log keeps it (Information lines are not kept there): a put-back ended.
         if (replaced > 0)
         {
-            _logger.LogWarning("Builder copy clean-up: deleted the kept copy of the previous site for {Replaced} package(s) on a site for more than {Days} days; those sites can no longer be put back in one step.",
-                replaced, BuilderImportService.PutBackDays);
+            _logger.LogWarning("Builder copy clean-up: deleted the kept copy of the previous site for {Replaced} package(s) on a site for more than {Days} days; those sites can no longer be put back in one step. {Photos} photo file(s) of galleries those packages had removed were deleted with them.",
+                replaced, BuilderImportService.PutBackDays, photos);
         }
         return rows + replaced;
     }

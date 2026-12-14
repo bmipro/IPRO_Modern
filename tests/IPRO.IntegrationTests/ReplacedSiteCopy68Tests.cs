@@ -61,7 +61,7 @@ public class ReplacedSiteCopy68Tests
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        var job = new BuilderImportCopyPurgeJob(db, NullLogger<BuilderImportCopyPurgeJob>.Instance);
+        var job = new BuilderImportCopyPurgeJob(db, new MemoryBlob(), NullLogger<BuilderImportCopyPurgeJob>.Instance);
         Assert.Equal(3, await job.RunAsync(now, TimeSpan.FromMinutes(2)));
 
         var rows = await db.WebsiteBuilderImports.AsNoTracking().ToDictionaryAsync(i => i.Id);
@@ -104,7 +104,7 @@ public class ReplacedSiteCopy68Tests
 
         // Three days on, the nightly job deletes the copy.
         var later = now.AddDays(3);
-        Assert.Equal(1, await new BuilderImportCopyPurgeJob(db, NullLogger<BuilderImportCopyPurgeJob>.Instance).RunAsync(later, TimeSpan.FromMinutes(2)));
+        Assert.Equal(1, await new BuilderImportCopyPurgeJob(db, new MemoryBlob(), NullLogger<BuilderImportCopyPurgeJob>.Instance).RunAsync(later, TimeSpan.FromMinutes(2)));
         db.ChangeTracker.Clear();
 
         Assert.Null(await BuilderImportService.PutBackableIdAsync(db, site.Id));

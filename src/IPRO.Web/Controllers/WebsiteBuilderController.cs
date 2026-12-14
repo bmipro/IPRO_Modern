@@ -173,7 +173,7 @@ public class WebsiteBuilderController : Controller
         BuilderImportService.ApplyResult result;
         try
         {
-            result = await BuilderImportService.RestoreAsync(_db, import, _services.GetRequiredService<IBlobStorageService>());
+            result = await BuilderImportService.RestoreAsync(_db, import, _services.GetRequiredService<IBlobStorageService>(), _logger);
         }
         catch (DbUpdateException ex)
         {

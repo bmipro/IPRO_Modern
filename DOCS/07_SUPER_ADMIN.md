@@ -657,7 +657,10 @@ and the list of published articles and active forms the builder may place. In th
    brought leave the media library with it, unless something still uses them. Only the newest package
    on a site can be taken back out, and only for 90 days: the list shows the day the previous site is
    kept until. After it the kept copy is deleted by the nightly clean-up and the button goes away (the
-   same 90 days for "Put the previous pages back" after "Start the website again").
+   same 90 days for "Put the previous pages back" after "Start the website again"). The photos of a
+   gallery the package (or the start-again) removed stay in storage for those 90 days and are deleted
+   with the kept copy, unless something still uses them. A put-back deletes the photos of the galleries
+   it removes, and so does Rebuild Request Meeting for a gallery on that page; neither can be undone.
 
 **Drop** removes a package that was never brought in, and takes back out of the media library the images
 it added that nothing uses.

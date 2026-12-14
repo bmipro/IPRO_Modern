@@ -582,6 +582,7 @@ public class AgentsController : Controller
         var page = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
             .FirstOrDefaultAsync(_db.WebsitePages, p => p.AgentWebsiteId == website.Id && p.Slug == "request-meeting");
         var createdPage = page == null;
+        var galleryFiles = new List<string>();
         if (page == null)
         {
             page = new WebsitePage
@@ -605,6 +606,8 @@ public class AgentsController : Controller
         {
             var oldBlocks = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
                 .ToListAsync(_db.WebsiteContentBlocks.Where(b => b.WebsitePageId == page.Id));
+            // TODO 708 (decision 13): a photo gallery on that page goes with the rest, and there is no undo.
+            galleryFiles = GalleryPhotos.Files(oldBlocks);
             _db.WebsiteContentBlocks.RemoveRange(oldBlocks);
         }
 
@@ -621,10 +624,20 @@ public class AgentsController : Controller
         });
         await _db.SaveChangesAsync();
 
+        // TODO 708: after the save, so the removed gallery no longer counts as a user of its own photos.
+        var photos = new GalleryPhotos.Outcome(0, 0, 0, Array.Empty<string>());
+        if (galleryFiles.Count > 0 && _services.GetService(typeof(IBlobStorageService)) is IBlobStorageService storage)
+        {
+            photos = await GalleryPhotos.DeleteUnusedAsync(_db, storage, galleryFiles, _logger, $"Agent {id}'s Request Meeting page was rebuilt");
+        }
+        var photoNote = galleryFiles.Count == 0 ? string.Empty
+            : $" The page had a photo gallery: {photos.Deleted} of its {galleryFiles.Count} photo file(s) deleted from storage, {photos.StillUsed} kept (still used elsewhere)"
+              + (galleryFiles.Count - photos.Deleted - photos.StillUsed > 0 ? $", {galleryFiles.Count - photos.Deleted - photos.StillUsed} not confirmed as deleted (see the log)." : ".");
+
         await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "AgentRebuildRequestMeeting",
-            $"Agent #{id}: request-meeting page {(createdPage ? "created" : "blocks replaced")}, wired to form #{form.Id} ({(reusedExistingForm ? "existing form reused" : $"copied from starter template #{template.Id}")})");
+            Short($"Agent #{id}: request-meeting page {(createdPage ? "created" : "blocks replaced")}, wired to form #{form.Id} ({(reusedExistingForm ? "existing form reused" : $"copied from starter template #{template.Id}")}).{photoNote}"));
         TempData["Success"] = $"Request Meeting page now carries the \"{meetingTitle}\" form " +
-            $"({(reusedExistingForm ? "reused the form this agent already had, edits intact" : $"created their own copy of the {template.BusinessType} template")}). Live immediately.";
+            $"({(reusedExistingForm ? "reused the form this agent already had, edits intact" : $"created their own copy of the {template.BusinessType} template")}). Live immediately.{photoNote}";
         return RedirectToAction(nameof(Details), new { id });
     }
 
@@ -719,7 +732,8 @@ public class AgentsController : Controller
         BuilderImportService.ApplyResult result;
         try
         {
-            result = await BuilderImportService.RestoreAsync(_db, import);
+            // TODO 708: with storage, so the photos of galleries the put-back removes go too.
+            result = await BuilderImportService.RestoreAsync(_db, import, _services.GetService(typeof(IBlobStorageService)) as IBlobStorageService, _logger);
         }
         catch (Microsoft.EntityFrameworkCore.DbUpdateException ex)
         {

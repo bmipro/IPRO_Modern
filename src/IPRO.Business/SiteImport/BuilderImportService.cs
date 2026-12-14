@@ -585,7 +585,8 @@ public static class BuilderImportService
     // on the site since then goes with it, so the screen asks first.
     // blob (574): when given, the pictures the package brought that nothing uses any more leave the
     // media library with it, as they do when a package is dropped.
-    public static async Task<ApplyResult> RestoreAsync(IPRODbContext db, WebsiteBuilderImport import, IBlobStorageService? blob = null)
+    public static async Task<ApplyResult> RestoreAsync(IPRODbContext db, WebsiteBuilderImport import, IBlobStorageService? blob = null,
+        Microsoft.Extensions.Logging.ILogger? logger = null)
     {
         Track(db, import);
         await using var transaction = await db.Database.BeginTransactionAsync();
@@ -622,6 +623,9 @@ public static class BuilderImportService
         var rows = await db.WebsitePages.Where(p => p.AgentWebsiteId == site.Id).Include(p => p.Blocks).ToListAsync();
         var now = DateTime.UtcNow;
         var wanted = snapshot.Pages.Select(p => p.Id).ToHashSet();
+        // TODO 708: the galleries the site has at this moment all go (every section is removed or replaced below).
+        // Their photos are asked about once the previous site is back: one the previous site shows too is kept.
+        var galleryFilesNow = GalleryPhotos.Files(rows.SelectMany(r => r.Blocks));
 
         foreach (var row in rows.Where(r => !wanted.Contains(r.Id)))
         {
@@ -713,6 +717,8 @@ public static class BuilderImportService
         await transaction.CommitAsync();
         // 683 (W09-03): every freed file asked about at once (BlobReferences.UnreferencedAsync), not one by one.
         foreach (var url in freed.Count == 0 ? freed : await BlobReferences.UnreferencedAsync(db, freed)) await blob!.DeleteAsync(url);
+        // TODO 708 (decision 13): there is no undo of a put-back, so the photos of the galleries it removed go too.
+        if (blob != null) await GalleryPhotos.DeleteUnusedAsync(db, blob, galleryFilesNow, logger, $"The previous site was put back (import {import.Id})");
         return ApplyResult.Done();
     }
 
@@ -944,6 +950,11 @@ public sealed class SiteSnapshot
     // 584: set when the site was started again from a starter pack (SiteStartAgainService) rather than
     // changed by a package; absent from every Template Builder snapshot.
     public StartAgainRecord? StartedAgain { get; set; }
+    // TODO 708: written true by every copy made from 708 on. When such a copy is deleted after its 90 days, the
+    // photos of the galleries it names go with it unless something still uses them (GalleryPhotos). Absent
+    // (false) on every copy made before: the photos of those stay in storage (decision 13 applies from the day
+    // it is built; TODO 705).
+    public bool GalleryPhotosGoWithIt { get; set; }
 
     public sealed class StartAgainRecord
     {
@@ -1000,6 +1011,7 @@ public sealed class SiteSnapshot
     {
         LogoUrl = site.LogoUrl ?? string.Empty,
         TemplateId = site.TemplateId,
+        GalleryPhotosGoWithIt = true,
         Pages = pages.OrderBy(p => p.SortOrder).ThenBy(p => p.Id).Select(p => new PageSnapshot
         {
             Id = p.Id,

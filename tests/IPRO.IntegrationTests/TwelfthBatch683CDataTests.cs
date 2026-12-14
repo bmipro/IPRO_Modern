@@ -402,6 +402,42 @@ public class TwelfthBatch683CDataTests
         Assert.Contains("Book a Mortgage Chat", Assert.IsType<string>(controller.TempData["Success"]));
     }
 
+    // TODO 708 (decision 13): a photo gallery on the page goes with the page's other sections, and its photos with it.
+    [Fact]
+    public async Task Rebuild_request_meeting_deletes_the_photos_of_a_gallery_on_that_page_unless_still_used()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        await SeedStarterContentAsync(db);
+        var (agentId, website) = await SeedAgentWithWebsiteAsync(db, Mortgage);
+        await WebsiteStarterPagesHelper.EnsureStarterPagesAsync(db, website, agentId);
+        var blob = new BuilderImport571Tests.MemoryBlob();
+        var onlyThere = await GalleryPhotos708Tests.PhotoAsync(blob, "only-there.jpg");
+        var alsoElsewhere = await GalleryPhotos708Tests.PhotoAsync(blob, "also-elsewhere.jpg");
+        var meeting = await db.WebsitePages.AsNoTracking().FirstAsync(p => p.AgentWebsiteId == website.Id && p.Slug == "request-meeting");
+        var other = await db.WebsitePages.AsNoTracking().FirstAsync(p => p.AgentWebsiteId == website.Id && p.Slug != "request-meeting");
+        db.WebsiteContentBlocks.Add(new WebsiteContentBlock { WebsitePageId = meeting.Id, BlockType = WebsiteBlockTypes.Gallery, SortOrder = 50, IsVisible = true,
+            SettingsJson = GalleryPhotos708Tests.Gallery((onlyThere, ""), (alsoElsewhere, "")) });
+        db.WebsiteContentBlocks.Add(new WebsiteContentBlock { WebsitePageId = other.Id, BlockType = WebsiteBlockTypes.Gallery, SortOrder = 50, IsVisible = true,
+            SettingsJson = GalleryPhotos708Tests.Gallery((alsoElsewhere, "")) });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var controller = Agents(db, blob);
+        Assert.IsType<RedirectToActionResult>(await controller.RebuildRequestMeeting(agentId));
+
+        Assert.Null(controller.TempData["Error"]);
+        Assert.Equal(new[] { onlyThere }, blob.Deleted);
+        Assert.True(blob.Files.ContainsKey(alsoElsewhere));
+        Assert.Contains("The page had a photo gallery: 1 of its 2 photo file(s) deleted from storage, 1 kept (still used elsewhere).", Assert.IsType<string>(controller.TempData["Success"]));
+
+        // A page with no gallery says nothing about photos.
+        var again = Agents(db, blob);
+        Assert.IsType<RedirectToActionResult>(await again.RebuildRequestMeeting(agentId));
+        Assert.DoesNotContain("photo", Assert.IsType<string>(again.TempData["Success"]));
+        Assert.Single(blob.Deleted);
+    }
+
     [Fact]
     public async Task Rebuild_request_meeting_reuses_the_copy_an_adviser_got_before_the_form_was_renamed()
     {
@@ -508,10 +544,12 @@ public class TwelfthBatch683CDataTests
     private static WebsiteStarterArticlesController ArticlesController(IPRODbContext db) => Signed(new WebsiteStarterArticlesController(db, new NoAudit()));
 
     // SuperAdmin's Agents screen, built as StartAgain584Tests builds it.
-    private static AgentsController Agents(IPRODbContext db)
+    private static AgentsController Agents(IPRODbContext db, IPRO.Utility.IBlobStorageService? storage = null)
     {
         var uow = new UnitOfWork(db);
-        var services = new ServiceCollection().BuildServiceProvider();
+        var collection = new ServiceCollection();
+        if (storage != null) collection.AddSingleton(storage);
+        var services = collection.BuildServiceProvider();
         return Signed(new AgentsController(new AgentService(uow, new PasswordHasher<AgentUser>()), new WebsiteService(uow), uow, null!,
             new PasswordHasher<AgentUser>(), NullLogger<AgentsController>.Instance, new NoAudit(), db, services));
     }

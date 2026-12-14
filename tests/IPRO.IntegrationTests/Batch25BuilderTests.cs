@@ -497,7 +497,7 @@ public class Batch25BuilderTests
         CreatedAt = DateTime.UtcNow.AddDays(-210), ClosedAt = closedAt
     };
 
-    private static BuilderImportCopyPurgeJob CopyPurge(IPRODbContext db) => new(db, NullLogger<BuilderImportCopyPurgeJob>.Instance);
+    private static BuilderImportCopyPurgeJob CopyPurge(IPRODbContext db) => new(db, new MemoryBlob(), NullLogger<BuilderImportCopyPurgeJob>.Instance);
 
     private static async Task SeedStarterPagesAsync(IPRODbContext db)
     {
