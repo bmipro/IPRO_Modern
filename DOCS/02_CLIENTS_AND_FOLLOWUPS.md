@@ -153,7 +153,7 @@ IPRO emails you your follow-ups so nothing depends on remembering to look:
 By default the Calendar runs entirely on IPRO. Agents whose package includes it can also connect their own Google Calendar from **My Profile → Calendar Source**:
 
 1. Click **Connect Google Calendar** and sign in to the Google account to link.
-2. Once connected, every follow-up you add in IPRO is pushed to that Google Calendar automatically, and events you create, edit, or delete directly in Google appear on the IPRO Calendar too (synced roughly every 15 minutes, not instantly).
+2. Once connected, every follow-up you add in IPRO is pushed to that Google Calendar automatically, and events you create, edit, or delete directly in Google appear on the IPRO Calendar too (synced roughly every 15 minutes, not instantly; **Sync now** on the Calendar page brings changes across right away).
 3. Events from Google that aren't tied to any IPRO client show on the Calendar for context (marked with a Google icon) but aren't linked to a client record and can't be marked complete — they're just there so your day looks complete in one place.
 4. If a Google event linked to an IPRO follow-up is deleted directly in Google, IPRO unlinks it rather than deleting the follow-up itself — a follow-up is part of a client's history, so it's never silently removed just because the calendar entry vanished.
 5. Click **Disconnect** at any time to stop syncing; anything already synced stays as-is.
