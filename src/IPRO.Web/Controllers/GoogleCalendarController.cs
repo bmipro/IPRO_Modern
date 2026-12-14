@@ -4,6 +4,8 @@ using IPRO.DataAccess;
 using IPRO.Entities;
 using IPRO.Utility;
 using IPRO.Web.Infrastructure;
+using Hangfire;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
@@ -194,6 +196,64 @@ public class GoogleCalendarController : Controller
     public const string AccountUnreadMessage = "Google did not tell iPro which Google account you connected, so nothing was changed. Please try connecting again.";
     public const string ConnectFailedMessage = "iPro could not finish connecting your Google Calendar. Nothing was changed. Please try again in a few minutes.";
 
+    // 762 (the owner, 2026-12-13): Sync now on the Follow-up Calendar. The sync itself runs in the background
+    // (GoogleCalendarSyncJob.SyncNowAsync, behind the fifteen-minute run's own lock); the page then asks SyncStatus
+    // until the connection's last-synced time moves, and loads itself again. One press a minute per account.
+    public const string SyncNowTooSoon = "A sync with Google Calendar was started a moment ago. Please give it a minute.";
+    public const string SyncNowNotConnected = "Google Calendar is not connected. Connect it on your Profile page first.";
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> SyncNow(int? year, int? month)
+    {
+        var gate = await RequireGoogleCalendarAccessAsync();
+        if (gate != null) return gate;
+
+        var back = year is >= 2000 and <= 2100 && month is >= 1 and <= 12
+            ? $"/portal/Clients/Calendar?year={year}&month={month}"
+            : "/portal/Clients/Calendar";
+        var connection = await _db.GoogleCalendarConnections.AsNoTracking()
+            .Where(c => c.AgentUserId == AgentId && c.IsActive)
+            .Select(c => new { c.LastSyncedAt })
+            .FirstOrDefaultAsync();
+        if (connection == null)
+        {
+            TempData["Error"] = SyncNowNotConnected;
+            return Redirect(back);
+        }
+
+        var cache = HttpContext.RequestServices.GetService<Microsoft.Extensions.Caching.Memory.IMemoryCache>();
+        var key = $"gcal-sync-now:{AgentId}";
+        if (cache != null && cache.TryGetValue(key, out _))
+        {
+            TempData["Error"] = SyncNowTooSoon;
+            return Redirect(back);
+        }
+        var jobs = HttpContext.RequestServices.GetService<Hangfire.IBackgroundJobClient>();
+        if (jobs == null)
+        {
+            TempData["Error"] = ConnectFailedMessage;
+            return Redirect(back);
+        }
+        var agentId = AgentId;
+        jobs.Enqueue<IPRO.Scheduler.GoogleCalendarSyncJob>(job => job.SyncNowAsync(agentId));
+        cache?.Set(key, true, TimeSpan.FromMinutes(1));
+
+        var since = (connection.LastSyncedAt ?? DateTime.MinValue).Ticks;
+        return Redirect(back + (back.Contains('?') ? "&" : "?") + "syncing=" + since);
+    }
+
+    // 762: what the waiting page asks. Only the last-synced time of the signed-in account's own connection.
+    [HttpGet]
+    public async Task<IActionResult> SyncStatus()
+    {
+        var last = await _db.GoogleCalendarConnections.AsNoTracking()
+            .Where(c => c.AgentUserId == AgentId && c.IsActive)
+            .Select(c => c.LastSyncedAt)
+            .FirstOrDefaultAsync();
+        Response.Headers["Cache-Control"] = "no-store";
+        return Json(new { lastSynced = (last ?? DateTime.MinValue).Ticks.ToString() });
+    }
+
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Disconnect()
     {
@@ -231,6 +291,9 @@ public class GoogleCalendarController : Controller
         await using var transaction = await _db.Database.BeginTransactionAsync();
         await _db.GoogleCalendarConnections.Where(c => c.AgentUserId == AgentId).ExecuteDeleteAsync();
         var copies = await _db.ExternalCalendarEvents.Where(e => e.AgentUserId == AgentId).ExecuteDeleteAsync();
+        // 760: deletes still waiting to be tried at Google leave with the connection (its token is revoked above, so
+        // they could never be made; the sync job dropped them on its next run, now they go at once).
+        await _db.GoogleCalendarPendingDeletes.Where(p => p.AgentUserId == AgentId).ExecuteDeleteAsync();
         await transaction.CommitAsync();
 
         TempData["Success"] = copies == 0

@@ -230,6 +230,12 @@
             <div class="col-md-6">
               <label asp-for="TimeZone" class="form-label fw-semibold">Time Zone</label>
               <select asp-for="TimeZone" class="form-select">
+                @* 692: a stored zone that is not one of the choices is offered too, so it stays selected; the box
+                   showed the first choice (Eastern) instead, and saving the profile for any reason stored Eastern. *@
+                @if (!string.IsNullOrWhiteSpace(Model.TimeZone) && !timeZones.Contains(Model.TimeZone))
+                {
+                  <option value="@Model.TimeZone">@Model.TimeZone</option>
+                }
                 @foreach (var zone in timeZones)
                 {
                   <option value="@zone">@zone</option>

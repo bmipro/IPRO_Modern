@@ -47,7 +47,9 @@ public class GoogleCalendarSyncJob
     // 632 (the 2026-09-17 audit's E-4): one run at a time. Two runs at once each find the same new follow-ups and
     // each create them at Google, which is a duplicate the adviser has to clean up by hand. No automatic retries:
     // the next run is fifteen minutes away (as DomainAutomationJob).
-    [Hangfire.DisableConcurrentExecution(timeoutInSeconds: 10 * 60)]
+    // 762: the lock has a name of its own, shared with SyncNowAsync below, so the adviser's Sync now and the
+    // fifteen-minute run are never at one calendar together (by default the lock is per method).
+    [Hangfire.DisableConcurrentExecution(SyncLock, 10 * 60)]
     [Hangfire.AutomaticRetry(Attempts = 0)]
     public async Task RunAsync()
     {
@@ -69,13 +71,39 @@ public class GoogleCalendarSyncJob
         foreach (var candidate in candidates)
         {
             if (!access.GetValueOrDefault(candidate.AgentUserId)) continue;
+            await SyncOneAsync(candidate.Id);
+        }
+    }
 
+    public const string SyncLock = "google-calendar-sync";
+
+    // 762 (the owner, 2026-12-13: "yes add a sync now button"): one adviser's calendar, now, from Sync now on the
+    // Follow-up Calendar (GoogleCalendarController.SyncNow queues it). The same rules as a run: an open account, a
+    // package with the sync, an active connection. Behind the run's own lock, so the two never both create an event.
+    [Hangfire.DisableConcurrentExecution(SyncLock, 10 * 60)]
+    [Hangfire.AutomaticRetry(Attempts = 0)]
+    public async Task SyncNowAsync(int agentUserId)
+    {
+        var candidate = await _db.GoogleCalendarConnections.AsNoTracking()
+            .Where(c => c.AgentUserId == agentUserId && c.IsActive && _db.AgentUsers.Any(a => a.Id == c.AgentUserId && a.IsActive))
+            .OrderBy(c => c.Id)
+            .Select(c => new { c.Id })
+            .FirstOrDefaultAsync();
+        if (candidate == null) return;
+        if (!await _entitlements.HasAccessAsync(agentUserId, PackageFeatureCodes.GoogleCalendarSync)) return;
+        // A failed Sync now is not counted towards "your calendar stopped syncing": that notice is about two hours
+        // of failed runs, not about a button pressed eight times.
+        await SyncOneAsync(candidate.Id, countFailure: false);
+    }
+
+    private async Task SyncOneAsync(int connectionId, bool countFailure = true)
+    {
             // 632 (the audit's E-2): each adviser from a clean slate, read now rather than at the start of the run.
             // Nothing a run kept back for one adviser (below) is then written with the next one's save, and an
             // adviser who disconnected while earlier advisers were syncing is simply not found.
             _db.ChangeTracker.Clear();
-            var connection = await _db.GoogleCalendarConnections.FirstOrDefaultAsync(c => c.Id == candidate.Id && c.IsActive);
-            if (connection == null) continue;
+            var connection = await _db.GoogleCalendarConnections.FirstOrDefaultAsync(c => c.Id == connectionId && c.IsActive);
+            if (connection == null) return;
 
             try
             {
@@ -91,9 +119,8 @@ public class GoogleCalendarSyncJob
             {
                 // Once the adviser has been told, the next failures are expected: a warning, not an error every 15 minutes.
                 _logger.Log(connection.StoppedSyncingAt == null ? LogLevel.Error : LogLevel.Warning, ex, "Google Calendar sync failed for agent {AgentUserId}", connection.AgentUserId);
-                await RecordFailedRunAsync(connection);
+                if (countFailure) await RecordFailedRunAsync(connection);
             }
-        }
     }
 
     // 632 (the audit's E-3): a connection Google no longer accepts failed every 15 minutes for ever and the adviser was

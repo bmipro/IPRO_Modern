@@ -15,6 +15,11 @@
         .ToDictionary(g => g.Key, g => g.OrderBy(e => e.StartAt).ToList());
 
     string MonthUrl(DateTime date) => $"/portal/Clients/Calendar?year={date.Year}&month={date.Month}";
+    // 762: Sync now (GoogleCalendarController.SyncNow) sends the page back with ?syncing=<the last-synced time it
+    // saw>; the page waits, in view, until that time moves and then loads itself again.
+    var googleSyncNow = ViewBag.GoogleSyncNow as bool? ?? false;
+    var syncingSince = Context.Request.Query["syncing"].ToString();
+    var syncing = googleSyncNow && syncingSince.Length is > 0 and <= 20 && syncingSince.All(char.IsDigit);
     string DayCellClass(DateTime day)
     {
         var classes = new List<string> { "calendar-day" };
@@ -44,11 +49,57 @@
     <h2 class="fw-bold mb-0"><i class="fas fa-calendar-alt me-2 text-primary"></i>Follow-up Calendar</h2>
     <small class="text-muted">Track every client follow-up due this month.</small>
   </div>
-  <div class="d-flex gap-2">
+  <div class="d-flex gap-2 flex-wrap">
+    @if (googleSyncNow)
+    {
+      <form method="post" action="/portal/GoogleCalendar/SyncNow" class="d-inline">
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="year" value="@monthStart.Year" />
+        <input type="hidden" name="month" value="@monthStart.Month" />
+        <button type="submit" class="btn btn-primary" disabled="@(syncing ? "disabled" : null)" title="Bring this calendar and Google Calendar up to date now. It also happens by itself every 15 minutes.">
+          <i class="fas fa-sync-alt me-1"></i>Sync now
+        </button>
+      </form>
+    }
     <a href="/portal/Clients" class="btn btn-outline-secondary"><i class="fas fa-users me-1"></i>Clients</a>
     <a href="/portal/Dashboard" class="btn btn-outline-primary"><i class="fas fa-home me-1"></i>Dashboard</a>
   </div>
 </div>
+
+@if (syncing)
+{
+  <div id="google-sync-wait" class="alert alert-info d-flex align-items-center gap-2" role="status" data-since="@syncingSince" data-done="@MonthUrl(monthStart)">
+    <i class="fas fa-hourglass-half fa-spin" aria-hidden="true"></i>
+    <span id="google-sync-wait-text">Syncing with Google Calendar now. This page will refresh by itself when it is done.</span>
+  </div>
+  <script nonce="@Context.GetCspNonce()">
+    (function () {
+      var box = document.getElementById('google-sync-wait');
+      var text = document.getElementById('google-sync-wait-text');
+      var tries = 0;
+      function ask() {
+        tries++;
+        fetch('/portal/GoogleCalendar/SyncStatus', { credentials: 'same-origin', cache: 'no-store' })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (d) {
+            if (d && d.lastSynced !== box.getAttribute('data-since')) { window.location.replace(box.getAttribute('data-done')); return; }
+            next();
+          })
+          .catch(next);
+      }
+      function next() {
+        if (tries >= 40) {
+          box.className = 'alert alert-warning';
+          text.textContent = 'The sync is taking longer than usual. It will finish by itself; reload this page in a few minutes.';
+          var icon = box.querySelector('i'); if (icon) icon.parentNode.removeChild(icon);
+          return;
+        }
+        setTimeout(ask, 3000);
+      }
+      setTimeout(ask, 2000);
+    })();
+  </script>
+}
 
 <div class="card border-0 shadow-sm">
   <div class="card-header bg-white border-0 p-4">

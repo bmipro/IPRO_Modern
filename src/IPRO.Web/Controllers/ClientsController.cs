@@ -561,6 +561,10 @@ public class ClientsController : Controller
                 .OrderBy(e => e.StartAt)
                 .ToListAsync()
             : new List<ExternalCalendarEvent>();
+        // 762: Sync now is offered where a sync would run: an active connection, the owner's own (the Google
+        // connection is the owner's alone, 678).
+        ViewBag.GoogleSyncNow = googleConnected && !OwnerOnlyAreas.IsTeamMember(User)
+            && await _db.GoogleCalendarConnections.AnyAsync(c => c.AgentUserId == AgentId && c.IsActive);
 
         return View(followUps);
     }

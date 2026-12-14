@@ -282,7 +282,7 @@ public class PublicWebsiteController : Controller
             // That ambiguity cost a real debugging session on 2026-08-05.
             _logger.LogInformation(
                 "Public {Type} submission from {Email} on {Domain} suppressed as a duplicate within 5 minutes; nothing was created.",
-                submissionType, model.Email, NormalizeHost(Request.Host.Host));
+                submissionType, EmailSendText.Recipient(model.Email), NormalizeHost(Request.Host.Host));   // 758: the masked form, as X04-02
 
             // 695: a repeat makes no second lead, but the visitor still gets what they asked for. A download asked
             // for twice inside five minutes (the first link was closed, or it is another file of the same site) got
@@ -1465,7 +1465,7 @@ public class PublicWebsiteController : Controller
         if (await _db.WebsiteLeads.AnyAsync(l => l.AgentUserId == website.AgentUserId && l.Email == email &&
                 l.SubmissionType == WebsiteLeadTypes.Contact && l.Message == message && l.CreatedAt >= duplicateCutoff))
         {
-            _logger.LogInformation("Lead form submission from {Email} for adviser {AgentId} suppressed as a duplicate within 5 minutes; nothing was created.", email, website.AgentUserId);
+            _logger.LogInformation("Lead form submission from {Email} for adviser {AgentId} suppressed as a duplicate within 5 minutes; nothing was created.", EmailSendText.Recipient(email), website.AgentUserId);   // 758
             return View("LeadFormEmbed", thanks);
         }
 
