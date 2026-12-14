@@ -551,6 +551,36 @@ public static class BuilderImportService
             .Select(i => (int?)i.Id)
             .FirstOrDefaultAsync();
 
+    // Decision 68 (2026-12-14; TODO 633, second half). The kept copy of the site a package replaced
+    // (SnapshotJson) is deleted PutBackDays days after the package went on: the nightly
+    // BuilderImportCopyPurgeJob empties it, and from then on the site cannot be put back in one step. The
+    // package's row and the site itself stay.
+    public const int PutBackDays = 90;
+    public const string CopyGone = "The copy of the previous site was kept for 90 days and has been deleted, so the site can no longer be put back.";
+
+    // The last whole day a put-back is sure to be there, for the screens that offer it. The copy goes at the
+    // first nightly run (08:30 UTC, Program.cs: "30 8 * * *") after the 90 days are over, which is the small
+    // hours of that date everywhere in Canada; the day before it is the last one that is whole. A plain
+    // date: it is not moved to a time zone again.
+    public static readonly TimeSpan NightlyPurgeAtUtc = new(8, 30, 0);
+
+    public static DateTime PutBackLastDay(DateTime appliedAtUtc)
+    {
+        var over = appliedAtUtc.AddDays(PutBackDays);
+        var purged = over.TimeOfDay < NightlyPurgeAtUtc ? over.Date : over.Date.AddDays(1);
+        return purged.AddDays(-1);
+    }
+
+    // The package LatestAppliedIdAsync names, while its kept copy is still there: what the screens offer a
+    // put-back for. (An older package's copy went earlier still, so none behind it can be put back either.)
+    public static async Task<int?> PutBackableIdAsync(IPRODbContext db, int websiteId)
+    {
+        var latest = await LatestAppliedIdAsync(db, websiteId);
+        if (latest == null) return null;
+        return await db.WebsiteBuilderImports.AsNoTracking()
+            .AnyAsync(i => i.Id == latest.Value && i.SnapshotJson != null && i.SnapshotJson != "") ? latest : null;
+    }
+
     // Puts the site back as it was the moment before this package was brought in. Anything changed
     // on the site since then goes with it, so the screen asks first.
     // blob (574): when given, the pictures the package brought that nothing uses any more leave the
@@ -563,10 +593,12 @@ public static class BuilderImportService
         var latest = await LatestAppliedIdAsync(db, import.AgentWebsiteId);
         var current = await db.WebsiteBuilderImports.AsNoTracking().Where(i => i.Id == import.Id)
             .Select(i => new { i.Status, i.SnapshotJson }).FirstOrDefaultAsync();
-        if (current == null || current.Status != WebsiteBuilderImportStatus.Applied || string.IsNullOrWhiteSpace(current.SnapshotJson))
+        if (current == null || current.Status != WebsiteBuilderImportStatus.Applied)
         {
             return ApplyResult.Failed("This package is not on the site, so there is nothing to put back.");
         }
+        // Decision 68: on the site, and its kept copy was deleted after the 90 days.
+        if (string.IsNullOrWhiteSpace(current.SnapshotJson)) return ApplyResult.Failed(CopyGone);
         if (latest != import.Id)
         {
             return ApplyResult.Failed("A newer package has been brought in since. Put that one back first.");

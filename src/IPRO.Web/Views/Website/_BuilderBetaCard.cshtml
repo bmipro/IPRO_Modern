@@ -19,7 +19,7 @@
   <div class="card-body px-4 pb-4 pt-2">
     @if (on)
     {
-      <p class="mb-3">Change your pages in a visual builder: type on the page, add and move sections, and see it on a computer, tablet or phone. What you make there comes back as ordinary pages, so the page editor keeps working, and you can put your previous site back.</p>
+      <p class="mb-3">Change your pages in a visual builder: type on the page, add and move sections, and see it on a computer, tablet or phone. What you make there comes back as ordinary pages, so the page editor keeps working, and for @IPRO.Business.SiteImport.BuilderImportService.PutBackDays days after your changes go on your website you can put your previous site back.</p>
     }
 
     @if (waiting != null && (on ? Model.Available : true))
@@ -94,6 +94,11 @@
       <div class="@(on || waiting != null ? "border-top pt-3 mt-3" : string.Empty)">
         <p class="mb-2">Your website has your changes from the new builder@(state.PutBack.AppliedAt.HasValue ? " since " + Model.Day(state.PutBack.AppliedAt.Value) : string.Empty).</p>
         <p class="small text-muted mb-2">Putting your previous site back brings back your whole website as it was before them: its pages, its logo and its design.</p>
+        @* Decision 68: the kept copy of the previous site is deleted 90 days after the changes went on. *@
+        @if (state.PutBack.AppliedAt is { } wentOn)
+        {
+          <p class="small text-muted mb-2">iPro keeps your previous site for @IPRO.Business.SiteImport.BuilderImportService.PutBackDays days. You can put it back until <strong>@Model.PlainDay(IPRO.Business.SiteImport.BuilderImportService.PutBackLastDay(wentOn))</strong>; after that day it is deleted and this button goes away.</p>
+        }
         @if (Model.ChangedSincePublish.Count > 0)
         {
           <p class="small text-danger mb-2">That also undoes what you changed since on: @string.Join(", ", Model.ChangedSincePublish.Take(10))@(Model.ChangedSincePublish.Count > 10 ? ", ..." : string.Empty).</p>

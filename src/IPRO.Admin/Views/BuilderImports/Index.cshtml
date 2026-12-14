@@ -42,7 +42,7 @@
         <ul class="text-muted small mt-3 mb-0">
             <li>They get in from My Website with no second password. Turning it off ends their sessions in the builder at once; their website is not touched, and their draft stays in the builder (it is deleted after @IPRO.Business.SiteImport.BuilderBeta.KeepDays days unopened).</li>
             <li>What they send arrives in the list below as "sent by the customer". Bring it in the usual way; they get an email when it is live. If they publish themselves, it goes in from their own review.</li>
-            <li>Whatever they make, the previous site can be put back: by them under My Website, or here.</li>
+            <li>Whatever they make, the previous site can be put back for @IPRO.Business.SiteImport.BuilderImportService.PutBackDays days: by them under My Website, or here. After that its kept copy is deleted.</li>
         </ul>
     </div>
 </section>
@@ -186,6 +186,15 @@ else
                                 case WebsiteBuilderImportStatus.Applied:
                                     <span class="badge bg-success">On the site</span>
                                     <div class="text-muted small">@(import.AppliedAt.HasValue ? When(import.AppliedAt.Value) : "") by @import.AppliedBy</div>
+                                    @* Decision 68: the kept copy of the previous site goes 90 days after the package went on. *@
+                                    @if (import.Id == Model.RestorableId && import.AppliedAt is { } wentOn)
+                                    {
+                                        <div class="text-muted small">Previous site kept until @IPRO.Business.SiteImport.BuilderImportService.PutBackLastDay(wentOn).ToString("MMMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture)</div>
+                                    }
+                                    else if (import.AppliedAt is { } longAgo && IPRO.Business.SiteImport.BuilderImportService.PutBackLastDay(longAgo) < DateTime.UtcNow.Date)
+                                    {
+                                        <div class="text-muted small">Previous site's copy deleted after @IPRO.Business.SiteImport.BuilderImportService.PutBackDays days: no put-back</div>
+                                    }
                                     break;
                                 case WebsiteBuilderImportStatus.Restored:
                                     <span class="badge bg-secondary">Taken back out</span>

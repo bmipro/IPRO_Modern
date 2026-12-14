@@ -616,7 +616,7 @@ The new website builder lets you change your pages visually: type on the page it
 Good to know:
 
 - **Your website stays ordinary iPro pages.** The page editor keeps working on everything the builder made, and you can switch between the two.
-- **Put my previous site back** on the card undoes your changes from the builder, all at once: your whole website goes back to how it was before them, its pages, its logo and its design. The card lists the pages you changed since, because those changes go too.
+- **Put my previous site back** on the card undoes your changes from the builder, all at once: your whole website goes back to how it was before them, its pages, its logo and its design. The card lists the pages you changed since, because those changes go too. iPro keeps your previous site for 90 days after your changes went on; the card shows the last day you can put it back. After that day the kept copy is deleted and the button goes away. Your website itself is not touched.
 - **While you have a draft in the builder**, changes you make in the page editor to the sections your draft has are replaced when the draft is published (the Pages list reminds you). A section you add in the page editor meanwhile is kept, at the end of its page. (Not on a page that had no sections when your draft started, or whose sections were all deleted since; there, the page as your draft has it is what goes on the website.)
 - **Your logo.** A logo you set or change on **My Website** while you have a draft is kept when the draft is published.
 - **A section you removed in the builder** is named on the review, under its page, before you publish.
@@ -628,5 +628,5 @@ Good to know:
 - The builder offers your own pictures, the shared starter banners and a few pictures made for the builder. A new picture you upload counts against your storage.
 - The builder is made for a computer. On a phone, use the page editor.
 - A draft you do not open for 90 days is deleted. Your website is not affected.
-- **iPro does not keep copies it has no use for.** The copy of your pages that a **Preview** stores in iPro is deleted as soon as the preview closes (after its hour, or when you make a new one). The copy of something you sent that was dropped or withdrawn is deleted 90 days later; the line saying who sent it and when stays. What is on your website, what is still waiting, and your draft in the builder are not touched.
+- **iPro does not keep copies it has no use for.** The copy of your pages that a **Preview** stores in iPro is deleted as soon as the preview closes (after its hour, or when you make a new one). The copy of something you sent that was dropped or withdrawn is deleted 90 days later; the line saying who sent it and when stays. The copy of your previous site, kept so you can put it back, is deleted 90 days after your changes went on. What is on your website, what is still waiting, and your draft in the builder are not touched.
 - A website with more than 60 pages (hidden pages count too), a page with more than 40 sections, or more than 40 MB of pictures cannot be opened in the builder; the builder says why and what to change in the page editor first.

@@ -409,7 +409,8 @@ public class BuilderImportsController : Controller
         var agent = await _db.AgentUsers.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId);
         if (agent == null) return null;
         var site = await _db.AgentWebsites.AsNoTracking().Include(w => w.Template).FirstOrDefaultAsync(w => w.AgentUserId == agentId);
-        var restorableId = site == null ? null : await BuilderImportService.LatestAppliedIdAsync(_db, site.Id);
+        // Decision 68: only while the kept copy of the previous site is still there (90 days).
+        var restorableId = site == null ? null : await BuilderImportService.PutBackableIdAsync(_db, site.Id);
         // 683 (audit 2026-11-26, A03-19): the list is the 30 newest packages, and the "put the previous site back"
         // button shows only on a listed row: after 30 later sends the package on the site dropped off the list and
         // its undo could not be reached. That one row is now always listed too, below the newest 30.

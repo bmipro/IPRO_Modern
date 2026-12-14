@@ -411,7 +411,8 @@ public static class SiteStartAgainService
     // Template Builder package brought in after it is put back first, on the Template Builder screen.
     public static async Task<WebsiteBuilderImport?> PutBackableAsync(IPRODbContext db, int websiteId)
     {
-        var latest = await BuilderImportService.LatestAppliedIdAsync(db, websiteId);
+        // Decision 68: and only while the kept copy of the previous pages is still there (90 days).
+        var latest = await BuilderImportService.PutBackableIdAsync(db, websiteId);
         if (latest == null) return null;
         return await db.WebsiteBuilderImports.AsNoTracking()
             .Where(i => i.Id == latest.Value && i.PackageSha256 == StartAgainMarker)

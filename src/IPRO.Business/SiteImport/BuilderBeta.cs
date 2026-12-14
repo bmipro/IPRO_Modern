@@ -276,7 +276,8 @@ public static class BuilderBeta
             .OrderByDescending(i => i.Id)
             .Select(i => new WebsiteBuilderImport { Id = i.Id, AgentUserId = i.AgentUserId, AgentWebsiteId = i.AgentWebsiteId, Status = i.Status, HandoverId = i.HandoverId, CreatedAt = i.CreatedAt, Source = i.Source })
             .FirstOrDefaultAsync();
-        var appliedId = await BuilderImportService.LatestAppliedIdAsync(db, site.Id);
+        // Decision 68: only while the kept copy of the previous site is still there (90 days).
+        var appliedId = await BuilderImportService.PutBackableIdAsync(db, site.Id);
         var putBack = appliedId == null ? null : await db.WebsiteBuilderImports.AsNoTracking()
             .Where(i => i.Id == appliedId && i.Source == WebsiteBuilderImportSources.Customer)
             .Select(i => new WebsiteBuilderImport { Id = i.Id, AgentUserId = i.AgentUserId, AgentWebsiteId = i.AgentWebsiteId, Status = i.Status, AppliedAt = i.AppliedAt, AppliedBy = i.AppliedBy, Source = i.Source })

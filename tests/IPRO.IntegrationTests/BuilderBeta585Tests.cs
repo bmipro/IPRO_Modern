@@ -453,6 +453,8 @@ public class BuilderBeta585Tests
         Assert.Contains("since October 3, 2026", putBack);
         Assert.Contains("what you changed since on: About, Contact", putBack);
         Assert.Contains("its pages, its logo and its design", putBack);
+        // Decision 68: on at noon UTC on October 3, kept 90 days; the last whole day is January 1.
+        Assert.Contains("iPro keeps your previous site for 90 days. You can put it back until <strong>January 1, 2027</strong>", putBack);
 
         beta.Enabled = false;
         var off = await Card(new BuilderBeta.State(beta, null, null, applied));

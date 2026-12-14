@@ -655,7 +655,9 @@ and the list of published articles and active forms the builder may place. In th
    site. Every page, section and the logo return to the moment before the package went in. Anything
    changed on the site since then is lost with it, so do it soon or not at all. The pictures the package
    brought leave the media library with it, unless something still uses them. Only the newest package
-   on a site can be taken back out.
+   on a site can be taken back out, and only for 90 days: the list shows the day the previous site is
+   kept until. After it the kept copy is deleted by the nightly clean-up and the button goes away (the
+   same 90 days for "Put the previous pages back" after "Start the website again").
 
 **Drop** removes a package that was never brought in, and takes back out of the media library the images
 it added that nothing uses.
@@ -707,7 +709,8 @@ Good to know:
   ticked to stay: a section they added in the page editor while their draft was open is kept, at the
   end of its page. Their own review keeps those the same way.
 - **Put my previous site back** is on their card as long as the builder's package is the newest on
-  the site, also after the Beta is turned off. It is the same put-back as on this screen.
+  the site and its 90 days are not over, also after the Beta is turned off. It is the same put-back as
+  on this screen, and their card shows the last day.
 - While a customer has a draft open, their page list in the portal says that publishing it replaces
   what they change there in the sections the draft has.
 - A customer's draft is never thrown away by the builder: when it cannot be sent as it is (its changes

@@ -16,4 +16,7 @@ public sealed record WebsiteBuilderCardViewModel(BuilderBeta.State State, bool A
     // A day as the adviser reads it: their own time zone (AgentLocalTime), not the server's.
     public string Day(DateTime utc) =>
         IPRO.DataAccess.AgentLocalTime.FromUtc(utc, TimeZone).ToString("MMMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture);
+
+    // A date that is already a plain day (BuilderImportService.PutBackLastDay): written as it is.
+    public string PlainDay(DateTime day) => day.ToString("MMMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture);
 }

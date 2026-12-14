@@ -197,7 +197,7 @@
             }
             else
             {
-                <div class="small">The @startedAgainPages page@(startedAgainPages == 1 ? "" : "s") it had before are kept. Putting them back removes the @startedAgain.PageCount starter page@(startedAgain.PageCount == 1 ? "" : "s") and any change made to the pages since; the logo, design and business type stay as they are now.</div>
+                <div class="small">The @startedAgainPages page@(startedAgainPages == 1 ? "" : "s") it had before are kept@(startedAgain.AppliedAt.HasValue ? $" until {IPRO.Business.SiteImport.BuilderImportService.PutBackLastDay(startedAgain.AppliedAt.Value).ToString("MMMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture)} ({IPRO.Business.SiteImport.BuilderImportService.PutBackDays} days)" : ""). Putting them back removes the @startedAgain.PageCount starter page@(startedAgain.PageCount == 1 ? "" : "s") and any change made to the pages since; the logo, design and business type stay as they are now.</div>
             }
         </div>
         @if (startedAgainPages > 0)
