@@ -24,7 +24,21 @@ public class BlobReportController : Controller
     }
 
     public sealed record ContainerReport(
-        string Container, string Holds, int TotalBlobs, int Referenced, List<string> Unreferenced, string? Error);
+        string Container, string Holds, int TotalBlobs, int Referenced, List<string> Unreferenced, string? Error)
+    {
+        // 705: what storage says about each file nothing uses (size and the day it was uploaded), so the list can
+        // be read before anybody decides about a clean-up. Empty where storage gave no details.
+        public IReadOnlyDictionary<string, BlobFileInfo> Details { get; init; } = new Dictionary<string, BlobFileInfo>();
+
+        // Null when storage gave no size for any of them.
+        public long? UnreferencedBytes =>
+            Unreferenced.Any(u => Details.TryGetValue(u, out var f) && f.SizeBytes != null)
+                ? Unreferenced.Sum(u => Details.TryGetValue(u, out var f) ? f.SizeBytes ?? 0 : 0)
+                : null;
+    }
+
+    public static string Size(long bytes) =>
+        bytes >= 1024 * 1024 ? $"{bytes / (1024d * 1024d):0.0} MB" : $"{Math.Max(1, bytes / 1024)} KB";
 
     // Walks every container the app owns (BlobReferences.Containers is the registry) and checks
     // each blob against every URL-bearing column and stored HTML body. Synchronous full scan on
@@ -38,9 +52,15 @@ public class BlobReportController : Controller
         {
             try
             {
-                var urls = await _blob.ListAsync(container);
+                var files = await _blob.ListDetailedAsync(container);
+                var urls = files.Select(f => f.Url).ToList();
                 var unreferenced = (await BlobReferences.UnreferencedAsync(_db, urls)).ToList();
-                reports.Add(new ContainerReport(container, holds, urls.Count, urls.Count - unreferenced.Count, unreferenced, null));
+                var unused = unreferenced.ToHashSet(StringComparer.Ordinal);
+                reports.Add(new ContainerReport(container, holds, urls.Count, urls.Count - unreferenced.Count, unreferenced, null)
+                {
+                    Details = files.Where(f => unused.Contains(f.Url)).GroupBy(f => f.Url, StringComparer.Ordinal)
+                        .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal)
+                });
             }
             catch (Exception ex)
             {
