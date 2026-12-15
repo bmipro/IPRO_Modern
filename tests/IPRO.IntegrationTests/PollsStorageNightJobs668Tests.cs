@@ -246,6 +246,38 @@ public class PollsStorageNightJobs668Tests
         Assert.Equal(0, id.NewLeadCount + id.StaleLeadCount + id.NoFollowUpClientCount);
     }
 
+    // 711 (2): SuperAdmin turns AI off for B while the run is at A: B's suggestion is written without asking the AI.
+    [Fact]
+    public async Task The_digest_asks_the_ai_off_switch_again_at_each_call()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var now = DateTime.UtcNow;
+        var ruleId = await SeedAiRuleAsync(db);
+        var a = await SeedAdviserAsync(db, ruleId, "A");
+        var b = await SeedAdviserAsync(db, ruleId, "B");
+        await AddClientAsync(db, a.AgentId, "Ann", "One", now.AddDays(-50));
+        await AddClientAsync(db, b.AgentId, "Ben", "Two", now.AddDays(-40));
+        db.ChangeTracker.Clear();
+
+        var ai = new CountingAi
+        {
+            OnCall = async () =>
+            {
+                await using var admin = testDb.CreateContext();
+                await admin.Database.ExecuteSqlRawAsync("UPDATE `AgentUsers` SET `AiDisabled` = 1 WHERE `Id` = {0} OR `Id` = {1}", a.AgentId, b.AgentId);
+            }
+        };
+        await new IPRO.Scheduler.AiDailyDigestJob(db, new PackageEntitlementService(new UnitOfWork(db), db), ai,
+            NullLogger<IPRO.Scheduler.AiDailyDigestJob>.Instance).RunAsync();
+        db.ChangeTracker.Clear();
+
+        Assert.Single(ai.Situations);
+        var insights = await db.AgentDailyInsights.AsNoTracking().ToListAsync();
+        Assert.Equal(2, insights.Count);
+        Assert.Single(insights, i => i.SuggestedActionReason == null);
+    }
+
     // 683 (S01-05): the action text is cut to its column, each adviser's insight is saved on its own, and a row the database refuses costs that adviser alone.
     [Fact]
     public async Task A_long_digest_text_is_cut_and_one_advisers_refused_insight_does_not_lose_the_others()
@@ -605,10 +637,12 @@ public class PollsStorageNightJobs668Tests
     {
         public const string Reason = "It has waited longest.";
         public List<string> Situations { get; } = new();
-        public Task<IPRO.Business.Interfaces.AiActionReasonResult> GenerateActionReasonAsync(string situation, System.Threading.CancellationToken cancellationToken = default)
+        public Func<Task>? OnCall { get; init; }
+        public async Task<IPRO.Business.Interfaces.AiActionReasonResult> GenerateActionReasonAsync(string situation, System.Threading.CancellationToken cancellationToken = default)
         {
             Situations.Add(situation);
-            return Task.FromResult(new IPRO.Business.Interfaces.AiActionReasonResult(Reason, 10, 5));
+            if (OnCall != null) await OnCall();
+            return new IPRO.Business.Interfaces.AiActionReasonResult(Reason, 10, 5);
         }
         public Task<IPRO.Business.Interfaces.AiActionReasonResult> DraftSocialPostAsync(string topic, string? businessType = null, System.Threading.CancellationToken cancellationToken = default)
             => Task.FromResult(IPRO.Business.Interfaces.AiActionReasonResult.Empty);

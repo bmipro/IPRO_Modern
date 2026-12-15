@@ -16,13 +16,12 @@ public class DashboardController : Controller
     private readonly IClientService _clients;
     private readonly INewsLetterService _newsletters;
     private readonly IWebsiteService _websites;
-    private readonly IBillingService _billing;
     private readonly IPackageEntitlementService _entitlements;
     private readonly IPRODbContext _db;
     private int AgentId => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
-    public DashboardController(IClientService clients, INewsLetterService newsletters, IWebsiteService websites, IBillingService billing, IPackageEntitlementService entitlements, IPRODbContext db)
-    { _clients = clients; _newsletters = newsletters; _websites = websites; _billing = billing; _entitlements = entitlements; _db = db; }
+    public DashboardController(IClientService clients, INewsLetterService newsletters, IWebsiteService websites, IPackageEntitlementService entitlements, IPRODbContext db)
+    { _clients = clients; _newsletters = newsletters; _websites = websites; _entitlements = entitlements; _db = db; }
 
     public async Task<IActionResult> Index()
     {
@@ -35,7 +34,10 @@ public class DashboardController : Controller
         ViewBag.NewsletterCount = await NewsletterCountAsync(_db, agentId);
         ViewBag.Website         = await _websites.GetByAgentIdAsync(agentId);
         ViewBag.OwnWebsite      = await OwnWebsitePreference.GetAsync(_db, agentId);   // 646
-        ViewBag.Subscription    = await _billing.GetActiveSubscriptionAsync(agentId);
+        // 701 (6): only read. IBillingService's own read applies a due plan change first (a PayPal cancellation), and
+        // opening the Dashboard must not start one; the hourly billing job does it.
+        ViewBag.Subscription    = await _db.Billings.AsNoTracking()
+            .FirstOrDefaultAsync(b => b.AgentUserId == agentId && b.Status == BillingStatus.Active);
         ViewBag.AgentName       = User.FindFirstValue("FullName");
         // 593: everyone without two-step sign-in (the adviser, or the team member signed in) is asked to turn it on.
         ViewBag.TwoStepOff = TwoStepGate.AccountOf(User) is { } me && await TwoStepStore.FindAsync(_db, me) == null;

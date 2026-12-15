@@ -770,6 +770,37 @@ public class TwelfthBatch683ATests
     public void D0102_what_stripes_answer_to_a_disconnect_means(bool successStatus, string body, StripeDeauthorizeOutcome expected) =>
         Assert.Equal(expected, StripeConnectService.ReadDeauthorizeAnswer(successStatus, body, "acct_1"));
 
+    // 709 (2): two advisers on one Stripe account. The first to disconnect closes only their own connection; Stripe is
+    // asked when the last one leaves.
+    [Fact]
+    public async Task T709_an_advisers_own_disconnect_leaves_another_advisers_card_payments_on_the_same_stripe_account()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var first = await AgentAsync(db);
+        var second = await AgentAsync(db);
+        await ConnectionAsync(db, first, "acct_1", active: true);
+        await ConnectionAsync(db, second, "acct_1", active: true);
+        db.ChangeTracker.Clear();
+        var protection = new EphemeralDataProtectionProvider();
+        var stripe = new ScriptedStripe { Answers = { ["acct_1"] = StripeDeauthorizeOutcome.Disconnected } };
+
+        var leaving = Payments(db, stripe, protection, first);
+        await leaving.StripeDisconnect();
+        db.ChangeTracker.Clear();
+        Assert.Empty(stripe.Asked);
+        Assert.Contains("Another iPro account still uses the same Stripe account", (string)leaving.TempData["Success"]!);
+        Assert.False((await db.AgentPaymentConnections.AsNoTracking().SingleAsync(c => c.AgentUserId == first)).IsActive);
+        Assert.True((await db.AgentPaymentConnections.AsNoTracking().SingleAsync(c => c.AgentUserId == second)).IsActive);
+
+        var last = Payments(db, stripe, protection, second);
+        await last.StripeDisconnect();
+        db.ChangeTracker.Clear();
+        Assert.Equal(new[] { "acct_1" }, stripe.Asked);
+        Assert.DoesNotContain("Another iPro account", (string)last.TempData["Success"]!);
+        Assert.False((await db.AgentPaymentConnections.AsNoTracking().SingleAsync(c => c.AgentUserId == second)).IsActive);
+    }
+
     [Fact]
     public async Task D0102_disconnect_changes_nothing_and_says_so_when_stripe_refuses_or_does_not_answer()
     {

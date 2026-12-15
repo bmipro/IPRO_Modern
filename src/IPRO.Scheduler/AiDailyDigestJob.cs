@@ -165,7 +165,9 @@ public class AiDailyDigestJob
                     string? actionReason = null;
                     // 683 (audit 2026-11-26, L01-06): an account SuperAdmin switched AI off for gets its suggestion
                     // with the text built here and no "why" sentence: nothing is asked of the AI service for it.
-                    if (aiSituation != null && !aiOffAgentIds.Contains(agentId))
+                    // 711 (2): asked again at the call: the list above is as old as the run, and the switch may have been
+                    // turned off since.
+                    if (aiSituation != null && !aiOffAgentIds.Contains(agentId) && !await AiDraftAllowance.IsAiOffAsync(_db, agentId))
                     {
                         var aiResult = await _aiSuggestions.GenerateActionReasonAsync(aiSituation);
                         actionReason = aiResult.Reason;

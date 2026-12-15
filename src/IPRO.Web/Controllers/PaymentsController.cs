@@ -210,10 +210,16 @@ public class PaymentsController : Controller
         // when Stripe confirms (or says iPro is not connected any more). Otherwise NOTHING is changed: the connection
         // stays as it is, which is the truth (iPro is still connected, invoices still offer the card payment), and
         // the adviser is told it did not work and to try again.
+        // 709 (2): two advisers can connect the same Stripe account, and one disconnect at Stripe ends iPro's access for
+        // both: the other adviser's card payments would stop. As when an adviser is deleted (StripeDeauthorizationJob),
+        // Stripe is then not asked: only this adviser's connection is closed, and the page says what stays.
+        var accountId = connection.ExternalAccountId;
+        var usedByAnother = await _db.AgentPaymentConnections.AsNoTracking()
+            .AnyAsync(c => c.Id != connection.Id && c.Provider == PaymentProviders.Stripe && c.IsActive && c.ExternalAccountId == accountId);
         StripeDeauthorizeOutcome outcome;
         try
         {
-            outcome = await _stripe.TryDeauthorizeAsync(connection.ExternalAccountId);
+            outcome = usedByAnother ? StripeDeauthorizeOutcome.Disconnected : await _stripe.TryDeauthorizeAsync(accountId);
         }
         catch (Exception ex)
         {
@@ -232,7 +238,8 @@ public class PaymentsController : Controller
         connection.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
 
-        TempData["Success"] = "Stripe disconnected. Invoices go back to the payment methods you entered on this page.";
+        TempData["Success"] = "Stripe disconnected. Invoices go back to the payment methods you entered on this page." +
+            (usedByAnother ? " Another iPro account still uses the same Stripe account, so iPro stays listed in that Stripe account's dashboard until it is disconnected there too." : "");
         await NotifyOwnerAsync(new[] { new PaymentChangeNotice.Line("Stripe account (card payments)", "connected", null) });
         return RedirectToAction(nameof(Index));
     }

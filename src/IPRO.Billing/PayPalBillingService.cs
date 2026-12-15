@@ -63,7 +63,10 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
 
     public async Task<BillingIssue?> GetBillingIssueAsync(int userId)
     {
-        var activeSubscription = await GetActiveSubscriptionAsync(userId);
+        // 701 (6): read as it stands. GetActiveSubscriptionAsync first applies a plan change that is due, which cancels
+        // a subscription at PayPal: not something drawing a page may start. The hourly billing job applies it.
+        var activeSubscription = await _db.Billings.AsNoTracking()
+            .FirstOrDefaultAsync(b => b.AgentUserId == userId && b.Status == BillingStatus.Active);
         // 683 (audit 2026-11-26, B01-10): the unpaid invoices, with their billing, in one read. This runs for the
         // banner on EVERY signed-in portal page, and it used to load every invoice the adviser ever had, then one
         // query per invoice for its lines (never read here) and one per billing: a year of monthly invoices was
@@ -1067,7 +1070,15 @@ public partial class PayPalBillingService : IBillingService, IReferralPayerLooku
             .OrderByDescending(i => i.IssuedAt)
             .ToList();
         var settledThisCycle = cyclePayments.Sum(i => i.SubTotal);
-        var refundBase = Math.Min(subscription.Amount, settledThisCycle);
+        // 701 (3): the setup fee on those invoices paid for no part of a period. A re-subscription that starts when time
+        // already paid for runs out is charged its setup fee at approval, on an invoice of its own (683, B01-04): that
+        // payment alone made "this cycle was paid" true, and cancelling before the start queued the refund of a year
+        // nobody had paid. What the operator is told about this row's capture (below) still counts the whole payment.
+        var cyclePaymentIds = cyclePayments.Select(i => i.Id).ToList();
+        var setupFeesThisCycle = await _db.InvoiceLineItems.AsNoTracking()
+            .Where(l => cyclePaymentIds.Contains(l.InvoiceId) && l.Description.Contains(ReferralProgram.SetupFeeLineMark))
+            .SumAsync(l => l.Amount);
+        var refundBase = Math.Min(subscription.Amount, settledThisCycle - setupFeesThisCycle);
         var payingInvoice = cyclePayments.FirstOrDefault();
 
         // M3: tax at the rate actually charged on the invoice being refunded (DOCS/22 line 36),
