@@ -134,7 +134,9 @@ public class ClientsController : Controller
         // the invitation (InvitePortal hands it over for this client only); after that the page offers a
         // new invitation instead.
         ViewBag.ClientPortalActivateUrl = TakeInviteLinkFor(id);
-        ViewBag.PortalDocuments = await _db.PortalDocuments.AsNoTracking().Where(d => d.ClientId == id).OrderByDescending(d => d.UploadedAt).ToListAsync();
+        var portalFiles = await _db.PortalDocuments.AsNoTracking().Where(d => d.ClientId == id).OrderByDescending(d => d.UploadedAt).ToListAsync();
+        await FileScans.RefreshAsync(_db, _blob, portalFiles);   // 767
+        ViewBag.PortalDocuments = portalFiles;
         ViewBag.DocumentRequests = await _db.ClientDocumentRequests.AsNoTracking().Include(r => r.Items)   // 660
             .Where(r => r.ClientId == id).OrderByDescending(r => r.Id).Take(5).ToListAsync();
         ViewBag.LifeEventAccess = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.LifeEventReminders);
@@ -333,7 +335,8 @@ public class ClientsController : Controller
             FileName = Path.GetFileName(file.FileName),
             BlobUrl = url,
             ContentType = validation.ContentType,
-            FileSizeBytes = file.Length
+            FileSizeBytes = file.Length,
+            ScanStatus = IPRO.Web.Infrastructure.FileScans.AtUpload(_blob)   // 767
         });
         await _db.SaveChangesAsync();
 
@@ -341,10 +344,15 @@ public class ClientsController : Controller
         return RedirectToAction(nameof(Details), new { id = clientId });
     }
 
-    public async Task<IActionResult> DownloadPortalDocument(int id)
+    public async Task<IActionResult> DownloadPortalDocument(int id, bool anyway = false)
     {
         var document = await _db.PortalDocuments.Include(d => d.Client).AsNoTracking().FirstOrDefaultAsync(d => d.Id == id && d.Client.AgentUserId == AgentId);
         if (document == null) return NotFound();
+        if (await FileScans.WhyNotAsync(_db, _blob, document, anyway) is { } whyNot)   // 767
+        {
+            TempData["Error"] = whyNot;
+            return RedirectToAction(nameof(Details), new { id = document.ClientId });
+        }
 
         var stream = await _blob.DownloadAsync(document.BlobUrl);
         if (stream == null) return NotFound();

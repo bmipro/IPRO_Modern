@@ -110,7 +110,10 @@ An agent can delete any document for their own clients. A client can only delete
 - Allowed file types: PDF, Word (.doc/.docx), Excel (.xls/.xlsx), images (JPG/PNG/GIF/WebP), TXT, CSV. Any other file type — including executables, scripts, or HTML — is rejected at upload.
 - Each upload's actual content is checked against its extension (a renamed file with mismatched contents is rejected), and downloads always force a file-save dialog rather than opening in the browser.
 - Uploaded documents are stored in a private, non-public storage location — the only way to retrieve a file is through the authenticated Download links in the portal, never a bare public URL.
-- Antivirus/malware scanning of uploaded files is **not** performed today.
+- A file may show a label instead of **Download**:
+  - **Being checked for viruses**: a file just uploaded. It opens when the check is done.
+  - **Blocked: virus found**: nobody can open it. iPro emails you, and the client if they uploaded it. If it answered a document request, the request asks for it again. Delete the file when you no longer need it.
+  - **Not checked for viruses**: the check could not read it, most often because the file has a password. Click **Open anyway** only if you were expecting it.
 
 ## My Information
 

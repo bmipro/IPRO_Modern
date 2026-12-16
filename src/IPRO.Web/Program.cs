@@ -570,7 +570,7 @@ if (recurringJobsDisabled)
 }
 else
 {
-app.Logger.LogInformation("This instance owns the recurring schedule: Hangfire server active, {Count} recurring jobs registered.", 32);
+app.Logger.LogInformation("This instance owns the recurring schedule: Hangfire server active, {Count} recurring jobs registered.", 33);
 RecurringJob.AddOrUpdate<NewsLetterDispatchJob>("dispatch-newsletters", job => job.RunAsync(), Cron.Minutely);
 RecurringJob.AddOrUpdate<PollDispatchJob>("dispatch-polls", job => job.RunAsync(), Cron.Minutely);
 RecurringJob.AddOrUpdate<DidYouKnowEmailDispatchJob>("dispatch-did-you-know-emails", job => job.RunAsync(), Cron.Minutely);
@@ -590,6 +590,8 @@ RecurringJob.AddOrUpdate<ClientLifeEventReminderJob>("client-life-event-reminder
 RecurringJob.AddOrUpdate<OverdueInvoiceReminderJob>("overdue-invoice-reminders", job => job.RunAsync(), "0 13 * * *");
 // 660: reminders for documents a client still owes; in the morning for the same reason, clear of the invoice reminders.
 RecurringJob.AddOrUpdate<IPRO.Web.Infrastructure.DocumentRequestReminderJob>("document-request-reminders", job => job.RunAsync(), "15 14 * * *");
+// 767: the virus scanner's answers for files just uploaded; does nothing while FileScanning:Enabled is off.
+RecurringJob.AddOrUpdate<IPRO.Web.Infrastructure.FileScanJob>("file-scans", job => job.RunAsync(), "*/2 * * * *");
 // 498 (2026-09-18): the morning follow-ups email. Hourly because "morning" is a different UTC hour
 // in each time zone and because the next pass is the retry when the send gate defers; at five past,
 // clear of the jobs that start on the hour.

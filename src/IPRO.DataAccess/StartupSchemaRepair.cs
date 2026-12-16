@@ -1033,6 +1033,8 @@ public static class StartupSchemaRepair
             await EnsureTableColumnAsync(db, "Clients", "PortalInviteEmailError", "ALTER TABLE `Clients` ADD COLUMN `PortalInviteEmailError` varchar(500) CHARACTER SET utf8mb4 NULL");
             await EnsureTableColumnAsync(db, "Clients", "PortalActivatedAt", "ALTER TABLE `Clients` ADD COLUMN `PortalActivatedAt` datetime(6) NULL");
             await EnsureTableColumnAsync(db, "PortalDocuments", "DocumentRequestItemId", "ALTER TABLE `PortalDocuments` ADD COLUMN `DocumentRequestItemId` int NULL");   // 660
+            await EnsureTableColumnAsync(db, "PortalDocuments", "ScanStatus", "ALTER TABLE `PortalDocuments` ADD COLUMN `ScanStatus` int NOT NULL DEFAULT 0");   // 767
+            await EnsureTableColumnAsync(db, "PortalDocuments", "ScannedAt", "ALTER TABLE `PortalDocuments` ADD COLUMN `ScannedAt` datetime(6) NULL");
             await EnsureTableColumnAsync(db, "PortalAppointmentRequests", "ScheduledAt", "ALTER TABLE `PortalAppointmentRequests` ADD COLUMN `ScheduledAt` datetime(6) NULL");
             await EnsureTableColumnAsync(db, "PortalAppointmentRequests", "ClientFollowUpId", "ALTER TABLE `PortalAppointmentRequests` ADD COLUMN `ClientFollowUpId` int NULL");
             await EnsureTableColumnAsync(db, "ClientFollowUps", "GoogleEventId", "ALTER TABLE `ClientFollowUps` ADD COLUMN `GoogleEventId` varchar(255) CHARACTER SET utf8mb4 NULL");
@@ -1121,6 +1123,8 @@ public static class StartupSchemaRepair
         `UploadedAt` datetime(6) NOT NULL,
         PRIMARY KEY (`Id`)
     ) CHARACTER SET=utf8mb4;");
+        await EnsureTableColumnAsync(db, "AgentDocuments", "ScanStatus", "ALTER TABLE `AgentDocuments` ADD COLUMN `ScanStatus` int NOT NULL DEFAULT 0");   // 767
+        await EnsureTableColumnAsync(db, "AgentDocuments", "ScannedAt", "ALTER TABLE `AgentDocuments` ADD COLUMN `ScannedAt` datetime(6) NULL");
     }
 
     public static async Task EnsureSocialPostSchemaAsync(IPRODbContext db)

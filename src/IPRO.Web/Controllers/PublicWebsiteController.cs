@@ -965,8 +965,9 @@ public class PublicWebsiteController : Controller
             return NotFound();
         }
 
-        var document = await _db.AgentDocuments.FirstOrDefaultAsync(d => d.Id == documentId && d.AgentUserId == agentUserId);
+        var document = await _db.AgentDocuments.AsNoTracking().FirstOrDefaultAsync(d => d.Id == documentId && d.AgentUserId == agentUserId);
         if (document == null) return NotFound();
+        if (!await IPRO.Web.Infrastructure.FileScans.MayVisitorOpenAsync(_db, _blob, document)) return NotFound();   // 767
 
         // 683 (audit 2026-11-26, W07-24): storage throws for a file that is gone (it never answers null), so a
         // document row whose file was removed sent the visitor's Download Now to the error page. Not found, as

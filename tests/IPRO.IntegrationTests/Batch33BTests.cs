@@ -165,6 +165,7 @@ public static class Batch33BJobs
         typeof(IPRO.Scheduler.UnpaidSignupRemovalJob),
         typeof(IPRO.Scheduler.CancelledAccountsDueJob),
         typeof(IPRO.Web.Infrastructure.DocumentRequestReminderJob),
+        typeof(IPRO.Web.Infrastructure.FileScanJob),
         // Enqueued or scheduled one at a time.
         typeof(IPRO.Web.Infrastructure.PasswordResetEmailJob),
         typeof(IPRO.Web.Infrastructure.SignInLockNoticeJob),

@@ -1,0 +1,24 @@
+@model IPRO.Web.Infrastructure.FileLink
+@* 767: one listed file's download, or what the virus scan says instead. The label's colours are set here: the portal's
+   themes recolour bg-danger and bg-warning. *@
+@{
+    var (label, colours) = Model.Status switch
+    {
+        IPRO.Entities.FileScanStatus.Pending => ("Being checked for viruses", "background:#e9ecef;color:#343a40"),
+        IPRO.Entities.FileScanStatus.Infected => ("Blocked: virus found", "background:#b42318;color:#fff"),
+        IPRO.Entities.FileScanStatus.NotScanned => ("Not checked for viruses", "background:#ffe08a;color:#3d2f00"),
+        _ => ("", "")
+    };
+}
+@if (Model.ShowLabel && label.Length > 0)
+{
+  <span class="badge text-wrap text-start" style="@colours">@label</span>
+}
+@if (Model.ShowLink && Model.Status == IPRO.Entities.FileScanStatus.NotScanned)
+{
+  <a class="@Model.Css" href="@(Model.Url)?anyway=true" aria-label="Open anyway: @Model.Name">Open anyway</a>
+}
+else if (Model.ShowLink && label.Length == 0)
+{
+  <a class="@Model.Css" href="@Model.Url" aria-label="Download @Model.Name">Download</a>
+}

@@ -1,5 +1,6 @@
 @model List<IPRO.Entities.PortalDocument>
 @{
+    var acceptedItemIds = (ViewBag.AcceptedItemIds as HashSet<int>) ?? new HashSet<int>();
     Layout = "_ClientPortalLayout";
     ViewData["Title"] = "Documents";
     DateTime Local(DateTime utc) => IPRO.Web.Infrastructure.AgentTimeZoneHelper.FromUtc(utc, ViewBag.AgentTimeZone as string);   // 639: in the adviser's zone, as the appointments are
@@ -98,7 +99,7 @@
       <thead class="table-light">
         <tr>
           <th>File</th>
-          <th>Uploaded By</th>
+          <th class="d-none d-sm-table-cell">Uploaded By</th>
           <th>Date</th>
           <th></th>
         </tr>
@@ -111,19 +112,23 @@
         @foreach (var doc in Model)
         {
           <tr>
-            <td><i class="fas fa-file me-2 text-muted"></i>@doc.FileName</td>
-            <td>@(doc.UploadedByClient ? "You" : "Your advisor")</td>
+            <td class="text-break" style="min-width:9rem">
+              <i class="fas fa-file me-2 text-muted"></i>@doc.FileName
+              <div class="d-sm-none small text-muted">@(doc.UploadedByClient ? "From you" : "From your advisor")</div>
+              <div>@await Html.PartialAsync("_FileLink", new IPRO.Web.Infrastructure.FileLink($"/ClientPortalDocuments/Download/{doc.Id}", doc.FileName, doc.ScanStatus, ShowLink: false))</div>
+            </td>
+            <td class="d-none d-sm-table-cell">@(doc.UploadedByClient ? "You" : "Your advisor")</td>
             <td>@Local(doc.UploadedAt).ToString("MMM d, yyyy")</td>
-            <td class="text-end d-flex gap-1 justify-content-end">
-              <a class="btn btn-sm btn-outline-success" href="/ClientPortalDocuments/Download/@doc.Id">Download</a>
-              @if (doc.UploadedByClient && ViewBag.PortalReadOnly != true)
+            <td class="text-end"><div class="d-flex flex-wrap gap-1 justify-content-end">
+              @await Html.PartialAsync("_FileLink", new IPRO.Web.Infrastructure.FileLink($"/ClientPortalDocuments/Download/{doc.Id}", doc.FileName, doc.ScanStatus, "btn btn-sm btn-outline-success", ShowLabel: false))
+              @if (doc.UploadedByClient && ViewBag.PortalReadOnly != true && !(doc.DocumentRequestItemId is { } answered && acceptedItemIds.Contains(answered)))
               {
                 <form asp-action="Delete" asp-route-id="@doc.Id" method="post" class="d-inline">
                   @Html.AntiForgeryToken()
                   <button aria-label="Delete document" type="submit" class="js-confirm-submit btn btn-sm btn-outline-danger" data-confirm-message="Delete @doc.FileName?"><i class="fas fa-trash" aria-hidden="true"></i></button>
                 </form>
               }
-            </td>
+            </div></td>
           </tr>
         }
       </tbody>

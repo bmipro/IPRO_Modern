@@ -318,7 +318,7 @@ public class DocumentRequests660Tests
     private static DocumentRequestsController Adviser(IPRODbContext db, IEmailService email, int agentId, bool portal = true)
     {
         var controller = PortalBatch598Tests.AsClient(new DocumentRequestsController(db, email, new Plan(portal), PortalBatch598Tests.Config(),
-            NullLogger<DocumentRequestsController>.Instance), agentId, agentId);
+            new BuilderImport571Tests.MemoryBlob(), NullLogger<DocumentRequestsController>.Instance), agentId, agentId);
         controller.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, agentId.ToString()) }, "test"));
         return controller;
     }

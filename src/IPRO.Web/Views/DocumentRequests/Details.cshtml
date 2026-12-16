@@ -68,7 +68,7 @@
         }
         @foreach (var file in Model.Files.Where(f => f.DocumentRequestItemId == item.Id))
         {
-          <div class="small mt-1"><a href="/portal/Clients/DownloadPortalDocument/@file.Id"><i class="fas fa-download me-1" aria-hidden="true"></i>@file.FileName</a> <span class="text-muted">@Local(file.UploadedAt).ToString("MMM d, yyyy")</span></div>
+          <div class="small mt-1">@if (file.ScanStatus is IPRO.Entities.FileScanStatus.NotAsked or IPRO.Entities.FileScanStatus.Clean) { <a href="/portal/Clients/DownloadPortalDocument/@file.Id"><i class="fas fa-download me-1" aria-hidden="true"></i>@file.FileName</a> } else { <span>@file.FileName</span> @await Html.PartialAsync("_FileLink", new IPRO.Web.Infrastructure.FileLink($"/portal/Clients/DownloadPortalDocument/{file.Id}", file.FileName, file.ScanStatus, "ms-1")) } <span class="text-muted">@Local(file.UploadedAt).ToString("MMM d, yyyy")</span></div>
         }
         @if (request.Status != DocumentRequestStatus.Closed)
         {

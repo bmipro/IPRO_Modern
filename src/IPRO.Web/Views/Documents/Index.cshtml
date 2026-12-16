@@ -99,12 +99,19 @@
             @foreach (var doc in Model)
             {
               <tr>
-                <td><i class="fas fa-file me-1 text-muted"></i>@doc.FileName</td>
+                <td>
+                  <i class="fas fa-file me-1 text-muted"></i>@doc.FileName
+                  <div>@await Html.PartialAsync("_FileLink", new IPRO.Web.Infrastructure.FileLink($"/portal/Documents/Download/{doc.Id}", doc.FileName, doc.ScanStatus, ShowLink: false))</div>
+                  @if (doc.ScanStatus is IPRO.Entities.FileScanStatus.NotScanned or IPRO.Entities.FileScanStatus.Infected)
+                  {
+                    <div class="small text-muted">Visitors to your website can't download it.</div>
+                  }
+                </td>
                 <td>@(string.IsNullOrWhiteSpace(doc.Category) ? "-" : doc.Category)</td>
                 <td>@FormatSize(doc.FileSizeBytes)</td>
                 <td>@Local(doc.UploadedAt).ToString("MMM d, yyyy")</td>
                 <td class="text-end">
-                  <a class="btn btn-sm btn-outline-secondary" href="/portal/Documents/Download/@doc.Id">Download</a>
+                  @await Html.PartialAsync("_FileLink", new IPRO.Web.Infrastructure.FileLink($"/portal/Documents/Download/{doc.Id}", doc.FileName, doc.ScanStatus, ShowLabel: false))
                   <form asp-action="Delete" asp-route-id="@doc.Id" method="post" class="d-inline">
                     @Html.AntiForgeryToken()
                     <button aria-label="Delete document" type="submit" class="btn btn-sm btn-outline-danger js-confirm-submit" data-confirm-message="Delete @doc.FileName?"><i class="fas fa-trash" aria-hidden="true"></i></button>

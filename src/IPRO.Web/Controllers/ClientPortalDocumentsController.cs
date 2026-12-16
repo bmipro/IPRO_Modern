@@ -41,11 +41,16 @@ public class ClientPortalDocumentsController : Controller
             .Where(d => d.ClientId == ClientId)
             .OrderByDescending(d => d.UploadedAt)
             .ToListAsync();
+        await IPRO.Web.Infrastructure.FileScans.RefreshAsync(_db, _blob, documents);   // 767
         ViewBag.PortalReadOnly = await IPRO.Web.Infrastructure.ClientPortalActivity.IsReadOnlyAsync(_entitlements, User);
         // 660: what the adviser asked for and is still open, oldest first.
         ViewBag.DocumentRequests = await _db.ClientDocumentRequests.AsNoTracking().Include(r => r.Items)
             .Where(r => r.ClientId == ClientId && r.Status == DocumentRequestStatus.Open)
             .OrderBy(r => r.Id).ToListAsync();
+        // What the adviser asked for and accepted is theirs to keep (Delete refuses it), so it shows no delete button.
+        ViewBag.AcceptedItemIds = (await _db.ClientDocumentRequestItems.AsNoTracking()
+            .Where(i => i.ClientDocumentRequest.ClientId == ClientId && i.Status == DocumentRequestItemStatus.Accepted)
+            .Select(i => i.Id).ToListAsync()).ToHashSet();
         return View(documents);
     }
 
@@ -117,7 +122,8 @@ public class ClientPortalDocumentsController : Controller
             BlobUrl = url,
             ContentType = validation.ContentType,
             FileSizeBytes = file.Length,
-            DocumentRequestItemId = item?.Id
+            DocumentRequestItemId = item?.Id,
+            ScanStatus = IPRO.Web.Infrastructure.FileScans.AtUpload(_blob)   // 767
         });
         if (item != null)
         {
@@ -164,10 +170,15 @@ public class ClientPortalDocumentsController : Controller
         return RedirectToAction(nameof(Index));
     }
 
-    public async Task<IActionResult> Download(int id)
+    public async Task<IActionResult> Download(int id, bool anyway = false)
     {
         var document = await _db.PortalDocuments.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id && d.ClientId == ClientId);
         if (document == null) return NotFound();
+        if (await IPRO.Web.Infrastructure.FileScans.WhyNotAsync(_db, _blob, document, anyway) is { } whyNot)   // 767
+        {
+            TempData["Error"] = whyNot;
+            return RedirectToAction(nameof(Index));
+        }
 
         // 683 (audit 2026-11-26, W03-22): a file missing from storage, or a stored address storage refuses (an
         // older upload whose name held a backslash, W03-23), is Not Found, not an error page.

@@ -20,6 +20,11 @@ public interface IBlobStorageService
     string GetPublicUrl(string containerName, string fileName);
     Task EnsureContainerAccessAsync(string containerName, bool isPrivate);
 
+    // 767: is each new private file scanned for viruses (FileScanning:Enabled, set when the scanner is switched on in
+    // Azure), and the scanner's answer for one file. The defaults are "no scanner": local work and the tests' fakes.
+    bool ScansFiles => false;
+    Task<FileScanAnswer> ReadScanAsync(string blobUrl) => Task.FromResult(FileScanAnswer.None);
+
     // 476: names with sizes and creation times. The default maps ListAsync so fakes and older
     // implementations keep working; the real service overrides it with the blob properties.
     async Task<List<BlobFileInfo>> ListDetailedAsync(string containerName)
@@ -28,6 +33,9 @@ public interface IBlobStorageService
         return urls.Select(u => new BlobFileInfo(u, u.Split('/').Last(), null, null)).ToList();
     }
 }
+
+// 767: None = no answer yet, or it could not be read just now.
+public enum FileScanAnswer { None, Clean, Malicious, NotScanned }
 
 // 476 (2026-09-11): one file in a container as the Backups page needs it.
 public sealed record BlobFileInfo(string Url, string Name, long? SizeBytes, DateTimeOffset? CreatedOn);
@@ -43,7 +51,38 @@ public class AzureBlobStorageService : IBlobStorageService, IBlobDeleteWithOutco
         var connStr = config["Azure:StorageConnectionString"]!;
         _client = new BlobServiceClient(connStr);
         _accountName = config["Azure:StorageAccountName"]!;
+        ScansFiles = string.Equals(config["FileScanning:Enabled"], "true", StringComparison.OrdinalIgnoreCase);
         _logger = logger;
+    }
+
+    public bool ScansFiles { get; }
+
+    // 767: the scanner writes its answer on the file as an index tag, "Malware Scanning scan result". Only this
+    // storage account's own key and the scanner can write tags, so an uploader cannot. An answer that is neither
+    // "no threats" nor "malicious" (Error, Not scanned, or a word Microsoft adds later) is not a clean one.
+    public static FileScanAnswer AnswerFrom(IDictionary<string, string>? tags)
+    {
+        var value = tags?.FirstOrDefault(t => t.Key.Contains("malware", StringComparison.OrdinalIgnoreCase)
+            && t.Key.Contains("scan result", StringComparison.OrdinalIgnoreCase)).Value?.Trim();
+        if (string.IsNullOrEmpty(value)) return FileScanAnswer.None;
+        if (value.Equals("No threats found", StringComparison.OrdinalIgnoreCase)) return FileScanAnswer.Clean;
+        return value.Equals("Malicious", StringComparison.OrdinalIgnoreCase) ? FileScanAnswer.Malicious : FileScanAnswer.NotScanned;
+    }
+
+    public async Task<FileScanAnswer> ReadScanAsync(string blobUrl)
+    {
+        if (!ScansFiles) return FileScanAnswer.None;
+        try
+        {
+            var (containerName, blobName) = ParseBlobUrl(blobUrl);
+            var tags = await _client.GetBlobContainerClient(containerName).GetBlobClient(blobName).GetTagsAsync();
+            return AnswerFrom(tags.Value.Tags);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "The virus scan result of {Url} could not be read", blobUrl);
+            return FileScanAnswer.None;
+        }
     }
 
     // 683 (audit 2026-11-26, U01-13): the one table of the containers this storage uploads to and whether each is

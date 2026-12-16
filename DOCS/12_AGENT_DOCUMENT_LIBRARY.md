@@ -20,6 +20,7 @@ A private place for an agent to store their own business documents — marketing
 ## Download or Delete
 
 - Click **Download** to retrieve a document.
+- A file may show a label instead: **Being checked for viruses** (it opens when the check is done), **Blocked: virus found** (nobody can open it: delete it and upload a clean copy), or **Not checked for viruses** (often a file with a password: **Open anyway** opens it for you). Visitors to your website can download a file only after it was checked and found clean; files uploaded before iPro checked files stay available.
 - Click the trash icon to permanently delete a document. This also removes the underlying file from storage.
 
 ## Storage Limit

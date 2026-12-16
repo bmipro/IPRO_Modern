@@ -33,25 +33,27 @@ public class DocumentRequestsController : Controller
     private readonly IEmailService _email;
     private readonly IPackageEntitlementService _entitlements;
     private readonly IConfiguration _configuration;
+    private readonly IPRO.Utility.IBlobStorageService _blob;
     private readonly ILogger<DocumentRequestsController> _logger;
     private int AgentId => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
     public DocumentRequestsController(IPRODbContext db, IEmailService email, IPackageEntitlementService entitlements,
-        IConfiguration configuration, ILogger<DocumentRequestsController> logger)
+        IConfiguration configuration, IPRO.Utility.IBlobStorageService blob, ILogger<DocumentRequestsController> logger)
     {
         _db = db;
         _email = email;
         _entitlements = entitlements;
         _configuration = configuration;
+        _blob = blob;
         _logger = logger;
     }
 
-    // "3 of 5 in", or how it ended.
+    // "3 of 5 answered" (a file, or "I don't have this"), or how it ended.
     public static string Progress(ClientDocumentRequest request) => request.Status switch
     {
         DocumentRequestStatus.Completed => "Completed",
         DocumentRequestStatus.Closed => "Closed",
-        _ => $"{request.Items.Count(i => i.Status != DocumentRequestItemStatus.Waiting)} of {request.Items.Count} in"
+        _ => $"{request.Items.Count(i => i.Status != DocumentRequestItemStatus.Waiting)} of {request.Items.Count} answered"
     };
 
     private async Task<IActionResult?> RequireClientPortalAccessAsync()
@@ -155,6 +157,7 @@ public class DocumentRequestsController : Controller
         var files = await _db.PortalDocuments.AsNoTracking()
             .Where(d => d.ClientId == request.ClientId && d.DocumentRequestItemId != null && itemIds.Contains(d.DocumentRequestItemId.Value))
             .OrderBy(d => d.Id).ToListAsync();
+        await FileScans.RefreshAsync(_db, _blob, files);   // 767
         return View(new DetailsPage(request, files, await AgentTimeZoneHelper.ResolveForAgentAsync(_db, AgentId)));
     }
 

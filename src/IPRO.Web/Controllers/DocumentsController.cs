@@ -41,6 +41,7 @@ public class DocumentsController : Controller
         }
 
         var documents = await query.OrderByDescending(d => d.UploadedAt).ToListAsync();
+        await FileScans.RefreshAsync(_db, _blob, documents);   // 767
         var access = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.FileUploadCapacity);
         // A5-M-DOCUSAGE (fixed 2026-08-20): this page used to show a documents-only figure while
         // uploads were checked against the FULL shared pool -- agents saw "plenty of space" and
@@ -102,7 +103,8 @@ public class DocumentsController : Controller
             BlobUrl = url,
             ContentType = validation.ContentType,
             FileSizeBytes = file.Length,
-            Category = category
+            Category = category,
+            ScanStatus = IPRO.Web.Infrastructure.FileScans.AtUpload(_blob)   // 767
         });
         await _db.SaveChangesAsync();
 
@@ -110,10 +112,15 @@ public class DocumentsController : Controller
         return RedirectToAction(nameof(Index));
     }
 
-    public async Task<IActionResult> Download(int id)
+    public async Task<IActionResult> Download(int id, bool anyway = false)
     {
         var document = await _db.AgentDocuments.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id && d.AgentUserId == AgentId);
         if (document == null) return NotFound();
+        if (await FileScans.WhyNotAsync(_db, _blob, document, anyway) is { } whyNot)   // 767
+        {
+            TempData["Error"] = whyNot;
+            return RedirectToAction(nameof(Index));
+        }
 
         var stream = await _blob.DownloadAsync(document.BlobUrl);
         if (stream == null) return NotFound();
