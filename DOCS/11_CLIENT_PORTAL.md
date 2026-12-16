@@ -76,6 +76,24 @@ A scheduled appointment *is* a follow-up, so there is no separate flow for chang
 - **Moving it.** If you have connected Google Calendar (see the Calendar guide), move the appointment's event in Google. The appointment moves here too, and the client is emailed the new time (not for a move into the past or an appointment already marked done). Without Google Calendar, an appointment's time cannot be changed in iPro.
 - **Cancelling it.** Delete the follow-up on the client's Details page. It disappears from the client's "Upcoming" list, but the client is **not** emailed, so tell them yourself.
 
+## Document Requests
+
+Ask a client for the documents you need and let iPro remind them until everything is in. Included with the client portal (Platinum and Broker).
+
+1. Open the client's page and click **Request documents** under **Document Requests**.
+2. Pick a ready-made list for your profession, one of your own saved lists, or type the items yourself, one per line. Change any line before you send. Up to 30 items.
+3. Add a due date and a short note if you want, then click **Send request**. The client gets one email with the list and a button. A client who has not used your portal yet is invited in the same email: they choose a password and see the list.
+
+The client signs in to your portal and uploads each item beside its name, from a computer or a phone, or answers **I don't have this**. Their files also appear under **Portal Documents** on the client's page.
+
+Open the request to see what is in. For each item click **Accept**, or **Ask again** and say what is wrong ("page 2 is missing"). The client reads your reason, and is emailed the next morning; click **Send reminder now** to email them today.
+
+**Reminders.** The first goes 3 days after the request, then one a week, four at most, and one more the day before the due date. Each lists only what is still missing. They stop when nothing is missing. After the fourth, iPro adds a follow-up for you to phone the client. **Pause reminders** stops them, and **Close request** ends the request; the files stay.
+
+**Document Requests** in the menu lists every client you are waiting for.
+
+If your plan no longer includes the client portal, reminders stop and clients can't upload until it does again. Nothing is deleted.
+
 ## Documents
 
 Both the agent and the client can upload documents into a shared folder per client:

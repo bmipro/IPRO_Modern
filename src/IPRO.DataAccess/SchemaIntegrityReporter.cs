@@ -42,6 +42,8 @@ public static class SchemaIntegrityReporter
         "AgentDomains->AgentWebsites",
         "ClientInvoiceLineItems->ClientInvoices",
         "ClientInvoices->AgentUsers",
+        "ClientDocumentRequestItems->ClientDocumentRequests",
+        "ClientDocumentRequests->Clients",
         "ClientInvoices->Clients",
         "ClientLifeEvents->Clients",
         "DripCampaignStepSends->DripCampaignEnrollments",

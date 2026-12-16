@@ -391,7 +391,9 @@ public class AgentErasureOrphanTests
         };
         var appointment = new PortalAppointmentRequest { ClientId = client.Id, Notes = mark, Status = PortalAppointmentRequestStatus.Pending };
         var queued = new DidYouKnowEmailQueueItem { ArticleId = article.Id, ClientId = client.Id, ScheduledForUtc = later };
-        db.AddRange(comment, followUp, lifeEvent, message, portalDocument, appointment, queued);
+        var documentRequest = new ClientDocumentRequest { ClientId = client.Id, Title = mark + " papers", CreatedAt = day, Items = { new ClientDocumentRequestItem { Name = mark + " slip" } } };
+        var documentList = new DocumentRequestTemplate { AgentUserId = id, Name = mark + " list", ItemsText = mark, CreatedAt = day };
+        db.AddRange(comment, followUp, lifeEvent, message, portalDocument, appointment, queued, documentRequest, documentList);
 
         // -- Newsletters, campaigns, polls --
         var newsletter = new NewsLetter { AgentUserId = id, Subject = mark + " news", HtmlBody = mark };
@@ -595,6 +597,7 @@ public class AgentErasureOrphanTests
         Note("Clients", client.Id); Note("ClientCategories", category.Id); Note("Articles", article.Id);
         Note("ClientComments", comment.Id); Note("ClientFollowUps", followUp.Id); Note("ClientLifeEvents", lifeEvent.Id);
         Note("PortalMessages", message.Id); Note("PortalDocuments", portalDocument.Id); Note("PortalAppointmentRequests", appointment.Id);
+        Note("ClientDocumentRequests", documentRequest.Id); Note("ClientDocumentRequestItems", documentRequest.Items.First().Id); Note("DocumentRequestTemplates", documentList.Id);
         Note("DidYouKnowEmailQueueItems", queued.Id);
         Note("NewsLetters", newsletter.Id); Note("NewsLetterArticles", newsletterArticle.Id); Note("NewsLetterSends", newsletterSend.Id);
         Note("NewsLetterRecipients", newsletterRecipient.Id);

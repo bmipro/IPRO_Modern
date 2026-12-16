@@ -1,0 +1,80 @@
+@using IPRO.Entities
+@model IPRO.Web.Controllers.DocumentRequestsController.CreatePage
+@{
+    ViewData["Title"] = "Request Documents";
+    var client = Model.Client;
+    var form = Model.Form;
+}
+
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb"><li class="breadcrumb-item"><a href="/portal/Clients">Clients</a></li><li class="breadcrumb-item"><a href="/portal/Clients/Details/@client.Id">@client.FirstName @client.LastName</a></li><li class="breadcrumb-item active">Request documents</li></ol>
+</nav>
+<h2 class="fw-bold mb-1"><i class="fas fa-list-check me-2 text-primary" aria-hidden="true"></i>Request documents from @client.FirstName</h2>
+<p class="text-muted">@client.FirstName gets one email with your list, signs in to your client portal and uploads each document there. iPro sends up to four reminders while something is missing, and one more the day before a due date.@(client.PortalActivatedAt == null ? $" {client.FirstName} has no portal sign-in yet, so the email also invites them to set one up." : "")</p>
+
+<div class="row g-4">
+  <div class="col-lg-4 order-lg-2">
+    <div class="card border-0 shadow-sm">
+      <div class="card-body">
+        <h3 class="h6 fw-bold">Start from a list</h3>
+        <div class="list-group list-group-flush">
+          @foreach (var list in Model.ReadyLists)
+          {
+            <a class="list-group-item list-group-item-action px-0" href="/portal/DocumentRequests/Create?clientId=@client.Id&amp;list=@list.Key">@list.Name</a>
+          }
+        </div>
+        @if (Model.OwnLists.Any())
+        {
+          <h3 class="h6 fw-bold mt-3">Your own lists</h3>
+          @foreach (var own in Model.OwnLists)
+          {
+            <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
+              <a class="text-break" href="/portal/DocumentRequests/Create?clientId=@client.Id&amp;own=@own.Id">@own.Name</a>
+              <form asp-action="DeleteList" method="post">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="@own.Id" />
+                <input type="hidden" name="clientId" value="@client.Id" />
+                <button type="submit" class="btn btn-sm btn-outline-danger js-confirm-submit" data-confirm-message="Delete your list @own.Name? Requests already sent are not changed." aria-label="Delete the list @own.Name"><i class="fas fa-trash" aria-hidden="true"></i></button>
+              </form>
+            </div>
+          }
+        }
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-8 order-lg-1">
+    <div class="card border-0 shadow-sm">
+      <div class="card-body p-4">
+        <form asp-action="Create" method="post">
+          @Html.AntiForgeryToken()
+          <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+          <input type="hidden" name="ClientId" value="@client.Id" />
+          <div class="mb-3">
+            <label class="form-label fw-semibold" for="request-title">What is it for?</label>
+            <input class="form-control" id="request-title" name="Title" maxlength="@ClientDocumentRequest.MaxTitle" value="@form.Title" placeholder="Personal tax return" required />
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold" for="request-items">Documents, one per line</label>
+            <textarea class="form-control" id="request-items" name="ItemsText" rows="9" required aria-describedby="request-items-help">@form.ItemsText</textarea>
+            <div class="form-text" id="request-items-help">Up to @ClientDocumentRequest.MaxItems. Remove the lines this client doesn't need.</div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold" for="request-due">Due date (optional)</label>
+            <input class="form-control" style="max-width:220px" type="date" id="request-due" name="DueDate" value="@form.DueDate?.ToString("yyyy-MM-dd")" />
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-semibold" for="request-note">Note to the client (optional)</label>
+            <textarea class="form-control" id="request-note" name="Note" rows="3" maxlength="@ClientDocumentRequest.MaxNote">@form.Note</textarea>
+          </div>
+          <div class="mb-4">
+            <label class="form-label fw-semibold" for="request-save">Save as my own list (optional)</label>
+            <input class="form-control" id="request-save" name="SaveAs" maxlength="@DocumentRequestTemplate.MaxName" value="@form.SaveAs" placeholder="A name for the list, to use it again" />
+          </div>
+          <button type="submit" class="btn btn-primary"><i class="fas fa-paper-plane me-1" aria-hidden="true"></i>Send request</button>
+          <a class="btn btn-outline-secondary" href="/portal/Clients/Details/@client.Id">Cancel</a>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>

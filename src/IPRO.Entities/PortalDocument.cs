@@ -10,6 +10,7 @@ public class PortalDocument
     public string ContentType { get; set; } = string.Empty;
     public long FileSizeBytes { get; set; }
     public DateTime UploadedAt { get; set; } = DateTime.UtcNow;
+    public int? DocumentRequestItemId { get; set; }   // 660: the item of a document request this file answers
 
     public Client Client { get; set; } = null!;
 }

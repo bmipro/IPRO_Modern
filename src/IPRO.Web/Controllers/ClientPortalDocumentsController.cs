@@ -42,11 +42,15 @@ public class ClientPortalDocumentsController : Controller
             .OrderByDescending(d => d.UploadedAt)
             .ToListAsync();
         ViewBag.PortalReadOnly = await IPRO.Web.Infrastructure.ClientPortalActivity.IsReadOnlyAsync(_entitlements, User);
+        // 660: what the adviser asked for and is still open, oldest first.
+        ViewBag.DocumentRequests = await _db.ClientDocumentRequests.AsNoTracking().Include(r => r.Items)
+            .Where(r => r.ClientId == ClientId && r.Status == DocumentRequestStatus.Open)
+            .OrderBy(r => r.Id).ToListAsync();
         return View(documents);
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Upload(IFormFile file)
+    public async Task<IActionResult> Upload(IFormFile file, int? requestItemId = null)
     {
         // 598: read-only while the adviser's plan has no client portal.
         if (await IPRO.Web.Infrastructure.ClientPortalActivity.IsReadOnlyAsync(_entitlements, User))
@@ -64,6 +68,18 @@ public class ClientPortalDocumentsController : Controller
         {
             TempData["Error"] = "That file is larger than the 20 MB upload limit.";
             return RedirectToAction(nameof(Index));
+        }
+
+        // 660: a file that answers an item of this client's own open request. An accepted item takes no more files.
+        ClientDocumentRequestItem? item = null;
+        if (requestItemId is { } itemId)
+        {
+            item = await OwnOpenItemAsync(itemId);
+            if (item == null || item.Status == DocumentRequestItemStatus.Accepted)
+            {
+                TempData["Error"] = NoLongerAsked;
+                return RedirectToAction(nameof(Index));
+            }
         }
 
         // 598: a client's upload counts against the adviser's storage like the adviser's own (the total
@@ -100,12 +116,51 @@ public class ClientPortalDocumentsController : Controller
             FileName = fileName,
             BlobUrl = url,
             ContentType = validation.ContentType,
-            FileSizeBytes = file.Length
+            FileSizeBytes = file.Length,
+            DocumentRequestItemId = item?.Id
         });
+        if (item != null)
+        {
+            item.Status = DocumentRequestItemStatus.Received;
+            item.ClientNote = string.Empty;
+            DocumentRequests.Settle(item.ClientDocumentRequest, DateTime.UtcNow);
+        }
         await _db.SaveChangesAsync();
         await IPRO.Web.Infrastructure.ClientPortalActivity.NotifyAdviserAsync(_db, _email, _configuration, ClientId, IPRO.Web.Infrastructure.ClientPortalActivity.Kind.Document, _logger);
 
-        TempData["Success"] = "Document uploaded.";
+        TempData["Success"] = item == null ? "Document uploaded." : $"Thank you. Your file for \"{item.Name}\" was uploaded.";
+        return RedirectToAction(nameof(Index));
+    }
+
+    internal const string NoLongerAsked = "Your advisor no longer needs that item, so nothing was changed.";
+
+    private Task<ClientDocumentRequestItem?> OwnOpenItemAsync(int itemId) =>
+        _db.ClientDocumentRequestItems.Include(i => i.ClientDocumentRequest).ThenInclude(r => r.Items)
+            .FirstOrDefaultAsync(i => i.Id == itemId && i.ClientDocumentRequest.ClientId == ClientId
+                && i.ClientDocumentRequest.Status == DocumentRequestStatus.Open);
+
+    // 660: "I don't have this", with an optional word to the adviser. It stops the reminders for the item.
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> NotAvailable(int requestItemId, string? note)
+    {
+        if (await IPRO.Web.Infrastructure.ClientPortalActivity.IsReadOnlyAsync(_entitlements, User))
+        {
+            TempData["Error"] = IPRO.Web.Infrastructure.ClientPortalActivity.ReadOnlyMessage;
+            return RedirectToAction(nameof(Index));
+        }
+        var item = await OwnOpenItemAsync(requestItemId);
+        if (item == null || item.Status != DocumentRequestItemStatus.Waiting)
+        {
+            TempData["Error"] = NoLongerAsked;
+            return RedirectToAction(nameof(Index));
+        }
+        var words = note?.Trim() ?? string.Empty;
+        item.ClientNote = words.Length <= ClientDocumentRequestItem.MaxReason ? words : words[..ClientDocumentRequestItem.MaxReason];
+        item.Status = DocumentRequestItemStatus.NotAvailable;
+        DocumentRequests.Settle(item.ClientDocumentRequest, DateTime.UtcNow);
+        await _db.SaveChangesAsync();
+        await IPRO.Web.Infrastructure.ClientPortalActivity.NotifyAdviserAsync(_db, _email, _configuration, ClientId, IPRO.Web.Infrastructure.ClientPortalActivity.Kind.DocumentAnswer, _logger);
+        TempData["Success"] = "Your advisor will see that you don't have this one.";
         return RedirectToAction(nameof(Index));
     }
 
@@ -144,6 +199,14 @@ public class ClientPortalDocumentsController : Controller
         var document = await _db.PortalDocuments.FirstOrDefaultAsync(d => d.Id == id && d.ClientId == ClientId && d.UploadedByClient);
         if (document == null) return NotFound();
 
+        // 660: a file the adviser asked for and accepted is theirs to keep.
+        if (document.DocumentRequestItemId is { } answered && await _db.ClientDocumentRequestItems.AsNoTracking()
+                .AnyAsync(i => i.Id == answered && i.Status == DocumentRequestItemStatus.Accepted))
+        {
+            TempData["Error"] = "Your advisor asked for this document and has accepted it, so it can't be deleted here. Please contact your advisor.";
+            return RedirectToAction(nameof(Index));
+        }
+
         // 683 (audit 2026-11-26, W03-22, as W02-18 for the adviser's documents): a file storage could not remove
         // keeps its row, so the client is never told "deleted" while their file stays stored. A file already gone
         // (an earlier delete whose row was kept) no longer stops the row going.
@@ -154,6 +217,7 @@ public class ClientPortalDocumentsController : Controller
         }
         _db.PortalDocuments.Remove(document);
         await _db.SaveChangesAsync();
+        await DocumentRequests.FileRemovedAsync(_db, document.DocumentRequestItemId, DateTime.UtcNow);   // 660
 
         TempData["Success"] = "Document deleted.";
         return RedirectToAction(nameof(Index));

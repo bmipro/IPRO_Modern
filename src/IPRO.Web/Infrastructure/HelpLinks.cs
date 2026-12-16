@@ -39,6 +39,7 @@ public static class HelpLinks
         ["GoogleCalendar"] = new(StringComparer.OrdinalIgnoreCase) { ["*"] = Article("calendar", "Help: Google Calendar", "connect-google-calendar") },
         ["PortalMessages"] = new(StringComparer.OrdinalIgnoreCase) { ["*"] = Article("client-portal", "Help: portal messages", "portal-messages") },
         ["PortalRequests"] = new(StringComparer.OrdinalIgnoreCase) { ["*"] = Article("client-portal", "Help: portal requests", "portal-requests-appointments") },
+        ["DocumentRequests"] = new(StringComparer.OrdinalIgnoreCase) { ["*"] = Article("client-portal", "Help: document requests", "document-requests") },   // 660
         ["ClientInvoices"] = new(StringComparer.OrdinalIgnoreCase) { ["*"] = Article("client-invoicing", "Help: client invoicing") },
         ["RecurringInvoices"] = new(StringComparer.OrdinalIgnoreCase) { ["*"] = Article("client-invoicing", "Help: recurring invoices", "recurring-invoices") },
         ["Payments"] = new(StringComparer.OrdinalIgnoreCase) { ["*"] = Article("client-invoicing", "Help: payments", "getting-paid-by-your-clients") },   // 527

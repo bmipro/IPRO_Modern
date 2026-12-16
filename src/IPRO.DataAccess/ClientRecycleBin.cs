@@ -45,6 +45,9 @@ public static class ClientRecycleBin
         ("ClientInvoiceReminderSends", "ClientInvoiceId",           "ClientInvoices"),
         ("RecurringInvoiceLineItems", "RecurringInvoiceScheduleId", "RecurringInvoiceSchedules"),
         ("DripCampaignStepSends",     "DripCampaignEnrollmentId",   "DripCampaignEnrollments"),
+        // 660: a document request's items, and the files that answer them (a file that answers none has no id here).
+        ("ClientDocumentRequestItems", "ClientDocumentRequestId",   "ClientDocumentRequests"),
+        ("PortalDocuments",           "DocumentRequestItemId",      "ClientDocumentRequestItems"),
     };
 
     private sealed class Snapshot

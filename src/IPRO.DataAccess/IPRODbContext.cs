@@ -114,6 +114,9 @@ public class IPRODbContext : DbContext
     public DbSet<PortalMessage> PortalMessages => Set<PortalMessage>();
     public DbSet<PortalDocument> PortalDocuments => Set<PortalDocument>();
     public DbSet<PortalAppointmentRequest> PortalAppointmentRequests => Set<PortalAppointmentRequest>();
+    public DbSet<ClientDocumentRequest> ClientDocumentRequests => Set<ClientDocumentRequest>();   // 660
+    public DbSet<ClientDocumentRequestItem> ClientDocumentRequestItems => Set<ClientDocumentRequestItem>();
+    public DbSet<DocumentRequestTemplate> DocumentRequestTemplates => Set<DocumentRequestTemplate>();
     public DbSet<GoogleCalendarConnection> GoogleCalendarConnections => Set<GoogleCalendarConnection>();
     public DbSet<ExternalCalendarEvent> ExternalCalendarEvents => Set<ExternalCalendarEvent>();
     // 632: which Google account the follow-ups were written to (AgentGoogleCalendarAccount).
@@ -738,6 +741,29 @@ public class IPRODbContext : DbContext
             e.Property(r => r.OnDueMessage).HasMaxLength(1000);
             e.Property(r => r.OverdueMessage).HasMaxLength(1000);
             e.HasOne(r => r.AgentUser).WithOne().HasForeignKey<ClientInvoiceReminderSettings>(r => r.AgentUserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        // 660: what an adviser asks a client for, and the adviser's saved lists.
+        modelBuilder.Entity<ClientDocumentRequest>(e =>
+        {
+            e.Property(r => r.Title).HasMaxLength(ClientDocumentRequest.MaxTitle);
+            e.Property(r => r.Note).HasMaxLength(ClientDocumentRequest.MaxNote);
+            e.Property(r => r.EmailError).HasMaxLength(500);
+            e.Property(r => r.DueDate).HasColumnType("date");
+            e.HasIndex(r => r.ClientId);
+            e.HasOne(r => r.Client).WithMany().HasForeignKey(r => r.ClientId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<ClientDocumentRequestItem>(e =>
+        {
+            e.Property(i => i.Name).HasMaxLength(ClientDocumentRequestItem.MaxName);
+            e.Property(i => i.AskedAgainReason).HasMaxLength(ClientDocumentRequestItem.MaxReason);
+            e.Property(i => i.ClientNote).HasMaxLength(ClientDocumentRequestItem.MaxReason);
+            e.HasIndex(i => i.ClientDocumentRequestId);
+            e.HasOne(i => i.ClientDocumentRequest).WithMany(r => r.Items).HasForeignKey(i => i.ClientDocumentRequestId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<DocumentRequestTemplate>(e =>
+        {
+            e.Property(t => t.Name).HasMaxLength(DocumentRequestTemplate.MaxName);
+            e.HasIndex(t => t.AgentUserId);
         });
         modelBuilder.Entity<ClientInvoiceReminderSend>(e =>
         {

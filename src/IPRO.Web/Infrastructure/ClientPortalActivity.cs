@@ -36,7 +36,7 @@ public static class ClientPortalActivity
         return !await entitlements.HasAccessAsync(adviserId.Value, PackageFeatureCodes.ClientPortal);
     }
 
-    public enum Kind { Message, Document, AppointmentRequest }
+    public enum Kind { Message, Document, AppointmentRequest, DocumentAnswer }
 
     public static readonly TimeSpan NoticeAtMostEvery = TimeSpan.FromHours(1);
 
@@ -59,6 +59,7 @@ public static class ClientPortalActivity
             var (what, link, button) = kind switch
             {
                 Kind.Message => ("sent you a message", $"{portal}/PortalMessages", "Open Portal Messages"),
+                Kind.DocumentAnswer => ("answered your document request", $"{portal}/DocumentRequests", "Open Document Requests"),   // 660
                 Kind.Document => ("uploaded a document", $"{portal}/Clients/Details/{client.Id}", "Open their client record"),
                 _ => ("asked for an appointment", $"{portal}/PortalRequests", "Open Portal Requests")
             };

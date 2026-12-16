@@ -12,6 +12,64 @@
   </div>
 </div>
 
+@* 660: what the adviser asked for, each item with its own upload. *@
+@foreach (var request in (ViewBag.DocumentRequests as List<IPRO.Entities.ClientDocumentRequest>) ?? new List<IPRO.Entities.ClientDocumentRequest>())
+{
+  <section class="card border-0 shadow-sm mb-3" aria-labelledby="request-@request.Id">
+    <div class="card-body">
+      <h3 class="h5 fw-bold mb-1" id="request-@request.Id">@request.Title</h3>
+      <div class="text-muted small mb-2">Your advisor needs these documents@(request.DueDate.HasValue ? $" by {request.DueDate.Value:MMMM d, yyyy}" : "").</div>
+      @if (request.Note.Length > 0)
+      {
+        <p class="mb-2" style="white-space:pre-line">@request.Note</p>
+      }
+      <ul class="list-group list-group-flush">
+        @foreach (var item in request.Items.OrderBy(i => i.SortOrder).ThenBy(i => i.Id))
+        {
+          <li class="list-group-item px-0">
+            <div class="d-flex flex-wrap justify-content-between gap-2">
+              <span class="fw-semibold text-break">@item.Name</span>
+              <span class="badge @(item.Status == IPRO.Entities.DocumentRequestItemStatus.Waiting ? "bg-warning text-dark" : "bg-success") align-self-start">@(item.Status switch
+              {
+                IPRO.Entities.DocumentRequestItemStatus.Received => "Sent",
+                IPRO.Entities.DocumentRequestItemStatus.Accepted => "Accepted",
+                IPRO.Entities.DocumentRequestItemStatus.NotAvailable => "You don't have this",
+                _ => "Still needed"
+              })</span>
+            </div>
+            @if (item.Status == IPRO.Entities.DocumentRequestItemStatus.Waiting && item.AskedAgainReason.Length > 0)
+            {
+              <div class="small text-danger mt-1">Please send this again: @item.AskedAgainReason</div>
+            }
+            @if (ViewBag.PortalReadOnly != true && item.Status != IPRO.Entities.DocumentRequestItemStatus.Accepted)
+            {
+              @* The picture types are named so a phone offers its camera and sends a photo as a JPG. *@
+              <form asp-action="Upload" method="post" enctype="multipart/form-data" class="d-flex flex-wrap gap-2 mt-2">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="requestItemId" value="@item.Id" />
+                <input type="file" name="file" class="form-control" style="flex:1 1 220px;width:auto" accept="image/jpeg,image/png,.pdf,.doc,.docx,.xls,.xlsx,.txt,.csv" aria-label="File for @item.Name" required />
+                <button type="submit" class="btn btn-success">@(item.Status == IPRO.Entities.DocumentRequestItemStatus.Received ? "Add another file" : "Upload")</button>
+              </form>
+              @if (item.Status == IPRO.Entities.DocumentRequestItemStatus.Waiting)
+              {
+                <details class="mt-2 small">
+                  <summary>I don't have this</summary>
+                  <form asp-action="NotAvailable" method="post" class="d-flex flex-wrap gap-2 mt-2">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="requestItemId" value="@item.Id" />
+                    <input type="text" name="note" maxlength="500" class="form-control form-control-sm" style="flex:1 1 220px;width:auto" placeholder="Reason (optional)" aria-label="Reason you don't have @item.Name (optional)" />
+                    <button type="submit" class="btn btn-sm btn-outline-secondary">Tell my advisor</button>
+                  </form>
+                </details>
+              }
+            }
+          </li>
+        }
+      </ul>
+    </div>
+  </section>
+}
+
 <div class="card border-0 shadow-sm mb-3">
   <div class="card-body">
     @* 598: read-only while the adviser's plan has no client portal. *@
@@ -21,6 +79,10 @@
     }
     else
     {
+    @if (((ViewBag.DocumentRequests as List<IPRO.Entities.ClientDocumentRequest>)?.Count ?? 0) > 0)
+    {
+      <h3 class="h6 fw-bold">Send something else</h3>
+    }
     <form asp-action="Upload" method="post" enctype="multipart/form-data" class="d-flex gap-2">
       @Html.AntiForgeryToken()
       <input type="file" name="file" class="form-control" aria-label="Document to upload" required />

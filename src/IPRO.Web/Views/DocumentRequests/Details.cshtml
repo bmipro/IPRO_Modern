@@ -1,0 +1,94 @@
+@using IPRO.Entities
+@model IPRO.Web.Controllers.DocumentRequestsController.DetailsPage
+@{
+    ViewData["Title"] = "Document Request";
+    var request = Model.Request;
+    var client = request.Client;
+    DateTime Local(DateTime utc) => IPRO.Web.Infrastructure.AgentTimeZoneHelper.FromUtc(utc, Model.TimeZone);
+    var waiting = request.Items.Count(i => i.Status == DocumentRequestItemStatus.Waiting);
+    var open = request.Status == DocumentRequestStatus.Open;
+}
+
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb"><li class="breadcrumb-item"><a href="/portal/DocumentRequests">Document Requests</a></li><li class="breadcrumb-item"><a href="/portal/Clients/Details/@client.Id">@client.FirstName @client.LastName</a></li><li class="breadcrumb-item active text-break">@request.Title</li></ol>
+</nav>
+
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+  <div>
+    <h2 class="fw-bold mb-1 text-break">@request.Title</h2>
+    <div class="text-muted">
+      @client.FirstName @client.LastName, asked @Local(request.CreatedAt).ToString("MMMM d, yyyy")@(request.DueDate.HasValue ? $", due {request.DueDate.Value:MMMM d, yyyy}" : "").
+      <strong>@IPRO.Web.Controllers.DocumentRequestsController.Progress(request)</strong>
+    </div>
+    <div class="small text-muted">
+      @(request.LastEmailedAt.HasValue ? $"Last email {Local(request.LastEmailedAt.Value):MMMM d, yyyy}." : "")
+      @(open && waiting > 0 ? request.RemindersPaused ? "Reminders are paused." : $"{request.RemindersSent} of {IPRO.DataAccess.DocumentRequestSchedule.MaxReminders} reminders sent." : "")
+    </div>
+  </div>
+  @if (open)
+  {
+    <div class="d-flex flex-wrap gap-2">
+      @if (waiting > 0)
+      {
+        <form asp-action="Remind" asp-route-id="@request.Id" method="post">@Html.AntiForgeryToken()<button type="submit" class="btn btn-primary">Send reminder now</button></form>
+        <form asp-action="Pause" asp-route-id="@request.Id" method="post">@Html.AntiForgeryToken()<input type="hidden" name="paused" value="@(request.RemindersPaused ? "false" : "true")" /><button type="submit" class="btn btn-outline-secondary">@(request.RemindersPaused ? "Turn reminders on" : "Pause reminders")</button></form>
+      }
+      <form asp-action="Close" asp-route-id="@request.Id" method="post">@Html.AntiForgeryToken()<button type="submit" class="btn btn-outline-danger js-confirm-submit" data-confirm-message="Close this request? The client is not asked any more. The files stay.">Close request</button></form>
+    </div>
+  }
+</div>
+
+@if (request.EmailError.Length > 0)
+{
+  <div class="alert alert-danger">The last email could not be sent: @request.EmailError</div>
+}
+
+<div class="card border-0 shadow-sm">
+  <ul class="list-group list-group-flush">
+    @foreach (var item in request.Items.OrderBy(i => i.SortOrder).ThenBy(i => i.Id))
+    {
+      <li class="list-group-item p-3">
+        <div class="d-flex flex-wrap justify-content-between gap-2">
+          <span class="fw-semibold text-break">@item.Name</span>
+          <span class="badge align-self-start @(item.Status switch { DocumentRequestItemStatus.Received => "bg-primary", DocumentRequestItemStatus.Accepted => "text-bg-light border", _ => "bg-secondary" })">@(item.Status switch
+          {
+            DocumentRequestItemStatus.Received => "To check",
+            DocumentRequestItemStatus.Accepted => "Accepted",
+            DocumentRequestItemStatus.NotAvailable => "Client doesn't have it",
+            _ => "Waiting"
+          })</span>
+        </div>
+        @if (item.ClientNote.Length > 0)
+        {
+          <div class="small mt-1">@client.FirstName wrote: @item.ClientNote</div>
+        }
+        @if (item.Status == DocumentRequestItemStatus.Waiting && item.AskedAgainReason.Length > 0)
+        {
+          <div class="small text-muted mt-1">Asked again: @item.AskedAgainReason</div>
+        }
+        @foreach (var file in Model.Files.Where(f => f.DocumentRequestItemId == item.Id))
+        {
+          <div class="small mt-1"><a href="/portal/Clients/DownloadPortalDocument/@file.Id"><i class="fas fa-download me-1" aria-hidden="true"></i>@file.FileName</a> <span class="text-muted">@Local(file.UploadedAt).ToString("MMM d, yyyy")</span></div>
+        }
+        @if (request.Status != DocumentRequestStatus.Closed)
+        {
+          <div class="d-flex flex-wrap align-items-start gap-2 mt-2">
+            @if (item.Status is DocumentRequestItemStatus.Received or DocumentRequestItemStatus.Waiting)
+            {
+              <form asp-action="Accept" method="post">@Html.AntiForgeryToken()<input type="hidden" name="itemId" value="@item.Id" /><button type="submit" class="btn btn-sm @(item.Status == DocumentRequestItemStatus.Received ? "btn-success" : "btn-outline-secondary")" aria-label="@(item.Status == DocumentRequestItemStatus.Received ? "Accept" : "I have it already"): @item.Name">@(item.Status == DocumentRequestItemStatus.Received ? "Accept" : "I have it already")</button></form>
+            }
+            @if (item.Status != DocumentRequestItemStatus.Waiting)
+            {
+              <form asp-action="AskAgain" method="post" class="d-flex flex-wrap gap-2">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="itemId" value="@item.Id" />
+                <input type="text" name="reason" maxlength="@ClientDocumentRequestItem.MaxReason" class="form-control form-control-sm" style="width:auto" placeholder="Reason (optional)" aria-label="Why you need @item.Name again" />
+                <button type="submit" class="btn btn-sm btn-outline-primary">Ask again</button>
+              </form>
+            }
+          </div>
+        }
+      </li>
+    }
+  </ul>
+</div>

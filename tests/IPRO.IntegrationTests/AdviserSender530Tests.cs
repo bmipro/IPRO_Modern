@@ -35,6 +35,7 @@ public class AdviserSender530Tests
         (@"src\IPRO.Web\Controllers\ClientsController.cs", 1),            // the client-portal invite
         (@"src\IPRO.Web\Controllers\PortalRequestsController.cs", 2),     // appointment scheduled, declined
         (@"src\IPRO.Web\Controllers\TestimonialsController.cs", 2),    // testimonial request, Google review request (661)
+        (@"src\IPRO.Web\Infrastructure\DocumentRequestEmails.cs", 1),  // a document request and its reminders (660)
     };
 
     [Fact]

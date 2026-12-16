@@ -23,6 +23,7 @@ public class ClientPortalController : Controller
         ViewBag.UnreadMessages = await _db.PortalMessages.CountAsync(m => m.ClientId == ClientId && !m.IsFromClient && !m.IsReadByClient);
         ViewBag.OpenInvoices = await _db.ClientInvoices.CountAsync(i => i.ClientId == ClientId && i.Status == ClientInvoiceStatus.Sent);
         ViewBag.DocumentCount = await _db.PortalDocuments.CountAsync(d => d.ClientId == ClientId);
+        ViewBag.DocumentsWaiting = await DocumentRequests.WaitingForClientAsync(_db, ClientId);   // 660
         ViewBag.PendingRequests = await _db.PortalAppointmentRequests.CountAsync(r => r.ClientId == ClientId && r.Status == PortalAppointmentRequestStatus.Pending);
 
         return View(client);

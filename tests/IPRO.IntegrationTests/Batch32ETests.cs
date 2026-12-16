@@ -84,6 +84,7 @@ public class Batch32ETests
         ["Campaigns"] = "DripCampaigns",
         ["ClientInvoices"] = "ClientInvoices",
         ["Clients"] = "Clients",
+        ["DocumentRequests"] = "ClientDocumentRequests",
         ["Documents"] = "AgentDocuments",
         ["ECards"] = "ECards",
         ["ELetters"] = "ELetters",
@@ -114,6 +115,7 @@ public class Batch32ETests
         ["Clients.DeleteLifeEvent.id"] = "ClientLifeEvents",
         ["Clients.CompleteFollowUp.id"] = "ClientFollowUps",
         ["Clients.DeleteFollowUp.id"] = "ClientFollowUps",
+        ["DocumentRequests.DeleteList.id"] = "DocumentRequestTemplates",
         ["Newsletter.CancelSend.id"] = "NewsLetterSends",
         ["Newsletter.DeleteArticle.id"] = "NewsLetterArticles",
         ["Newsletter.AddArticle.Id"] = "NewsLetterArticles",   // the posted NewsLetterArticle's own Id
@@ -145,6 +147,7 @@ public class Batch32ETests
         ["accountTypeId"] = "ClientCategories",
         ["categoryIds"] = "ClientCategories",
         ["invoiceId"] = "Invoices",
+        ["itemId"] = "ClientDocumentRequestItems",
         ["sendId"] = "PollSends",
         ["pollSurveyId"] = "PollSurveys",
         ["pageId"] = "WebsitePages",

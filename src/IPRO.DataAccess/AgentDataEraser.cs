@@ -58,6 +58,9 @@ public static class AgentDataEraser
         ("ClientLifeEvents",            "ClientId IN (SELECT Id FROM Clients WHERE AgentUserId = @agentId)"),
         ("PortalMessages",              "ClientId IN (SELECT Id FROM Clients WHERE AgentUserId = @agentId)"),
         ("PortalDocuments",             "ClientId IN (SELECT Id FROM Clients WHERE AgentUserId = @agentId)"),
+        ("ClientDocumentRequestItems",  "ClientDocumentRequestId IN (SELECT Id FROM ClientDocumentRequests WHERE ClientId IN (SELECT Id FROM Clients WHERE AgentUserId = @agentId))"),   // 660
+        ("ClientDocumentRequests",      "ClientId IN (SELECT Id FROM Clients WHERE AgentUserId = @agentId)"),
+        ("DocumentRequestTemplates",    "AgentUserId = @agentId"),
         ("PortalAppointmentRequests",   "ClientId IN (SELECT Id FROM Clients WHERE AgentUserId = @agentId)"),
         // Queued but unsent "Did You Know" article emails -- scheduled mail that must not outlive the agent.
         ("DidYouKnowEmailQueueItems",   "ClientId IN (SELECT Id FROM Clients WHERE AgentUserId = @agentId)"),

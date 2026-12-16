@@ -62,6 +62,9 @@ public static class ClientDataEraser
         // -- Client portal --
         ("PortalMessages",              "ClientId = @clientId"),
         ("PortalDocuments",             "ClientId = @clientId"),
+        // 660: after the files that answer an item, so the recycle bin puts request, item and file back in that order.
+        ("ClientDocumentRequestItems",  "ClientDocumentRequestId IN (SELECT Id FROM ClientDocumentRequests WHERE ClientId = @clientId)"),
+        ("ClientDocumentRequests",      "ClientId = @clientId"),
         ("PortalAppointmentRequests",   "ClientId = @clientId"),
 
         // -- Scheduled/queued mail addressed to this person --

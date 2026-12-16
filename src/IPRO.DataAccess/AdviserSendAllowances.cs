@@ -45,6 +45,9 @@ public static class AdviserSendAllowances
     public const int InvoiceSendsAnHour = 200;
     public const string InvoiceReminder = "invoice-reminder";
     public const int InvoiceRemindersAnHour = 200;
+    // 660: a document request sent, or its reminder sent by hand.
+    public const string DocumentRequest = "document-request";
+    public const int DocumentRequestsAnHour = 200;
     // A new support ticket and a reply on one are counted together.
     public const string SupportMessage = "support-message";
     public const int SupportMessagesAnHour = 20;

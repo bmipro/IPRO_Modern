@@ -135,6 +135,8 @@ public class ClientsController : Controller
         // new invitation instead.
         ViewBag.ClientPortalActivateUrl = TakeInviteLinkFor(id);
         ViewBag.PortalDocuments = await _db.PortalDocuments.AsNoTracking().Where(d => d.ClientId == id).OrderByDescending(d => d.UploadedAt).ToListAsync();
+        ViewBag.DocumentRequests = await _db.ClientDocumentRequests.AsNoTracking().Include(r => r.Items)   // 660
+            .Where(r => r.ClientId == id).OrderByDescending(r => r.Id).Take(5).ToListAsync();
         ViewBag.LifeEventAccess = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.LifeEventReminders);
         ViewBag.TestimonialAccess = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.TestimonialManager);
         // TODO 707 (4): the country note on the address is about invoice tax; it shows only with Client Invoicing.
@@ -365,6 +367,7 @@ public class ClientsController : Controller
         }
         _db.PortalDocuments.Remove(document);
         await _db.SaveChangesAsync();
+        await DocumentRequests.FileRemovedAsync(_db, document.DocumentRequestItemId, DateTime.UtcNow);   // 660
 
         TempData["Success"] = "Document deleted.";
         return RedirectToAction(nameof(Details), new { id = clientId });

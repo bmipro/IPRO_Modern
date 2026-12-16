@@ -904,6 +904,54 @@ public static class StartupSchemaRepair
         PRIMARY KEY (`Id`)
     ) CHARACTER SET=utf8mb4;");
 
+        // 660: document requests (ClientDocumentRequest), their items, and an adviser's saved lists.
+        await db.Database.ExecuteSqlRawAsync(@"
+    CREATE TABLE IF NOT EXISTS `ClientDocumentRequests` (
+        `Id` int NOT NULL AUTO_INCREMENT,
+        `ClientId` int NOT NULL,
+        `Title` varchar(160) CHARACTER SET utf8mb4 NOT NULL,
+        `Note` varchar(1000) CHARACTER SET utf8mb4 NOT NULL,
+        `DueDate` date NULL,
+        `Status` int NOT NULL DEFAULT 0,
+        `RemindersPaused` tinyint(1) NOT NULL DEFAULT FALSE,
+        `RemindersSent` int NOT NULL DEFAULT 0,
+        `DueReminderSentAt` datetime(6) NULL,
+        `LastEmailedAt` datetime(6) NULL,
+        `EmailOwed` tinyint(1) NOT NULL DEFAULT FALSE,
+        `EmailError` varchar(500) CHARACTER SET utf8mb4 NOT NULL,
+        `FollowUpAdded` tinyint(1) NOT NULL DEFAULT FALSE,
+        `CreatedAt` datetime(6) NOT NULL,
+        `CompletedAt` datetime(6) NULL,
+        PRIMARY KEY (`Id`),
+        KEY `IX_ClientDocumentRequests_ClientId` (`ClientId`),
+        CONSTRAINT `FK_ClientDocumentRequests_Clients_ClientId` FOREIGN KEY (`ClientId`) REFERENCES `Clients` (`Id`) ON DELETE CASCADE
+    ) CHARACTER SET=utf8mb4;");
+
+        await db.Database.ExecuteSqlRawAsync(@"
+    CREATE TABLE IF NOT EXISTS `ClientDocumentRequestItems` (
+        `Id` int NOT NULL AUTO_INCREMENT,
+        `ClientDocumentRequestId` int NOT NULL,
+        `Name` varchar(200) CHARACTER SET utf8mb4 NOT NULL,
+        `SortOrder` int NOT NULL DEFAULT 0,
+        `Status` int NOT NULL DEFAULT 0,
+        `AskedAgainReason` varchar(500) CHARACTER SET utf8mb4 NOT NULL,
+        `ClientNote` varchar(500) CHARACTER SET utf8mb4 NOT NULL,
+        PRIMARY KEY (`Id`),
+        KEY `IX_ClientDocumentRequestItems_ClientDocumentRequestId` (`ClientDocumentRequestId`),
+        CONSTRAINT `FK_ClientDocumentRequestItems_Requests_ClientDocumentRequestId` FOREIGN KEY (`ClientDocumentRequestId`) REFERENCES `ClientDocumentRequests` (`Id`) ON DELETE CASCADE
+    ) CHARACTER SET=utf8mb4;");
+
+        await db.Database.ExecuteSqlRawAsync(@"
+    CREATE TABLE IF NOT EXISTS `DocumentRequestTemplates` (
+        `Id` int NOT NULL AUTO_INCREMENT,
+        `AgentUserId` int NOT NULL,
+        `Name` varchar(120) CHARACTER SET utf8mb4 NOT NULL,
+        `ItemsText` longtext CHARACTER SET utf8mb4 NOT NULL,
+        `CreatedAt` datetime(6) NOT NULL,
+        PRIMARY KEY (`Id`),
+        KEY `IX_DocumentRequestTemplates_AgentUserId` (`AgentUserId`)
+    ) CHARACTER SET=utf8mb4;");
+
         await db.Database.ExecuteSqlRawAsync(@"
     CREATE TABLE IF NOT EXISTS `PortalAppointmentRequests` (
         `Id` int NOT NULL AUTO_INCREMENT,
@@ -984,6 +1032,7 @@ public static class StartupSchemaRepair
             await EnsureTableColumnAsync(db, "Clients", "PortalInviteEmailedAt", "ALTER TABLE `Clients` ADD COLUMN `PortalInviteEmailedAt` datetime(6) NULL");
             await EnsureTableColumnAsync(db, "Clients", "PortalInviteEmailError", "ALTER TABLE `Clients` ADD COLUMN `PortalInviteEmailError` varchar(500) CHARACTER SET utf8mb4 NULL");
             await EnsureTableColumnAsync(db, "Clients", "PortalActivatedAt", "ALTER TABLE `Clients` ADD COLUMN `PortalActivatedAt` datetime(6) NULL");
+            await EnsureTableColumnAsync(db, "PortalDocuments", "DocumentRequestItemId", "ALTER TABLE `PortalDocuments` ADD COLUMN `DocumentRequestItemId` int NULL");   // 660
             await EnsureTableColumnAsync(db, "PortalAppointmentRequests", "ScheduledAt", "ALTER TABLE `PortalAppointmentRequests` ADD COLUMN `ScheduledAt` datetime(6) NULL");
             await EnsureTableColumnAsync(db, "PortalAppointmentRequests", "ClientFollowUpId", "ALTER TABLE `PortalAppointmentRequests` ADD COLUMN `ClientFollowUpId` int NULL");
             await EnsureTableColumnAsync(db, "ClientFollowUps", "GoogleEventId", "ALTER TABLE `ClientFollowUps` ADD COLUMN `GoogleEventId` varchar(255) CHARACTER SET utf8mb4 NULL");
