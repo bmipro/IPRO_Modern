@@ -4,6 +4,7 @@ using System.Linq;
 using System.Security.Claims;
 using System.Text;
 using System.Threading.Tasks;
+using IPRO.Business.Interfaces;
 using IPRO.DataAccess;
 using IPRO.Entities;
 using IPRO.Web.Controllers;
@@ -137,7 +138,7 @@ public class CalendarLink774Tests
     private static string Sealed(string address) => Uri.UnescapeDataString(address.Split('/')[^2]);
 
     private static CalendarLinks Links(IPRODbContext db, bool included = true) =>
-        new(db, new PortalBatch598Tests.Plan(included),
+        new(db, new Plan(included),
             new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["App:BaseUrl"] = "https://app.example.test" }).Build(), Protection);
 
     private static CalendarLinkController Controller(IPRODbContext db, int agentId, bool included = true, bool teamMember = false)
@@ -145,7 +146,7 @@ public class CalendarLink774Tests
         var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, agentId.ToString()) };
         if (teamMember) claims.Add(new Claim("TeamMemberId", "5"));
         var context = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "test")) };
-        return new CalendarLinkController(Links(db, included), new PortalBatch598Tests.Plan(included))
+        return new CalendarLinkController(Links(db, included), new Plan(included))
         {
             ControllerContext = new ControllerContext { HttpContext = context }, TempData = new TempDataDictionary(context, new NoTempData())
         };
@@ -159,6 +160,22 @@ public class CalendarLink774Tests
         db.Add(client);
         await db.SaveChangesAsync();
         return (agentId, client.Id);
+    }
+
+    // Every feature, with or without the Calendar.
+    private sealed class Plan : IPackageEntitlementService
+    {
+        private readonly bool _calendar;
+        public Plan(bool calendar) => _calendar = calendar;
+
+        public Task<PackageFeatureAccess> GetAccessAsync(int agentId, string featureCode) => Task.FromResult(new PackageFeatureAccess
+        {
+            FeatureCode = featureCode,
+            IsIncluded = featureCode != PackageFeatureCodes.CalendarScheduler || _calendar
+        });
+        public Task<bool> HasAccessAsync(int agentId, string featureCode) => Task.FromResult(featureCode != PackageFeatureCodes.CalendarScheduler || _calendar);
+        public Task<Dictionary<int, bool>> HasAccessBulkAsync(IEnumerable<int> agentIds, string featureCode) => Task.FromResult(agentIds.ToDictionary(a => a, _ => _calendar));
+        public Task<bool> IsAccessGatedAsync(int agentId) => Task.FromResult(false);
     }
 
     private sealed class NoTempData : ITempDataProvider
