@@ -1,0 +1,7 @@
+@model (string Title, string Text)
+@{
+    Layout = "~/Views/PublicBooking/_PublicShell.cshtml";
+    ViewData["Title"] = Model.Title;
+}
+<h1 class="h3 fw-bold">@Model.Title</h1>
+<p class="mb-0" role="status">@Model.Text</p>

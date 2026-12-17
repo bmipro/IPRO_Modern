@@ -952,6 +952,65 @@ public static class StartupSchemaRepair
         KEY `IX_DocumentRequestTemplates_AgentUserId` (`AgentUserId`)
     ) CHARACTER SET=utf8mb4;");
 
+        // 658: online self-booking.
+        await db.Database.ExecuteSqlRawAsync(@"
+    CREATE TABLE IF NOT EXISTS `BookingSettings` (
+        `AgentUserId` int NOT NULL,
+        `IsOn` tinyint(1) NOT NULL DEFAULT FALSE,
+        `PublicKey` varchar(40) CHARACTER SET utf8mb4 NOT NULL,
+        `WeeklyHours` varchar(1000) CHARACTER SET utf8mb4 NOT NULL,
+        `DaysOff` longtext CHARACTER SET utf8mb4 NOT NULL,
+        `NoticeHours` int NOT NULL DEFAULT 24,
+        `DaysAhead` int NOT NULL DEFAULT 60,
+        `GapMinutes` int NOT NULL DEFAULT 15,
+        `MaxPerDay` int NULL,
+        `UpdatedAt` datetime(6) NOT NULL,
+        PRIMARY KEY (`AgentUserId`),
+        UNIQUE KEY `IX_BookingSettings_PublicKey` (`PublicKey`),
+        CONSTRAINT `FK_BookingSettings_AgentUsers_AgentUserId` FOREIGN KEY (`AgentUserId`) REFERENCES `AgentUsers` (`Id`) ON DELETE CASCADE
+    ) CHARACTER SET=utf8mb4;");
+
+        await db.Database.ExecuteSqlRawAsync(@"
+    CREATE TABLE IF NOT EXISTS `MeetingTypes` (
+        `Id` int NOT NULL AUTO_INCREMENT,
+        `AgentUserId` int NOT NULL,
+        `Name` varchar(80) CHARACTER SET utf8mb4 NOT NULL,
+        `Minutes` int NOT NULL DEFAULT 30,
+        `Place` varchar(200) CHARACTER SET utf8mb4 NOT NULL,
+        `SortOrder` int NOT NULL DEFAULT 0,
+        PRIMARY KEY (`Id`),
+        KEY `IX_MeetingTypes_AgentUserId` (`AgentUserId`)
+    ) CHARACTER SET=utf8mb4;");
+
+        await db.Database.ExecuteSqlRawAsync(@"
+    CREATE TABLE IF NOT EXISTS `Bookings` (
+        `Id` int NOT NULL AUTO_INCREMENT,
+        `LinkKey` varchar(40) CHARACTER SET utf8mb4 NOT NULL,
+        `AgentUserId` int NOT NULL,
+        `ClientId` int NULL,
+        `ClientFollowUpId` int NULL,
+        `MeetingName` varchar(80) CHARACTER SET utf8mb4 NOT NULL,
+        `Place` varchar(200) CHARACTER SET utf8mb4 NOT NULL,
+        `StartsAt` datetime(6) NOT NULL,
+        `Minutes` int NOT NULL,
+        `Status` int NOT NULL DEFAULT 0,
+        `HeldUntil` datetime(6) NULL,
+        `FirstName` varchar(80) CHARACTER SET utf8mb4 NOT NULL,
+        `LastName` varchar(80) CHARACTER SET utf8mb4 NOT NULL,
+        `Email` varchar(200) CHARACTER SET utf8mb4 NOT NULL,
+        `Phone` varchar(40) CHARACTER SET utf8mb4 NOT NULL,
+        `Note` varchar(1000) CHARACTER SET utf8mb4 NOT NULL,
+        `CreatedAt` datetime(6) NOT NULL,
+        `BookedAt` datetime(6) NULL,
+        `CancelledAt` datetime(6) NULL,
+        `ReminderSentAt` datetime(6) NULL,
+        PRIMARY KEY (`Id`),
+        KEY `IX_Bookings_AgentUserId_StartsAt` (`AgentUserId`, `StartsAt`),
+        KEY `IX_Bookings_LinkKey` (`LinkKey`),
+        KEY `IX_Bookings_ClientId` (`ClientId`),
+        KEY `IX_Bookings_ClientFollowUpId` (`ClientFollowUpId`)
+    ) CHARACTER SET=utf8mb4;");
+
         await db.Database.ExecuteSqlRawAsync(@"
     CREATE TABLE IF NOT EXISTS `PortalAppointmentRequests` (
         `Id` int NOT NULL AUTO_INCREMENT,

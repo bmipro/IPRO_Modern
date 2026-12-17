@@ -1,0 +1,12 @@
+@model IPRO.Web.Models.BookingPickerModel
+@{
+    Layout = "_ClientPortalLayout";
+    ViewData["Title"] = "Book a time";
+}
+<p><a href="/ClientPortalAppointments">Back to Appointments</a></p>
+<h1 class="h3 fw-bold mb-4">Book a meeting with @Model.BusinessName</h1>
+<div class="card border-0 shadow-sm">
+  <div class="card-body p-4">
+    <partial name="~/Views/PublicBooking/_Picker.cshtml" model="Model" />
+  </div>
+</div>

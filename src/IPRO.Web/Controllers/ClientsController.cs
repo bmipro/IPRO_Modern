@@ -824,6 +824,15 @@ public class ClientsController : Controller
     {
         var client = await _clients.GetByIdAsync(id);
         if (client == null || client.AgentUserId != AgentId) return NotFound();
+        // 658: somebody with a meeting coming up would never hear that it is off.
+        var today = IPRO.Web.Infrastructure.AgentTimeZoneHelper.FromUtc(DateTime.UtcNow, await IPRO.Web.Infrastructure.AgentTimeZoneHelper.ResolveForAgentAsync(_db, AgentId));
+        var meeting = await _db.Bookings.AsNoTracking().Where(b => b.ClientId == id && b.Status == BookingStatus.Booked && b.StartsAt > today)
+            .OrderBy(b => b.StartsAt).Select(b => (DateTime?)b.StartsAt).FirstOrDefaultAsync();
+        if (meeting is { } at)
+        {
+            TempData["Error"] = $"{client.FirstName} has a meeting booked for {at:MMMM d 'at' h:mm tt}. Cancel it on the Online Booking page first, then delete the client.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
         await IPRO.Business.Services.ContactOptOuts.RememberAsync(_db, id);
         // 683 (W02-09): null when another press of Delete got there first; the client is in the bin once.
         await ClientRecycleBin.DeleteToBinAsync(_db, id);
@@ -1054,6 +1063,20 @@ public class ClientsController : Controller
         if (followUp == null || followUp.Client.AgentUserId != AgentId) return NotFound();
 
         var clientId = followUp.ClientId;
+
+        // 658: the calendar entry of a meeting somebody booked. Deleting it cancels the meeting, and they are told.
+        var booking = await _db.Bookings.FirstOrDefaultAsync(b => b.ClientFollowUpId == followUp.Id && b.Status == BookingStatus.Booked);
+        if (booking != null && IPRO.Web.Infrastructure.BookingDesk.IsOver(booking, await IPRO.Web.Infrastructure.AgentTimeZoneHelper.ResolveForAgentAsync(_db, AgentId), DateTime.UtcNow)) booking = null;   // only tidying up: nobody is told
+        if (booking != null && HttpContext?.RequestServices?.GetService<IPRO.Web.Infrastructure.BookingDesk>() is { } desk)
+        {
+            var cancelled = await desk.CancelAsync(booking, byPerson: false, DateTime.UtcNow);
+            if (cancelled.Problem != null) TempData["Error"] = cancelled.Problem;
+            else TempData["Warning"] = cancelled.EmailSent
+                ? $"Meeting cancelled. {booking.FirstName} was emailed."
+                : $"Meeting cancelled, but {booking.FirstName} could not be emailed. Please let them know another way.";
+            if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl)) return Redirect(returnUrl);
+            return RedirectToAction(nameof(Details), new { id = clientId });
+        }
 
         if (!string.IsNullOrWhiteSpace(followUp.GoogleEventId))
         {

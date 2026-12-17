@@ -1,0 +1,55 @@
+@using IPRO.Entities
+@model IPRO.Web.Models.BookingManageModel
+@{
+    Layout = "~/Views/PublicBooking/_PublicShell.cshtml";
+    var booking = Model.Booking;
+    ViewData["Title"] = "Your meeting with " + Model.BusinessName;
+}
+<h1 class="h3 fw-bold mb-3">@ViewData["Title"]</h1>
+@if (Model.Problem != null) { <div class="alert alert-danger" role="alert">@Model.Problem</div> }
+@if (Model.Done != null) { <div class="alert alert-success" role="status">@Model.Done</div> }
+
+<dl class="row mb-3">
+  <dt class="col-sm-3">Meeting</dt><dd class="col-sm-9">@booking.MeetingName (@booking.Minutes minutes)</dd>
+  <dt class="col-sm-3">When</dt><dd class="col-sm-9">@booking.StartsAt.ToString("dddd, MMMM d, yyyy 'at' h:mm tt") (@Model.ZoneName)</dd>
+  @if (booking.Place.Length > 0) { <dt class="col-sm-3">Where</dt><dd class="col-sm-9">@booking.Place</dd> }
+</dl>
+
+@if (booking.Status == BookingStatus.Held)
+{
+  <p>This meeting is not booked yet. Press the button to confirm it.</p>
+  <form method="post" action="/PublicWebsite/Booking/@Model.Link/Confirm">
+    @Html.AntiForgeryToken()
+    <button type="submit" class="btn btn-primary">Confirm my meeting</button>
+  </form>
+}
+else if (booking.Status == BookingStatus.Cancelled)
+{
+  <p class="mb-0">This meeting is cancelled.</p>
+}
+else
+{
+  <p><a class="btn btn-outline-primary" href="/PublicWebsite/Booking/@Model.Link/Calendar">Add to my calendar</a></p>
+  if (Model.CanChange)
+  {
+    <div class="d-flex flex-wrap gap-2">
+      <a class="btn btn-outline-primary" href="/PublicWebsite/Booking/@Model.Link/Move">Pick another time</a>
+      <details>
+        <summary class="btn btn-outline-danger">Cancel this meeting</summary>
+        <form method="post" action="/PublicWebsite/Booking/@Model.Link/Cancel" class="mt-2">
+          @Html.AntiForgeryToken()
+          <button type="submit" class="btn btn-danger">Yes, cancel it</button>
+        </form>
+      </details>
+    </div>
+  }
+  else
+  {
+    <p class="text-muted">It is less than 24 hours away, so it can't be changed here.</p>
+  }
+}
+
+@if (!string.IsNullOrWhiteSpace(Model.Phone) || !string.IsNullOrWhiteSpace(Model.Email))
+{
+  <p class="small text-muted mt-4 mb-0">Questions? @Model.BusinessName: @string.Join(", ", new[] { Model.Phone, Model.Email }.Where(v => !string.IsNullOrWhiteSpace(v)))</p>
+}

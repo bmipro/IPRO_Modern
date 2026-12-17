@@ -20,7 +20,7 @@ public class HelpLinksTests
     {
         "AzureEmailEvents", "BuilderApi", "ClientDocument", "ClientPortal", "ClientPortalAccount", "ClientPortalAppointments",
         "ClientPortalDocuments", "ClientPortalMessages", "ClientPortalPreferences", "ClientPortalProfile",
-        "EmailPreferences", "EmailTracking", "Error", "Home", "PaymentsWebhook", "PollVote", "Preview", "PublicWebsite", "SesEmailEvents", "TestimonialRequest",
+        "EmailPreferences", "EmailTracking", "Error", "Home", "PaymentsWebhook", "PollVote", "Preview", "PublicBooking", "PublicWebsite", "SesEmailEvents", "TestimonialRequest",
     };
 
     [Fact]

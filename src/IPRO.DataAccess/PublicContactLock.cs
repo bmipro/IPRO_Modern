@@ -29,6 +29,10 @@ public static class PublicContactLock
     // How long a post waits for the other post of the same address. The holder only looks up and saves one contact.
     public const int WaitSeconds = 5;
 
+    // 658: the same lock on an adviser's booking calendar, under a name no address can have. Its callers book nothing
+    // when it is not held.
+    public const string BookingCalendar = "#booking-calendar";
+
     // MySQL takes a lock name of at most 64 characters. This one is at most 35: the prefix, the adviser's id, and
     // the first 16 hex characters of the SHA-256 of the address (trimmed, lower case), so the name holds no address.
     public static string NameOf(int agentUserId, string? email)

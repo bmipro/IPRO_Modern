@@ -19,17 +19,28 @@ public sealed class AppointmentMoveNotifier : IAppointmentMoveNotifier
     private readonly IEmailService _email;
     private readonly IConfiguration _configuration;
     private readonly ILogger<AppointmentMoveNotifier> _logger;
+    private readonly BookingDesk? _bookings;   // 658
 
-    public AppointmentMoveNotifier(IPRODbContext db, IEmailService email, IConfiguration configuration, ILogger<AppointmentMoveNotifier> logger)
+    public AppointmentMoveNotifier(IPRODbContext db, IEmailService email, IConfiguration configuration, ILogger<AppointmentMoveNotifier> logger, BookingDesk? bookings = null)
     {
+        _bookings = bookings;
         _db = db;
         _email = email;
         _configuration = configuration;
         _logger = logger;
     }
 
+    // 658: deleting a booked meeting's event in Google cancels the meeting, and the person is told.
+    public async Task NotifyRemovedAsync(int followUpId)
+    {
+        if (_bookings == null) return;
+        var booking = await _db.Bookings.FirstOrDefaultAsync(b => b.ClientFollowUpId == followUpId && b.Status == BookingStatus.Booked);
+        if (booking != null) await _bookings.CancelAsync(booking, byPerson: false, DateTime.UtcNow);   // a meeting that is over stays as it is
+    }
+
     public async Task NotifyAsync(int followUpId, DateTime movedFrom, DateTime movedTo)
     {
+        if (_bookings != null && await _bookings.MovedInGoogleAsync(followUpId, movedFrom, movedTo, DateTime.UtcNow)) return;   // 658
         var request = await _db.PortalAppointmentRequests.AsNoTracking()
             .Include(r => r.Client)
             .Where(r => r.ClientFollowUpId == followUpId && r.Status == PortalAppointmentRequestStatus.Scheduled)

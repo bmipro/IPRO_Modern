@@ -55,6 +55,7 @@ public static class ClientDataEraser
 
         // -- CRM records --
         ("ClientComments",              "ClientId = @clientId"),
+        ("Bookings",                    "ClientId = @clientId"),   // 658: before its calendar entry, so the recycle bin puts the entry back first
         ("ClientFollowUps",             "ClientId = @clientId"),
         ("ClientLifeEvents",            "ClientId = @clientId"),
         ("ClientClientCategory",        "ClientsId = @clientId"),

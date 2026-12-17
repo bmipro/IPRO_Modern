@@ -582,15 +582,24 @@ public class GoogleCalendarSyncJob
             .Take(100)
             .ToListAsync();
 
+        // 658: a booked meeting goes out at its own length; anything else is an hour, as before.
+        var unsyncedIds = unsyncedFollowUps.Select(f => f.Id).ToList();
+        var lengths = await _db.Bookings.AsNoTracking()
+            .Where(b => b.AgentUserId == connection.AgentUserId && b.Status == BookingStatus.Booked && b.ClientFollowUpId != null && unsyncedIds.Contains(b.ClientFollowUpId.Value))
+            .Select(b => new { b.ClientFollowUpId, b.Minutes })
+            .ToListAsync();
         var anySynced = false;
+        var sent = new List<(ClientFollowUp FollowUp, DateTime DueAt)>();
         foreach (var followUp in unsyncedFollowUps)
         {
             try
             {
                 // 601: DueAt as stored -- the adviser's wall clock -- with their zone; never ToUtc'd first.
-                var googleEventId = await _googleCalendar.CreateEventAsync(accessToken, connection.GoogleCalendarId, followUp.Title, followUp.DueAt, null, zone);
+                var googleEventId = await _googleCalendar.CreateEventAsync(accessToken, connection.GoogleCalendarId, followUp.Title, followUp.DueAt,
+                    lengths.FirstOrDefault(l => l.ClientFollowUpId == followUp.Id) is { } booked ? followUp.DueAt.AddMinutes(booked.Minutes) : null, zone);
                 followUp.GoogleEventId = googleEventId;
                 anySynced = true;
+                sent.Add((followUp, followUp.DueAt));
             }
             catch (Exception ex)
             {
@@ -607,7 +616,35 @@ public class GoogleCalendarSyncJob
             // 632: the events now exist in that account's calendar, so their ids are kept even if the adviser
             // disconnected meanwhile (a reconnect of the same account then does not write them twice); not if
             // another account was connected in the meantime, whose calendar does not have them.
-            await SaveForThisConnectionAsync(connection, keepIfDisconnected: true);
+            // 658: while the events were being written somebody may have moved or cancelled their booked meeting. Asked
+            // and saved behind the lock those take (BookingDesk), so no move or cancellation falls in between: such a
+            // follow-up is left for the next run and the event just made for it is taken back. Before, one deleted
+            // follow-up made the save fail and every other new id with it.
+            var stale = new List<string>();
+            await using (await PublicContactLock.AcquireAsync(_db, connection.AgentUserId, PublicContactLock.BookingCalendar, _logger, waitSeconds: 10))
+            {
+                var ids = sent.Select(s => s.FollowUp.Id).ToList();
+                var current = await _db.ClientFollowUps.AsNoTracking().Where(f => ids.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.DueAt);
+                foreach (var (followUp, dueAt) in sent)
+                {
+                    if (current.TryGetValue(followUp.Id, out var now) && now == dueAt) continue;
+                    stale.Add(followUp.GoogleEventId!);
+                    _db.Entry(followUp).State = EntityState.Detached;
+                }
+                await SaveForThisConnectionAsync(connection, keepIfDisconnected: true);
+            }
+            foreach (var eventId in stale)
+            {
+                try
+                {
+                    using var limit = new CancellationTokenSource(DeleteLimit);
+                    await _googleCalendar.DeleteEventOrThrowAsync(accessToken, connection.GoogleCalendarId, eventId, limit.Token);
+                }
+                catch (Exception ex)
+                {
+                    await QueuePendingDeleteAsync(_db, connection, eventId, ex);
+                }
+            }
         }
     }
 
@@ -790,6 +827,27 @@ public class GoogleCalendarSyncJob
     {
         if (_moveNotifier != null)
         {
+            // 658: booked meetings whose event the adviser deleted or moved in Google. Read from what is stored, not from
+            // what this run saw: a run stopped after its save (a release) is made good by the next one.
+            var since = DateTime.UtcNow.AddDays(-1);
+            var changed = await (
+                from b in _db.Bookings.AsNoTracking()
+                join f in _db.ClientFollowUps.AsNoTracking() on b.ClientFollowUpId equals (int?)f.Id
+                where b.AgentUserId == connection.AgentUserId && b.Status == BookingStatus.Booked && b.StartsAt > since
+                    && (f.GoogleUnlinkedAt != null || f.DueAt != b.StartsAt)
+                select new { f.Id, b.StartsAt, f.DueAt, Deleted = f.GoogleUnlinkedAt != null }).ToListAsync();
+            foreach (var booking in changed)
+            {
+                try
+                {
+                    if (booking.Deleted) await _moveNotifier.NotifyRemovedAsync(booking.Id);
+                    else await _moveNotifier.NotifyAsync(booking.Id, booking.StartsAt, booking.DueAt);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "The booking of follow-up {FollowUpId} (agent {AgentUserId}), changed in Google, could not be changed here; the next run tries again", booking.Id, connection.AgentUserId);
+                }
+            }
             foreach (var (followUpId, from, to) in _moved)
             {
                 try

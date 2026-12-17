@@ -8,4 +8,6 @@ namespace IPRO.Scheduler;
 public interface IAppointmentMoveNotifier
 {
     Task NotifyAsync(int followUpId, DateTime movedFrom, DateTime movedTo);
+    // 658: the adviser deleted the follow-up's event in Google. Only a meeting somebody booked is cancelled by it.
+    Task NotifyRemovedAsync(int followUpId) => Task.CompletedTask;
 }

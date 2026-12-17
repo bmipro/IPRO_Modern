@@ -86,7 +86,9 @@ public static class EndpointRateLimits
                     context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
                         .CreateLogger(typeof(EndpointRateLimits).FullName!)
                         .LogWarning("Rate limit reached: {Method} {Path} for {Action} from {Visitor}",
-                            context.HttpContext.Request.Method, context.HttpContext.Request.Path.Value,
+                            context.HttpContext.Request.Method,
+                            // 658: the link in a booking's email is the key to it, so it is not logged.
+                            context.HttpContext.Request.Path.StartsWithSegments("/PublicWebsite/Booking") ? "/PublicWebsite/Booking/..." : context.HttpContext.Request.Path.Value,
                             action, visitor);
                 return ValueTask.CompletedTask;
             };

@@ -74,7 +74,27 @@ Once scheduled, the client sees the confirmed date/time on their own Appointment
 A scheduled appointment *is* a follow-up, so there is no separate flow for changing it. Follow-ups can be added, completed and deleted, but not edited:
 
 - **Moving it.** If you have connected Google Calendar (see the Calendar guide), move the appointment's event in Google. The appointment moves here too, and the client is emailed the new time (not for a move into the past or an appointment already marked done). Without Google Calendar, an appointment's time cannot be changed in iPro.
-- **Cancelling it.** Delete the follow-up on the client's Details page. It disappears from the client's "Upcoming" list, but the client is **not** emailed, so tell them yourself.
+- **Cancelling it.** Delete the follow-up on the client's Details page. It disappears from the client's "Upcoming" list, but the client is **not** emailed, so tell them yourself. (A meeting booked online is different: see Online Booking below.)
+
+## Online Booking
+
+Let clients and website visitors pick a free time and book it themselves. Included with the client portal (Platinum and Broker). It is off until you turn it on.
+
+1. Open **Online Booking** in the left menu and add one to five **kinds of meeting**: a name, a length (15 to 90 minutes) and where it takes place, such as "I will call you" or your office address.
+2. Fill in the hours you take meetings for each day. The second pair of times is for after a break. Times follow the **Time Zone** on your Profile.
+3. Check the rules: the shortest notice (24 hours to start with), how many days ahead people can book, the minutes free between meetings, the most booked meetings a day, and your days off.
+4. Tick **Let people book a time with me** and click **Save**. The page then shows the address of your booking page: share it, or use it for a button on your website.
+
+**Clients** who are signed in to the portal find it under **Appointments**, and are booked at once. **Website visitors** give their name and email, and confirm from a link we email them. Their time is kept for 30 minutes meanwhile. When they confirm, they are added to your clients if they are not there yet; they are not subscribed to your newsletter.
+
+You are emailed about each meeting booked, moved or cancelled by somebody else, and it goes on your **Calendar**. The person gets a confirmation with a file for their own calendar, and a reminder the day before. They can move or cancel it themselves until 24 hours before.
+
+**Connect Google Calendar first** (see the Calendar guide). iPro then checks your main Google calendar at the moment somebody books, and offers no time you are busy. Events marked **Free** in Google do not block a time. If Google does not answer, nothing is booked and the person is asked to try again. Without Google, iPro only knows about the meetings in iPro. It does not see Outlook, Apple or a second Google calendar.
+
+To change a booked meeting yourself:
+
+- **Move it** in Google Calendar. It moves here too, and the person is emailed the new time.
+- **Cancel it** under **Booked meetings** on the Online Booking page, or delete it on the client's Details page or in Google. The person is emailed. A client with a meeting coming up can't be deleted until it is cancelled. Deleting a meeting that has already taken place emails nobody.
 
 ## Document Requests
 

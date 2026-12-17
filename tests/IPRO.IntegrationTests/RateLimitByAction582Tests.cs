@@ -467,6 +467,10 @@ public class RateLimitByAction582Tests : IClassFixture<RateLimitByAction582Tests
             new("PublicWebsiteController.SubmitCustomForm", WebLimits.PublicForm),
             new("PublicWebsiteController.SubmitTestimonial", WebLimits.PublicForm),
             new("PublicWebsiteController.SubmitLeadForm", WebLimits.PublicForm),   // 646: the contact form for their own website
+            new("PublicBookingController.Book", WebLimits.PublicForm),   // 658
+            new("PublicBookingController.Confirm", WebLimits.PublicForm),
+            new("PublicBookingController.Cancel", WebLimits.PublicForm),
+            new("PublicBookingController.MoveTo", WebLimits.PublicForm),
             new("PollVoteController.Vote", WebLimits.PollVote),
             new("PollVoteController.WebsiteVote", WebLimits.PollVote),
             new("PollVoteController.Open", WebLimits.PollVote),   // 685 part B: a vote through the poll's share link (the POST)

@@ -117,6 +117,9 @@ public class IPRODbContext : DbContext
     public DbSet<ClientDocumentRequest> ClientDocumentRequests => Set<ClientDocumentRequest>();   // 660
     public DbSet<ClientDocumentRequestItem> ClientDocumentRequestItems => Set<ClientDocumentRequestItem>();
     public DbSet<DocumentRequestTemplate> DocumentRequestTemplates => Set<DocumentRequestTemplate>();
+    public DbSet<BookingSettings> BookingSettings => Set<BookingSettings>();   // 658
+    public DbSet<MeetingType> MeetingTypes => Set<MeetingType>();
+    public DbSet<Booking> Bookings => Set<Booking>();
     public DbSet<GoogleCalendarConnection> GoogleCalendarConnections => Set<GoogleCalendarConnection>();
     public DbSet<ExternalCalendarEvent> ExternalCalendarEvents => Set<ExternalCalendarEvent>();
     // 632: which Google account the follow-ups were written to (AgentGoogleCalendarAccount).
@@ -764,6 +767,39 @@ public class IPRODbContext : DbContext
         {
             e.Property(t => t.Name).HasMaxLength(DocumentRequestTemplate.MaxName);
             e.HasIndex(t => t.AgentUserId);
+        });
+        // 658: online self-booking. No foreign key to the client: a visitor's held booking has none yet, and the erasers
+        // remove a client's bookings by name.
+        modelBuilder.Entity<BookingSettings>(e =>
+        {
+            e.HasKey(s => s.AgentUserId);
+            e.Property(s => s.AgentUserId).ValueGeneratedNever();
+            e.Property(s => s.PublicKey).HasMaxLength(40);
+            e.Property(s => s.WeeklyHours).HasMaxLength(1000);
+            e.HasIndex(s => s.PublicKey).IsUnique();
+            e.HasOne<AgentUser>().WithOne().HasForeignKey<BookingSettings>(s => s.AgentUserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<MeetingType>(e =>
+        {
+            e.Property(t => t.Name).HasMaxLength(MeetingType.MaxName);
+            e.Property(t => t.Place).HasMaxLength(MeetingType.MaxPlace);
+            e.HasIndex(t => t.AgentUserId);
+        });
+        modelBuilder.Entity<Booking>(e =>
+        {
+            e.Property(b => b.LinkKey).HasMaxLength(40);
+            e.HasIndex(b => b.LinkKey);
+            e.Property(b => b.MeetingName).HasMaxLength(MeetingType.MaxName);
+            e.Property(b => b.Place).HasMaxLength(MeetingType.MaxPlace);
+            e.Property(b => b.FirstName).HasMaxLength(80);
+            e.Property(b => b.LastName).HasMaxLength(80);
+            e.Property(b => b.Email).HasMaxLength(200);
+            e.Property(b => b.Phone).HasMaxLength(40);
+            e.Property(b => b.Note).HasMaxLength(Booking.MaxNote);
+            e.Ignore(b => b.EndsAt);
+            e.HasIndex(b => new { b.AgentUserId, b.StartsAt });
+            e.HasIndex(b => b.ClientId);
+            e.HasIndex(b => b.ClientFollowUpId);
         });
         modelBuilder.Entity<ClientInvoiceReminderSend>(e =>
         {

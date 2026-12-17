@@ -81,6 +81,7 @@ public class Batch32ETests
         ["Account"] = "AgentUsers",
         ["Articles"] = "Articles",
         ["Billing"] = "Invoices",
+        ["Booking"] = "Bookings",
         ["Campaigns"] = "DripCampaigns",
         ["ClientInvoices"] = "ClientInvoices",
         ["Clients"] = "Clients",
@@ -116,6 +117,8 @@ public class Batch32ETests
         ["Clients.CompleteFollowUp.id"] = "ClientFollowUps",
         ["Clients.DeleteFollowUp.id"] = "ClientFollowUps",
         ["DocumentRequests.DeleteList.id"] = "DocumentRequestTemplates",
+        ["Booking.DeleteKind.id"] = "MeetingTypes",
+        ["Booking.SaveKind.Id"] = "MeetingTypes",
         ["Newsletter.CancelSend.id"] = "NewsLetterSends",
         ["Newsletter.DeleteArticle.id"] = "NewsLetterArticles",
         ["Newsletter.AddArticle.Id"] = "NewsLetterArticles",   // the posted NewsLetterArticle's own Id

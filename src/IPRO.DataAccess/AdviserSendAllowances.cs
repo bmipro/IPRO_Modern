@@ -48,6 +48,12 @@ public static class AdviserSendAllowances
     // 660: a document request sent, or its reminder sent by hand.
     public const string DocumentRequest = "document-request";
     public const int DocumentRequestsAnHour = 200;
+    // 658: the notices to the adviser that somebody booked, moved or cancelled a meeting.
+    public const string BookingNotice = "booking-notice";
+    public const int BookingNoticesAnHour = 30;
+    // The emails that ask a website visitor to confirm the time they picked.
+    public const string BookingConfirmation = "booking-confirmation";
+    public const int BookingConfirmationsAnHour = 30;
     // A new support ticket and a reply on one are counted together.
     public const string SupportMessage = "support-message";
     public const int SupportMessagesAnHour = 20;

@@ -178,6 +178,7 @@ builder.Services.Configure<GoogleCalendarSettings>(builder.Configuration.GetSect
 builder.Services.AddScoped<IGoogleCalendarService, GoogleCalendarService>();
 // 608: the Google sync tells a client when the adviser moves their appointment there.
 builder.Services.AddScoped<IPRO.Scheduler.IAppointmentMoveNotifier, IPRO.Web.Infrastructure.AppointmentMoveNotifier>();
+builder.Services.AddScoped<IPRO.Web.Infrastructure.BookingDesk>();   // 658
 // 527: Stripe Connect -- the adviser's own processor. The keys are App Service settings; empty
 // means "not set up", and the Payments page says so instead of failing.
 builder.Services.Configure<StripeSettings>(builder.Configuration.GetSection("Stripe"));
@@ -570,7 +571,7 @@ if (recurringJobsDisabled)
 }
 else
 {
-app.Logger.LogInformation("This instance owns the recurring schedule: Hangfire server active, {Count} recurring jobs registered.", 33);
+app.Logger.LogInformation("This instance owns the recurring schedule: Hangfire server active, {Count} recurring jobs registered.", 34);
 RecurringJob.AddOrUpdate<NewsLetterDispatchJob>("dispatch-newsletters", job => job.RunAsync(), Cron.Minutely);
 RecurringJob.AddOrUpdate<PollDispatchJob>("dispatch-polls", job => job.RunAsync(), Cron.Minutely);
 RecurringJob.AddOrUpdate<DidYouKnowEmailDispatchJob>("dispatch-did-you-know-emails", job => job.RunAsync(), Cron.Minutely);
@@ -590,6 +591,8 @@ RecurringJob.AddOrUpdate<ClientLifeEventReminderJob>("client-life-event-reminder
 RecurringJob.AddOrUpdate<OverdueInvoiceReminderJob>("overdue-invoice-reminders", job => job.RunAsync(), "0 13 * * *");
 // 660: reminders for documents a client still owes; in the morning for the same reason, clear of the invoice reminders.
 RecurringJob.AddOrUpdate<IPRO.Web.Infrastructure.DocumentRequestReminderJob>("document-request-reminders", job => job.RunAsync(), "15 14 * * *");
+// 658: the day-before reminder of a booked meeting. Every quarter of an hour, clear of the Google sync.
+RecurringJob.AddOrUpdate<IPRO.Web.Infrastructure.BookingReminderJob>("booking-reminders", job => job.RunAsync(), "7,22,37,52 * * * *");
 // 767: the virus scanner's answers for files just uploaded; does nothing while FileScanning:Enabled is off.
 RecurringJob.AddOrUpdate<IPRO.Web.Infrastructure.FileScanJob>("file-scans", job => job.RunAsync(), "*/2 * * * *");
 // 498 (2026-09-18): the morning follow-ups email. Hourly because "morning" is a different UTC hour

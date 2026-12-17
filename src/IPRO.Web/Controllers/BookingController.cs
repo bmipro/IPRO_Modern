@@ -1,0 +1,207 @@
+using System.Globalization;
+using System.Security.Claims;
+using IPRO.Business.Interfaces;
+using IPRO.DataAccess;
+using IPRO.Entities;
+using IPRO.Web.Infrastructure;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace IPRO.Web.Controllers;
+
+// 658: the adviser's side of online booking: when they take meetings, which kinds, and the address to share.
+[Authorize]
+public class BookingController : Controller
+{
+    private readonly IPRODbContext _db;
+    private readonly IPackageEntitlementService _entitlements;
+    private readonly IConfiguration _configuration;
+    private readonly BookingDesk _desk;
+    private int AgentId => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+
+    public BookingController(IPRODbContext db, IPackageEntitlementService entitlements, IConfiguration configuration, BookingDesk desk)
+    {
+        _db = db;
+        _entitlements = entitlements;
+        _configuration = configuration;
+        _desk = desk;
+    }
+
+    // What the form posts. Two stretches a day, as "09:00"; an empty pair is no stretch.
+    public sealed class SettingsForm
+    {
+        public bool IsOn { get; set; }
+        public List<DayRow> Days { get; set; } = new();
+        public string? DaysOff { get; set; }
+        public int NoticeHours { get; set; } = 24;
+        public int DaysAhead { get; set; } = 60;
+        public int GapMinutes { get; set; } = 15;
+        public int? MaxPerDay { get; set; }
+    }
+
+    public sealed class DayRow
+    {
+        public int Day { get; set; }
+        public string? From1 { get; set; }
+        public string? To1 { get; set; }
+        public string? From2 { get; set; }
+        public string? To2 { get; set; }
+    }
+
+    public sealed class KindForm
+    {
+        public int Id { get; set; }
+        public string? Name { get; set; }
+        public int Minutes { get; set; } = 30;
+        public string? Place { get; set; }
+    }
+
+    public sealed record ScreenModel(SettingsForm Form, IReadOnlyList<MeetingType> Kinds, IReadOnlyList<Booking> Upcoming,
+        string? Address, bool GoogleConnected, string TimeZone);
+
+    private async Task<IActionResult?> GateAsync()
+    {
+        var access = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.ClientPortal);
+        if (access.IsIncluded) return null;
+        TempData["Error"] = access.UpgradeMessage;
+        return RedirectToAction("Index", "Billing");
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Index()
+    {
+        if (await GateAsync() is { } gate) return gate;
+        var settings = await _db.BookingSettings.AsNoTracking().FirstOrDefaultAsync(s => s.AgentUserId == AgentId);
+        return View(await ScreenAsync(FormOf(settings ?? new BookingSettings()), settings));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Save(SettingsForm form)
+    {
+        if (await GateAsync() is { } gate) return gate;
+        var settings = await _db.BookingSettings.FirstOrDefaultAsync(s => s.AgentUserId == AgentId);
+        var week = new Dictionary<DayOfWeek, IReadOnlyList<OpenStretch>>();
+        foreach (var row in form.Days.Where(d => d.Day is >= 0 and <= 6))
+        {
+            var stretches = new List<OpenStretch>();
+            foreach (var (from, to) in new[] { (row.From1, row.To1), (row.From2, row.To2) })
+            {
+                if (string.IsNullOrWhiteSpace(from) && string.IsNullOrWhiteSpace(to)) continue;
+                if (BookingHours.Clock(from) is { } start && BookingHours.Clock(to) is { } end && start < end) stretches.Add(new OpenStretch(start, end));
+                else ModelState.AddModelError("", $"{(DayOfWeek)row.Day}: give both a start and an end time, with the end after the start.");
+            }
+            if (stretches.Count > 0) week[(DayOfWeek)row.Day] = stretches;
+        }
+        var daysOff = new List<string>();
+        foreach (var line in (form.DaysOff ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (DateTime.TryParseExact(line, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) daysOff.Add(line);
+            else ModelState.AddModelError("", $"Days off: \"{(line.Length > 30 ? line[..30] : line)}\" is not a date. Write each one like 2026-12-25.");
+        }
+        if (daysOff.Count > BookingSettings.MaxDaysOff) ModelState.AddModelError("", $"Days off: {BookingSettings.MaxDaysOff} dates at most.");
+        if (form.NoticeHours is < 0 or > 336) ModelState.AddModelError("", "Notice: between 0 and 336 hours (14 days).");
+        if (form.DaysAhead is < 1 or > 180) ModelState.AddModelError("", "How far ahead: between 1 and 180 days.");
+        if (form.GapMinutes is < 0 or > 120) ModelState.AddModelError("", "Time between meetings: between 0 and 120 minutes.");
+        if (form.MaxPerDay is < 1 or > 50) ModelState.AddModelError("", "Most meetings a day: between 1 and 50, or empty for no limit.");
+        if (form.IsOn && week.Count == 0) ModelState.AddModelError("", "Add your hours for at least one day before you turn booking on.");
+        if (form.IsOn && !await _db.MeetingTypes.AnyAsync(t => t.AgentUserId == AgentId)) ModelState.AddModelError("", "Add at least one kind of meeting before you turn booking on.");
+        if (!ModelState.IsValid) return View("Index", await ScreenAsync(form, settings));
+
+        if (settings == null) _db.BookingSettings.Add(settings = new BookingSettings { AgentUserId = AgentId, PublicKey = BookingDesk.NewPublicKey() });
+        settings.IsOn = form.IsOn;
+        settings.WeeklyHours = BookingHours.Format(week);
+        settings.DaysOff = string.Join("\n", daysOff.Distinct().Order());
+        settings.NoticeHours = form.NoticeHours;
+        settings.DaysAhead = form.DaysAhead;
+        settings.GapMinutes = form.GapMinutes;
+        settings.MaxPerDay = form.MaxPerDay;
+        settings.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        TempData["Success"] = form.IsOn ? "Saved. People can book a time with you now." : "Saved. Online booking is off.";
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> SaveKind(KindForm form)
+    {
+        if (await GateAsync() is { } gate) return gate;
+        var name = form.Name?.Trim() ?? string.Empty;
+        var place = form.Place?.Trim() ?? string.Empty;
+        if (name.Length is 0 or > MeetingType.MaxName || place.Length > MeetingType.MaxPlace || !MeetingType.Lengths.Contains(form.Minutes))
+        {
+            TempData["Error"] = "Give the meeting a name and choose its length.";
+            return RedirectToAction(nameof(Index));
+        }
+        MeetingType? kind;
+        if (form.Id > 0)
+        {
+            kind = await _db.MeetingTypes.FirstOrDefaultAsync(t => t.Id == form.Id && t.AgentUserId == AgentId);
+            if (kind == null) return NotFound();
+        }
+        else
+        {
+            var count = await _db.MeetingTypes.CountAsync(t => t.AgentUserId == AgentId);
+            if (count >= MeetingType.MaxPerAdviser)
+            {
+                TempData["Error"] = $"You can have {MeetingType.MaxPerAdviser} kinds of meeting. Change or remove one first.";
+                return RedirectToAction(nameof(Index));
+            }
+            _db.MeetingTypes.Add(kind = new MeetingType { AgentUserId = AgentId, SortOrder = count });
+        }
+        (kind.Name, kind.Minutes, kind.Place) = (name, form.Minutes, place);
+        await _db.SaveChangesAsync();
+        TempData["Success"] = "Meeting saved.";
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> DeleteKind(int id)
+    {
+        if (await GateAsync() is { } gate) return gate;
+        var removed = await _db.MeetingTypes.Where(t => t.Id == id && t.AgentUserId == AgentId).ExecuteDeleteAsync();
+        if (removed == 0) return NotFound();
+        var left = await _db.MeetingTypes.AnyAsync(t => t.AgentUserId == AgentId);
+        if (!left) await _db.BookingSettings.Where(s => s.AgentUserId == AgentId).ExecuteUpdateAsync(s => s.SetProperty(b => b.IsOn, false));
+        TempData["Success"] = left ? "Removed. Meetings already booked are not changed." : "Removed. Online booking is off until you add a kind of meeting.";
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Cancel(int id)
+    {
+        if (await GateAsync() is { } gate) return gate;
+        var booking = await _db.Bookings.FirstOrDefaultAsync(b => b.Id == id && b.AgentUserId == AgentId);
+        if (booking == null) return NotFound();
+        var outcome = await _desk.CancelAsync(booking, byPerson: false, DateTime.UtcNow);
+        if (outcome.Problem != null) TempData["Error"] = outcome.Problem;
+        else if (outcome.EmailSent) TempData["Success"] = $"Meeting cancelled. {booking.FirstName} was emailed.";
+        else TempData["Warning"] = $"Meeting cancelled, but {booking.FirstName} could not be emailed. Please let them know another way.";
+        return RedirectToAction(nameof(Index));
+    }
+
+    private static SettingsForm FormOf(BookingSettings settings)
+    {
+        var week = BookingHours.Parse(settings.WeeklyHours);
+        string? Part(int day, int index, bool from) => week.TryGetValue((DayOfWeek)day, out var s) && s.Count > index ? BookingHours.Text(from ? s[index].From : s[index].To) : null;
+        return new SettingsForm
+        {
+            IsOn = settings.IsOn, DaysOff = settings.DaysOff, NoticeHours = settings.NoticeHours, DaysAhead = settings.DaysAhead,
+            GapMinutes = settings.GapMinutes, MaxPerDay = settings.MaxPerDay,
+            Days = new[] { 1, 2, 3, 4, 5, 6, 0 }.Select(d => new DayRow { Day = d, From1 = Part(d, 0, true), To1 = Part(d, 0, false), From2 = Part(d, 1, true), To2 = Part(d, 1, false) }).ToList()
+        };
+    }
+
+    private async Task<ScreenModel> ScreenAsync(SettingsForm form, BookingSettings? settings)
+    {
+        var zone = await AgentTimeZoneHelper.ResolveForAgentAsync(_db, AgentId);
+        var now = AgentTimeZoneHelper.FromUtc(DateTime.UtcNow, zone);
+        var upcoming = await _db.Bookings.AsNoTracking().Where(b => b.AgentUserId == AgentId && b.Status == BookingStatus.Booked && b.StartsAt >= now)
+            .OrderBy(b => b.StartsAt).Take(50).ToListAsync();
+        var kinds = await _db.MeetingTypes.AsNoTracking().Where(t => t.AgentUserId == AgentId).OrderBy(t => t.SortOrder).ThenBy(t => t.Id).ToListAsync();
+        var address = settings is { IsOn: true }
+            ? $"{(await ClientPortalUrls.GetBaseUrlAsync(_db, AgentId, _configuration)).TrimEnd('/')}/PublicWebsite/Book/{settings.PublicKey}" : null;
+        var google = await _db.GoogleCalendarConnections.AsNoTracking().AnyAsync(c => c.AgentUserId == AgentId && c.IsActive && c.StoppedSyncingAt == null);
+        return new ScreenModel(form, kinds, upcoming, address, google, zone);
+    }
+}

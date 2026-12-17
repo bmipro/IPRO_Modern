@@ -57,8 +57,66 @@ public class ClientPortalAppointmentsController : Controller
         ViewBag.AppointmentTimes = await IPRO.Web.Infrastructure.PortalAppointmentTimes.CurrentAsync(_db, requests);
 
         ViewBag.PortalReadOnly = await IPRO.Web.Infrastructure.ClientPortalActivity.IsReadOnlyAsync(_entitlements, User);
+
+        // 658: the meetings they booked themselves, each with its own page to move or cancel it.
+        var desk = HttpContext?.RequestServices?.GetService<IPRO.Web.Infrastructure.BookingDesk>();
+        if (desk != null)
+        {
+            var booked = await _db.Bookings.AsNoTracking()
+                .Where(b => b.ClientId == ClientId && b.Status == BookingStatus.Booked && b.StartsAt >= startOfToday)
+                .OrderBy(b => b.StartsAt).ToListAsync();
+            ViewBag.Bookings = booked.Select(b => (b, $"/PublicWebsite/Booking/{Uri.EscapeDataString(desk.Link(b))}")).ToList();
+            ViewBag.CanBook = IPRO.Web.Infrastructure.ClientPortalActivity.AdviserId(User) is { } adviserId && await desk.OpenAsync(adviserId) != null;
+        }
         return View(requests);
     }
+
+    // 658: a signed-in client picks a time and it is booked.
+    [HttpGet]
+    public async Task<IActionResult> Book([FromServices] IPRO.Web.Infrastructure.BookingDesk desk, [FromServices] Microsoft.Extensions.Caching.Memory.IMemoryCache cache, int? kind, string? from, string? at)
+    {
+        if (await OpenPageAsync(desk) is not { } page) return RedirectToAction(nameof(Index));
+        var picker = await IPRO.Web.Infrastructure.BookingPicker.BuildAsync(desk, cache, page, BookAddress, kind, from, at, DateTime.UtcNow);
+        picker.ForClient = true;
+        return View(picker);
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Book([FromServices] IPRO.Web.Infrastructure.BookingDesk desk, [FromServices] Microsoft.Extensions.Caching.Memory.IMemoryCache cache, IPRO.Web.Models.BookingPersonForm form)
+    {
+        if (await OpenPageAsync(desk) is not { } page) return RedirectToAction(nameof(Index));
+        var now = DateTime.UtcNow;
+        var problem = "Please pick a time.";
+        if (IPRO.Web.Infrastructure.BookingPicker.Time(form.At) is { } startsAt)
+        {
+            var client = await _db.Clients.AsNoTracking().FirstAsync(c => c.Id == ClientId);
+            var soon = await _db.Bookings.CountAsync(b => b.ClientId == ClientId && b.Status == BookingStatus.Booked && b.CreatedAt >= now.AddDays(-1));
+            if (soon >= MostBookedADay) problem = "You have booked several meetings today already. Please send a request instead.";
+            else
+            {
+                var outcome = await desk.BookAsync(page, form.Kind, startsAt,
+                    new IPRO.Web.Infrastructure.BookingDesk.Person(client.Id, client.FirstName, client.LastName, client.Email, client.Phone ?? string.Empty), form.Note, now);
+                if (outcome.Booking is { } booking)
+                {
+                    TempData["Success"] = $"Your meeting is booked for {booking.StartsAt:dddd, MMMM d 'at' h:mm tt}." + (outcome.EmailSent ? " We emailed you the details." : "");
+                    return RedirectToAction(nameof(Index));
+                }
+                problem = outcome.Problem!;
+                IPRO.Web.Infrastructure.BookingPicker.Forget(cache, page);
+            }
+        }
+        var picker = await IPRO.Web.Infrastructure.BookingPicker.BuildAsync(desk, cache, page, BookAddress, form.Kind, null, form.At, now);
+        picker.ForClient = true;
+        picker.Person = form;
+        picker.Problems.Add(problem);
+        return View(picker);
+    }
+
+    public const int MostBookedADay = 5;
+    private const string BookAddress = "/ClientPortalAppointments/Book";
+
+    private async Task<IPRO.Web.Infrastructure.BookingDesk.Page?> OpenPageAsync(IPRO.Web.Infrastructure.BookingDesk desk) =>
+        IPRO.Web.Infrastructure.ClientPortalActivity.AdviserId(User) is { } adviserId ? await desk.OpenAsync(adviserId) : null;
 
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> RequestAppointment(string? notes, DateTime? preferredDate)

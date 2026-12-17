@@ -393,7 +393,10 @@ public class AgentErasureOrphanTests
         var queued = new DidYouKnowEmailQueueItem { ArticleId = article.Id, ClientId = client.Id, ScheduledForUtc = later };
         var documentRequest = new ClientDocumentRequest { ClientId = client.Id, Title = mark + " papers", CreatedAt = day, Items = { new ClientDocumentRequestItem { Name = mark + " slip" } } };
         var documentList = new DocumentRequestTemplate { AgentUserId = id, Name = mark + " list", ItemsText = mark, CreatedAt = day };
-        db.AddRange(comment, followUp, lifeEvent, message, portalDocument, appointment, queued, documentRequest, documentList);
+        var bookingSettings = new BookingSettings { AgentUserId = id, PublicKey = Guid.NewGuid().ToString("N"), DaysOff = mark };
+        var meetingType = new MeetingType { AgentUserId = id, Name = mark + " call" };
+        var booking = new Booking { AgentUserId = id, ClientId = client.Id, MeetingName = mark, FirstName = mark, Email = mark + "@example.test", StartsAt = later, Minutes = 30, CreatedAt = day };
+        db.AddRange(comment, followUp, lifeEvent, message, portalDocument, appointment, queued, documentRequest, documentList, bookingSettings, meetingType, booking);
 
         // -- Newsletters, campaigns, polls --
         var newsletter = new NewsLetter { AgentUserId = id, Subject = mark + " news", HtmlBody = mark };
@@ -598,6 +601,7 @@ public class AgentErasureOrphanTests
         Note("ClientComments", comment.Id); Note("ClientFollowUps", followUp.Id); Note("ClientLifeEvents", lifeEvent.Id);
         Note("PortalMessages", message.Id); Note("PortalDocuments", portalDocument.Id); Note("PortalAppointmentRequests", appointment.Id);
         Note("ClientDocumentRequests", documentRequest.Id); Note("ClientDocumentRequestItems", documentRequest.Items.First().Id); Note("DocumentRequestTemplates", documentList.Id);
+        Note("MeetingTypes", meetingType.Id); Note("Bookings", booking.Id);
         Note("DidYouKnowEmailQueueItems", queued.Id);
         Note("NewsLetters", newsletter.Id); Note("NewsLetterArticles", newsletterArticle.Id); Note("NewsLetterSends", newsletterSend.Id);
         Note("NewsLetterRecipients", newsletterRecipient.Id);

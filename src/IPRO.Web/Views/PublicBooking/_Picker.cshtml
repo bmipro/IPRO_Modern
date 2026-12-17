@@ -1,0 +1,101 @@
+@model IPRO.Web.Models.BookingPickerModel
+@* 658: picking a time, shared by the public page, the client portal and a meeting being moved. Links and one form. *@
+@if (Model.Problems.Count > 0)
+{
+  <div class="alert alert-danger" role="alert">
+    @if (Model.Problems.Count == 1)
+    {
+      @Model.Problems[0]
+    }
+    else
+    {
+      <ul class="mb-0">@foreach (var problem in Model.Problems) { <li>@problem</li> }</ul>
+    }
+  </div>
+}
+
+@if (Model.Moving == null)
+{
+  <h2 class="h5 fw-bold">1. What kind of meeting?</h2>
+  <div class="d-grid gap-2 mb-4">
+    @foreach (var kind in Model.Kinds)
+    {
+      var chosen = kind.Id == Model.Kind?.Id;
+      <a class="btn text-start @(chosen ? "btn-primary" : "btn-outline-primary")" href="@Model.Address?kind=@kind.Id" aria-current="@(chosen ? "true" : null)">
+        <span class="fw-semibold">@kind.Name</span>
+        <span class="d-block small">@kind.Minutes minutes@(kind.Place.Length > 0 ? " - " + kind.Place : "")</span>
+      </a>
+    }
+  </div>
+}
+
+@if (Model.Kind != null)
+{
+  <h2 class="h5 fw-bold" id="times">@(Model.Moving == null ? "2. Pick a time" : "Pick a new time")</h2>
+  @if (Model.CannotCheck)
+  {
+    <div class="alert alert-warning" role="alert">We can't check the calendar right now. Please try again in a few minutes@(Model.Phone.Length > 0 ? $", or call {Model.Phone}" : "").</div>
+  }
+  else if (Model.Days.Count == 0)
+  {
+    <div class="alert alert-info">There are no free times at the moment@(Model.Phone.Length > 0 ? $". Please call {Model.Phone}" : "").</div>
+  }
+  else
+  {
+    <p class="text-muted small">Times are in @Model.ZoneName.</p>
+    <div class="d-flex justify-content-between gap-2 mb-3">
+      @if (Model.Earlier is { } earlier) { <a class="btn btn-sm btn-outline-secondary" href="@Model.Link(earlier)#times">Earlier</a> } else { <span></span> }
+      @if (Model.Later is { } later) { <a class="btn btn-sm btn-outline-secondary" href="@Model.Link(later)#times">Later</a> }
+    </div>
+    @foreach (var (day, times) in Model.Days)
+    {
+      <h3 class="h6 fw-bold mt-3">@day.ToString("dddd, MMMM d")</h3>
+      <div class="d-flex flex-wrap gap-2">
+        @foreach (var time in times)
+        {
+          var picked = time == Model.Picked;
+          <a class="btn btn-sm @(picked ? "btn-primary" : "btn-outline-primary")" href="@Model.Link(null, time)#details" aria-current="@(picked ? "true" : null)" aria-label="@time.ToString("dddd, MMMM d 'at' h:mm tt")">@time.ToString("h:mm tt")</a>
+        }
+      </div>
+    }
+  }
+
+  @if (Model.Picked is { } at)
+  {
+    <div id="details" class="border-top mt-4 pt-4">
+      <h2 class="h5 fw-bold">@(Model.Moving == null ? "3. Book it" : "Move the meeting")</h2>
+      <p><strong>@Model.Kind.Name</strong>, @at.ToString("dddd, MMMM d, yyyy 'at' h:mm tt") (@Model.ZoneName)</p>
+      <form method="post" action="@Model.Address">
+        @Html.AntiForgeryToken()
+        <input type="hidden" name="At" value="@at.ToString("yyyy-MM-dd'T'HH:mm")" />
+        @if (Model.Moving == null)
+        {
+          <input type="hidden" name="Kind" value="@Model.Kind.Id" />
+          @if (!Model.ForClient)
+          {
+            <div style="position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden" aria-hidden="true"><label>Leave this field blank<input name="Website" tabindex="-1" autocomplete="off" /></label></div>
+            <div class="row g-3">
+              <div class="col-sm-6"><label class="form-label" for="b-first">First name *</label><input class="form-control" id="b-first" name="FirstName" maxlength="80" autocomplete="given-name" value="@Model.Person.FirstName" required /></div>
+              <div class="col-sm-6"><label class="form-label" for="b-last">Last name</label><input class="form-control" id="b-last" name="LastName" maxlength="80" autocomplete="family-name" value="@Model.Person.LastName" /></div>
+              <div class="col-sm-6"><label class="form-label" for="b-email">Email *</label><input class="form-control" type="email" id="b-email" name="Email" maxlength="200" autocomplete="email" value="@Model.Person.Email" required /></div>
+              <div class="col-sm-6"><label class="form-label" for="b-phone">Phone</label><input class="form-control" type="tel" id="b-phone" name="Phone" maxlength="40" autocomplete="tel" value="@Model.Person.Phone" /></div>
+            </div>
+          }
+          <div class="mt-3">
+            <label class="form-label" for="b-note">What would you like to talk about? (optional)</label>
+            <textarea class="form-control" id="b-note" name="Note" rows="3" maxlength="@IPRO.Entities.Booking.MaxNote">@Model.Person.Note</textarea>
+          </div>
+          @if (!Model.ForClient)
+          {
+            <div class="form-check mt-3">
+              <input class="form-check-input" type="checkbox" id="b-agree" name="ConsentGiven" value="true" checked="@(Model.Person.ConsentGiven ? "checked" : null)" required />
+              <label class="form-check-label" for="b-agree">I agree that @Model.BusinessName may use my information to arrange this meeting.</label>
+            </div>
+            <p class="small text-muted mt-2">We send you an email to confirm the time. It is kept for you for 30 minutes.</p>
+          }
+        }
+        <button type="submit" class="btn btn-primary mt-3">@(Model.Moving == null ? "Book this time" : "Move to this time")</button>
+      </form>
+    </div>
+  }
+}

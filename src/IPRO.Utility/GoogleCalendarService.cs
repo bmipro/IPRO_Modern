@@ -34,7 +34,15 @@ public interface IGoogleCalendarService
     Task DeleteEventOrThrowAsync(string accessToken, string calendarId, string googleEventId, CancellationToken cancellationToken) =>
         DeleteEventAsync(accessToken, calendarId, googleEventId).WaitAsync(cancellationToken);
     Task RevokeTokenAsync(string token);
+    // 658: what is taken in the calendar between two instants, asked of Google now. Events shown as Free, birthdays,
+    // working places and invitations the adviser declined take no time. Throws when Google does not answer in full: the
+    // caller must never read "could not ask" as "nothing taken". The default body is for the tests' stand-ins.
+    Task<IReadOnlyList<GoogleBusyTime>> ListBusyAsync(string accessToken, string calendarId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
 }
+
+// Start and End as GoogleCalendarEventData's: UTC instants, or the calendar dates of an all-day event (End is the day after).
+public sealed record GoogleBusyTime(string GoogleEventId, DateTime Start, DateTime End, bool IsAllDay);
 
 public class GoogleCalendarService : IGoogleCalendarService
 {
@@ -272,6 +280,39 @@ public class GoogleCalendarService : IGoogleCalendarService
         }
 
         return new GoogleEventListResult(events, nextSyncToken, false);
+    }
+
+    public async Task<IReadOnlyList<GoogleBusyTime>> ListBusyAsync(string accessToken, string calendarId, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken)
+    {
+        static string Instant(DateTime utc) => Uri.EscapeDataString(DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture));
+        var client = AuthorizedClient(accessToken);
+        var url = $"{CalendarApiBase}/calendars/{Uri.EscapeDataString(calendarId)}/events?singleEvents=true&maxResults=2500&timeMin={Instant(fromUtc)}&timeMax={Instant(toUtc)}";
+        var busy = new List<GoogleBusyTime>();
+        string? page = null;
+        do
+        {
+            using var response = await client.GetAsync(page == null ? url : $"{url}&pageToken={Uri.EscapeDataString(page)}", cancellationToken);
+            if (!response.IsSuccessStatusCode)
+                throw new HttpRequestException($"Google did not list the calendar: it answered {(int)response.StatusCode}.", null, response.StatusCode);
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            if (document.RootElement.TryGetProperty("items", out var items))
+                foreach (var item in items.EnumerateArray())
+                    if (Busy(item) is { } taken) busy.Add(taken);
+            page = document.RootElement.TryGetProperty("nextPageToken", out var next) ? next.GetString() : null;
+        } while (!string.IsNullOrEmpty(page));
+        return busy;
+    }
+
+    public static GoogleBusyTime? Busy(JsonElement item)
+    {
+        string? Text(JsonElement of, string name) => of.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        if (Text(item, "status") == "cancelled" || Text(item, "transparency") == "transparent") return null;
+        if (Text(item, "eventType") is "birthday" or "workingLocation") return null;
+        if (item.TryGetProperty("attendees", out var people) && people.ValueKind == JsonValueKind.Array
+            && people.EnumerateArray().Any(p => p.TryGetProperty("self", out var self) && self.ValueKind == JsonValueKind.True && Text(p, "responseStatus") == "declined")) return null;
+        if (ParseEventDateTime(item, "start") is not { } start) return null;
+        var end = ParseEventDateTime(item, "end")?.Value ?? (start.AllDay ? start.Value.AddDays(1) : start.Value.AddHours(1));
+        return end <= start.Value ? null : new GoogleBusyTime(Text(item, "id") ?? string.Empty, start.Value, end, start.AllDay);
     }
 
     public async Task<string> CreateEventAsync(string accessToken, string calendarId, string title, DateTime localStart, DateTime? localEnd, TimeZoneInfo zone)

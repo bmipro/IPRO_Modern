@@ -48,6 +48,8 @@ public static class ClientRecycleBin
         // 660: a document request's items, and the files that answer them (a file that answers none has no id here).
         ("ClientDocumentRequestItems", "ClientDocumentRequestId",   "ClientDocumentRequests"),
         ("PortalDocuments",           "DocumentRequestItemId",      "ClientDocumentRequestItems"),
+        // 658: a booking's calendar entry (a cancelled booking has none).
+        ("Bookings",                  "ClientFollowUpId",           "ClientFollowUps"),
     };
 
     private sealed class Snapshot

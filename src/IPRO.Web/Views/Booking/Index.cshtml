@@ -1,0 +1,152 @@
+@using IPRO.Entities
+@model IPRO.Web.Controllers.BookingController.ScreenModel
+@{
+    ViewData["Title"] = "Online Booking";
+    var form = Model.Form;
+}
+
+<h2 class="fw-bold mb-1"><i class="fas fa-calendar-plus me-2 text-primary" aria-hidden="true"></i>Online Booking</h2>
+<p class="text-muted">Clients and website visitors pick a free time in your calendar. You get an email for each meeting, and it goes on your calendar.</p>
+
+@if (Model.Address != null)
+{
+  <div class="card border-0 shadow-sm mb-4">
+    <div class="card-body">
+      <h3 class="h6 fw-bold">Your booking page</h3>
+      <p class="mb-2">Share this address, or use it for a button on your website. Clients also find it in their portal under Appointments.</p>
+      <div class="d-flex flex-wrap gap-2">
+        <input class="form-control" style="max-width:560px" id="booking-address" readonly value="@Model.Address" aria-label="Your booking page's address" />
+        <a class="btn btn-outline-primary" href="@Model.Address" target="_blank" rel="noopener">Open<span class="visually-hidden"> your booking page in a new tab</span></a>
+      </div>
+    </div>
+  </div>
+}
+@if (!Model.GoogleConnected)
+{
+  <div class="alert alert-warning">
+    <strong>Google Calendar is not connected.</strong> iPro only knows about the meetings in iPro, so people could book a time when you are busy elsewhere.
+    <a href="/Account/Profile">Connect it on your Profile</a>.
+  </div>
+}
+
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="card border-0 shadow-sm">
+      <div class="card-body p-4">
+        <form asp-action="Save" method="post">
+          @Html.AntiForgeryToken()
+          <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+          <div class="form-check form-switch mb-4">
+            <input class="form-check-input" type="checkbox" role="switch" id="booking-on" name="IsOn" value="true" checked="@(form.IsOn ? "checked" : null)" />
+            <label class="form-check-label fw-semibold" for="booking-on">Let people book a time with me</label>
+          </div>
+
+          <h3 class="h6 fw-bold">When you take meetings</h3>
+          <p class="text-muted small">Leave a day empty to take none. The second pair is for after a break. Times are in @IPRO.Web.Infrastructure.BookingEmails.ZoneName(Model.TimeZone), from your Profile.</p>
+          @for (var i = 0; i < form.Days.Count; i++)
+          {
+            var row = form.Days[i];
+            var name = ((DayOfWeek)row.Day).ToString();
+            <fieldset class="mb-3">
+              <legend class="float-none fw-semibold mb-1" style="font-size:1rem">@name</legend>
+              <input type="hidden" name="Days[@i].Day" value="@row.Day" />
+              <div class="d-flex flex-wrap gap-2">
+                <div class="d-flex align-items-center gap-2 me-2"><input class="form-control form-control-sm" style="width:118px" type="time" name="Days[@i].From1" value="@row.From1" aria-label="@name, from" /><span>to</span><input class="form-control form-control-sm" style="width:118px" type="time" name="Days[@i].To1" value="@row.To1" aria-label="@name, to" /></div>
+                <div class="d-flex align-items-center gap-2"><input class="form-control form-control-sm" style="width:118px" type="time" name="Days[@i].From2" value="@row.From2" aria-label="@name, after a break, from" /><span>to</span><input class="form-control form-control-sm" style="width:118px" type="time" name="Days[@i].To2" value="@row.To2" aria-label="@name, after a break, to" /></div>
+              </div>
+            </fieldset>
+          }
+
+          <h3 class="h6 fw-bold mt-4">Rules</h3>
+          <div class="row g-3">
+            <div class="col-sm-6"><label class="form-label" for="b-notice">Shortest notice, in hours</label><input class="form-control" type="number" min="0" max="336" id="b-notice" name="NoticeHours" value="@form.NoticeHours" required /></div>
+            <div class="col-sm-6"><label class="form-label" for="b-ahead">How many days ahead</label><input class="form-control" type="number" min="1" max="180" id="b-ahead" name="DaysAhead" value="@form.DaysAhead" required /></div>
+            <div class="col-sm-6"><label class="form-label" for="b-gap">Minutes free between meetings</label><input class="form-control" type="number" min="0" max="120" id="b-gap" name="GapMinutes" value="@form.GapMinutes" required /></div>
+            <div class="col-sm-6"><label class="form-label" for="b-most">Most booked meetings a day (optional)</label><input class="form-control" type="number" min="1" max="50" id="b-most" name="MaxPerDay" value="@form.MaxPerDay" /></div>
+            <div class="col-12">
+              <label class="form-label" for="b-off">Days off (optional)</label>
+              <textarea class="form-control" id="b-off" name="DaysOff" rows="3" aria-describedby="b-off-help">@form.DaysOff</textarea>
+              <div class="form-text" id="b-off-help">One date a line, like 2026-12-25. An all-day event shown as Busy in Google blocks its day too.</div>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary mt-4">Save</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card border-0 shadow-sm mb-4">
+      <div class="card-body">
+        <h3 class="h6 fw-bold">Kinds of meeting</h3>
+        @if (Model.Kinds.Count == 0)
+        {
+          <p class="text-muted">None yet. Add one below, such as a 30-minute phone call.</p>
+        }
+        @foreach (var kind in Model.Kinds)
+        {
+          <details class="border rounded p-3 mb-2">
+            <summary><strong>@kind.Name</strong>, @kind.Minutes minutes@(kind.Place.Length > 0 ? ", " + kind.Place : "")</summary>
+            <form asp-action="SaveKind" method="post" class="mt-3">
+              @Html.AntiForgeryToken()
+              <input type="hidden" name="Id" value="@kind.Id" />
+              <label class="form-label" for="k-name-@kind.Id">Name</label>
+              <input class="form-control mb-2" id="k-name-@kind.Id" name="Name" maxlength="@MeetingType.MaxName" value="@kind.Name" required />
+              <label class="form-label" for="k-min-@kind.Id">Length</label>
+              <select class="form-select mb-2" id="k-min-@kind.Id" name="Minutes">
+                @foreach (var minutes in MeetingType.Lengths) { <option value="@minutes" selected="@(minutes == kind.Minutes)">@minutes minutes</option> }
+              </select>
+              <label class="form-label" for="k-place-@kind.Id">Where</label>
+              <input class="form-control mb-3" id="k-place-@kind.Id" name="Place" maxlength="@MeetingType.MaxPlace" value="@kind.Place" />
+              <button type="submit" class="btn btn-sm btn-primary">Save</button>
+            </form>
+            <form asp-action="DeleteKind" method="post" class="mt-2">
+              @Html.AntiForgeryToken()
+              <input type="hidden" name="id" value="@kind.Id" />
+              <button type="submit" class="btn btn-sm btn-outline-danger js-confirm-submit" data-confirm-message="Remove @kind.Name? Meetings already booked are not changed.">Remove</button>
+            </form>
+          </details>
+        }
+        @if (Model.Kinds.Count < MeetingType.MaxPerAdviser)
+        {
+          <form asp-action="SaveKind" method="post" class="border-top pt-3 mt-3">
+            @Html.AntiForgeryToken()
+            <label class="form-label" for="k-name">Name</label>
+            <input class="form-control mb-2" id="k-name" name="Name" maxlength="@MeetingType.MaxName" placeholder="Phone call" required />
+            <label class="form-label" for="k-min">Length</label>
+            <select class="form-select mb-2" id="k-min" name="Minutes">
+              @foreach (var minutes in MeetingType.Lengths) { <option value="@minutes" selected="@(minutes == 30)">@minutes minutes</option> }
+            </select>
+            <label class="form-label" for="k-place">Where</label>
+            <input class="form-control mb-3" id="k-place" name="Place" maxlength="@MeetingType.MaxPlace" placeholder="I will call you, our office address, or a video link" />
+            <button type="submit" class="btn btn-sm btn-outline-primary">Add this kind of meeting</button>
+          </form>
+        }
+      </div>
+    </div>
+
+    <div class="card border-0 shadow-sm">
+      <div class="card-body">
+        <h3 class="h6 fw-bold">Booked meetings</h3>
+        @if (Model.Upcoming.Count == 0)
+        {
+          <p class="text-muted mb-0">None coming up.</p>
+        }
+        @foreach (var booking in Model.Upcoming)
+        {
+          <div class="d-flex justify-content-between align-items-start gap-2 border-top py-2">
+            <div class="text-break">
+              <a class="fw-semibold" href="/portal/Clients/Details/@booking.ClientId">@booking.FirstName @booking.LastName</a>
+              <div class="small">@booking.StartsAt.ToString("ddd, MMM d 'at' h:mm tt"), @booking.MeetingName</div>
+            </div>
+            <form asp-action="Cancel" method="post">
+              @Html.AntiForgeryToken()
+              <input type="hidden" name="id" value="@booking.Id" />
+              <button type="submit" class="btn btn-sm btn-outline-danger js-confirm-submit" data-confirm-message="Cancel this meeting? @booking.FirstName is emailed that it is cancelled.">Cancel<span class="visually-hidden"> the meeting with @booking.FirstName @booking.LastName</span></button>
+            </form>
+          </div>
+        }
+      </div>
+    </div>
+  </div>
+</div>

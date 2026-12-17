@@ -28,6 +28,7 @@ Follow-ups can be added, completed and deleted. A due date cannot be edited once
 ## Follow-ups the Platform Creates for You
 
 - Scheduling a client's appointment request from **Portal Requests** creates a follow-up titled "Appointment: client name".
+- A meeting booked through **Online Booking** creates one titled with the kind of meeting and the person's name. Deleting it, here or in Google, cancels the meeting and emails the person.
 - Life-event reminders (renewals, anniversaries, birthdays) create follow-ups ahead of the date, on the packages that include them.
 
 ## Connect Google Calendar

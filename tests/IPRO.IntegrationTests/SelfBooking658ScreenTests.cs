@@ -1,0 +1,170 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Security.Claims;
+using System.Threading.Tasks;
+using IPRO.DataAccess;
+using IPRO.Entities;
+using IPRO.Web.Controllers;
+using IPRO.Web.Infrastructure;
+using IPRO.Web.Models;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
+using Xunit;
+
+namespace IPRO.IntegrationTests;
+
+// TODO 658: the screens of online booking: whose they are, and what a stranger can make them do.
+public class SelfBooking658ScreenTests
+{
+    private static readonly IDataProtectionProvider Protection = new EphemeralDataProtectionProvider();
+
+    [Fact]
+    public async Task One_adviser_cannot_touch_anothers_meetings_or_kinds()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var (_, kindId, _) = await SeedAsync(testDb, "s658");
+        var (otherId, _, _) = await SeedAsync(testDb, "t658");
+        var owner = await db.MeetingTypes.Where(t => t.Id == kindId).Select(t => t.AgentUserId).SingleAsync();
+        var booking = new Booking { LinkKey = BookingDesk.NewPublicKey(), AgentUserId = owner, MeetingName = "Private", Minutes = 30, StartsAt = DateTime.UtcNow.AddDays(9), Status = BookingStatus.Booked, FirstName = "Ann", Email = "ann@example.test" };
+        db.Add(booking);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        var email = new TestEmailRecorder();
+        Assert.IsType<NotFoundResult>(await Adviser(db, email, otherId).Cancel(booking.Id));
+        Assert.IsType<NotFoundResult>(await Adviser(db, email, otherId).DeleteKind(kindId));
+        Assert.IsType<NotFoundResult>(await Adviser(db, email, otherId).SaveKind(new BookingController.KindForm { Id = kindId, Name = "Mine", Minutes = 30 }));
+        var screen = Assert.IsType<BookingController.ScreenModel>(Assert.IsType<ViewResult>(await Adviser(db, email, otherId).Index()).Model);
+        Assert.Empty(screen.Upcoming);
+        db.ChangeTracker.Clear();
+        Assert.Equal(BookingStatus.Booked, (await db.Bookings.AsNoTracking().SingleAsync()).Status);
+        Assert.Equal("Call", await db.MeetingTypes.Where(t => t.Id == kindId).Select(t => t.Name).SingleAsync());
+        Assert.Empty(email.Sent);
+    }
+
+    [Fact]
+    public async Task Hours_that_make_no_sense_are_refused_and_nothing_is_saved()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var (agentId, _, _) = await SeedAsync(testDb, "u658");
+        var before = await db.BookingSettings.AsNoTracking().SingleAsync();
+        foreach (var form in new[]
+        {
+            Form(d => d.Days[0].To1 = null), Form(d => d.Days[0].To1 = "08:00"), Form(d => d.DaysOff = "Christmas"),
+            Form(d => d.NoticeHours = -1), Form(d => d.DaysAhead = 999), Form(d => d.Days.Clear()), Form(d => d.MaxPerDay = 0)
+        })
+            Assert.IsType<ViewResult>(await Adviser(db, new TestEmailRecorder(), agentId).Save(form));
+        db.ChangeTracker.Clear();
+        Assert.Equal(before.UpdatedAt, (await db.BookingSettings.AsNoTracking().SingleAsync()).UpdatedAt);
+        Assert.IsType<RedirectToActionResult>(await Adviser(db, new TestEmailRecorder(), agentId).Save(Form(_ => { })));
+        db.ChangeTracker.Clear();
+        var after = await db.BookingSettings.AsNoTracking().SingleAsync();
+        Assert.Equal(("1=09:00-12:00", before.PublicKey), (after.WeeklyHours, after.PublicKey));   // the shared address stays the same
+    }
+
+    [Fact]
+    public async Task A_stranger_cannot_use_the_page_to_mail_links_or_the_same_person_over_and_over()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var (agentId, kindId, key) = await SeedAsync(testDb, "v658");
+        var email = new TestEmailRecorder();
+        var cache = new MemoryCache(new MemoryCacheOptions());
+        var desk = Desk(db, email);
+        var times = (await desk.TimesAsync((await desk.OpenAsync(agentId))!, 30, DateTime.UtcNow))!;
+        BookingPersonForm Person(int i, string name = "Vera", string mail = "vera@example.test") => new()
+        {
+            Kind = kindId, At = times[i * 4].ToString("yyyy-MM-dd'T'HH:mm"), FirstName = name, Email = mail, ConsentGiven = true
+        };
+        foreach (var name in new[] { "https://bad.example", "www.bad.example", "a@b.example", " " })
+            Assert.NotEmpty(((BookingPickerModel)Assert.IsType<ViewResult>(await Public(db, desk, cache).Book(key, Person(0, name))).Model!).Problems);
+        var trap = Person(0);
+        trap.Website = "filled by a script";
+        await Public(db, desk, cache).Book(key, trap);
+        Assert.Equal((0, 0), (await db.Bookings.CountAsync(), email.Sent.Count));
+
+        for (var i = 0; i < 6; i++)
+        {
+            await Public(db, desk, cache, visitor: $"203.0.113.{i + 1}").Book(key, Person(i));
+            await db.Bookings.ExecuteUpdateAsync(s => s.SetProperty(b => b.HeldUntil, (DateTime?)DateTime.UtcNow.AddMinutes(-1)));   // half an hour goes by
+        }
+        Assert.Equal(PublicBookingController.EmailsPerMailboxADay, email.Sent.Count);
+
+        var anotherVisitor = 0;
+        for (var i = 0; i < 8; i++)
+        {
+            await Public(db, desk, cache, visitor: "203.0.113.99").Book(key, Person(i + 8, mail: $"person{i}@example.test"));
+            anotherVisitor = email.Sent.Count - PublicBookingController.EmailsPerMailboxADay;
+        }
+        Assert.Equal(PublicBookingController.HoldsPerVisitorADay, anotherVisitor);
+    }
+
+    [Fact]
+    public async Task A_dead_or_made_up_address_says_so_and_names_nobody()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var desk = Desk(db, new TestEmailRecorder());
+        var page = Public(db, desk, new MemoryCache(new MemoryCacheOptions()));
+        Assert.Equal("~/Views/PublicBooking/Message.cshtml", Assert.IsType<ViewResult>(await page.Book(new string('a', 24), null, null, null)).ViewName);
+        Assert.Equal("~/Views/PublicBooking/Message.cshtml", Assert.IsType<ViewResult>(await page.Manage("made-up")).ViewName);
+        Assert.Equal(404, page.Response.StatusCode);
+    }
+
+    // ---- set-up ------------------------------------------------------------------------------------
+
+    private static BookingController.SettingsForm Form(Action<BookingController.SettingsForm> change)
+    {
+        var form = new BookingController.SettingsForm { IsOn = true, Days = { new BookingController.DayRow { Day = 1, From1 = "09:00", To1 = "12:00" } } };
+        change(form);
+        return form;
+    }
+
+    private static async Task<(int AgentId, int KindId, string Key)> SeedAsync(TestDatabase testDb, string name)
+    {
+        var agentId = await Lock583.SeedAgentAsync(testDb, name, $"{name}@example.test");
+        await using var db = testDb.CreateContext();
+        var kind = new MeetingType { AgentUserId = agentId, Name = "Call", Minutes = 30 };
+        var settings = new BookingSettings { AgentUserId = agentId, IsOn = true, PublicKey = BookingDesk.NewPublicKey(), GapMinutes = 0 };
+        db.AddRange(kind, settings);
+        await db.SaveChangesAsync();
+        return (agentId, kind.Id, settings.PublicKey);
+    }
+
+    private static IConfiguration Configuration() =>
+        new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["App:BaseUrl"] = "https://app.example.test" }).Build();
+
+    private static BookingDesk Desk(IPRODbContext db, TestEmailRecorder email) =>
+        new(db, new PortalBatch598Tests.Plan(true), email, Configuration(), null!, Protection, NullLogger<BookingDesk>.Instance);
+
+    private static BookingController Adviser(IPRODbContext db, TestEmailRecorder email, int agentId)
+    {
+        var context = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, agentId.ToString()) }, "test")) };
+        return new BookingController(db, new PortalBatch598Tests.Plan(true), Configuration(), Desk(db, email))
+        {
+            ControllerContext = new ControllerContext { HttpContext = context }, TempData = new TempDataDictionary(context, new NoTempData())
+        };
+    }
+
+    private static PublicBookingController Public(IPRODbContext db, BookingDesk desk, IMemoryCache cache, string visitor = "203.0.113.200")
+    {
+        var context = new DefaultHttpContext();
+        context.Connection.RemoteIpAddress = System.Net.IPAddress.Parse(visitor);
+        return new PublicBookingController(db, desk, cache) { ControllerContext = new ControllerContext { HttpContext = context } };
+    }
+
+    private sealed class NoTempData : ITempDataProvider
+    {
+        public IDictionary<string, object> LoadTempData(HttpContext context) => new Dictionary<string, object>();
+        public void SaveTempData(HttpContext context, IDictionary<string, object> values) { }
+    }
+}

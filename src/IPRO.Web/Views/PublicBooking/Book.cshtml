@@ -1,0 +1,11 @@
+@model IPRO.Web.Models.BookingPickerModel
+@{
+    Layout = "~/Views/PublicBooking/_PublicShell.cshtml";
+    ViewData["Title"] = (Model.Moving == null ? "Book a meeting with " : "Move your meeting with ") + Model.BusinessName;
+}
+<h1 class="h3 fw-bold mb-4">@ViewData["Title"]</h1>
+@if (Model.Moving is { } moving)
+{
+  <p>Your meeting is now on <strong>@moving.StartsAt.ToString("dddd, MMMM d, yyyy 'at' h:mm tt")</strong>. It stays there until you move it.</p>
+}
+<partial name="~/Views/PublicBooking/_Picker.cshtml" model="Model" />

@@ -40,6 +40,7 @@ public static class SchemaIntegrityReporter
         // migration-recovery work (TODO 425/427); never grow it silently.
         "AgentDomains->AgentUsers",
         "AgentDomains->AgentWebsites",
+        "BookingSettings->AgentUsers",
         "ClientInvoiceLineItems->ClientInvoices",
         "ClientInvoices->AgentUsers",
         "ClientDocumentRequestItems->ClientDocumentRequests",
