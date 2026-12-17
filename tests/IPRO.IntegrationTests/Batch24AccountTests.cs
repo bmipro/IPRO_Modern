@@ -390,7 +390,7 @@ public class Batch24AccountTests
     {
         nameof(AzureEmailEventsController), nameof(BuilderApiController), nameof(ClientDocumentController), nameof(ClientPortalAccountController),
         nameof(EmailPreferencesController), nameof(EmailTrackingController), nameof(ErrorController), nameof(HomeController), nameof(MediaController),
-        nameof(PaymentsWebhookController), nameof(PollVoteController), nameof(PreviewController), nameof(PublicWebsiteController),
+        nameof(PaymentsWebhookController), nameof(PollVoteController), nameof(PreviewController), nameof(PublicBookingController), nameof(PublicWebsiteController),
         nameof(SesEmailEventsController), nameof(TestimonialRequestController)
     };
 

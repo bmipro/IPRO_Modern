@@ -7,6 +7,7 @@ using IPRO.Entities;
 using IPRO.Utility;
 using IPRO.Web.Infrastructure;
 using IPRO.Web.Models;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -17,6 +18,7 @@ namespace IPRO.Web.Controllers;
 // 658: the booking page anybody can open (an adviser's visitors), and the page behind the link in a booking's emails.
 // Under /PublicWebsite, which every adviser's own address already answers. It shows free times and nothing about what
 // fills the others. Opening a page never changes anything; only a button does.
+[AllowAnonymous]
 public class PublicBookingController : Controller
 {
     public const int HoldsPerVisitorADay = 5;
