@@ -240,8 +240,8 @@ What a push to `main` starts (`.github/workflows/`):
 - `staging.yml` builds the commit and deploys it to the two staging apps (`ipro-staging-web`,
   `ipro-staging-admin`), then waits until each one answers `/health/version` with that commit. Staging has its
   own database and storage, sends email only to test addresses and takes only PayPal sandbox money.
-- `tests.yml` ("Tests") runs the whole test suite on GitHub for that commit. Staging does not wait for it; a
-  production release does.
+- `tests.yml` ("Tests") runs the whole test suite on GitHub for that commit, in four parts at the same time
+  (`ops/Run-TestPart.ps1`); all four must pass. Staging does not wait for it; a production release does.
 
 ### The release, step by step
 

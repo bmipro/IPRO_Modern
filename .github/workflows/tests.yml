@@ -7,6 +7,10 @@ name: Tests (the full integration suite, on GitHub)
 # Windows, like the work PC: the accessibility tests drive headless Edge, and source-pin tests read the
 # files with the line endings a Windows checkout gives. MySQL is the same portable 8.0.44 the work PC runs,
 # checked against the work PC's own mysqld.exe before it is started.
+#
+# Four parts at the same time since 2026-12-17: in one piece the suite passed the 3-hour limit and GitHub stopped
+# it. ops/Run-TestPart.ps1 divides the test classes; the run succeeds only when every part does, and a part only
+# when every test listed for it passed. fail-fast stays off: one failed part must not hide the others' results.
 on:
   push:
     branches:
@@ -18,7 +22,11 @@ concurrency:
 jobs:
   tests:
     runs-on: windows-latest
-    timeout-minutes: 180
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     permissions:
       contents: read
     env:
@@ -80,11 +88,12 @@ jobs:
       - name: Build
         run: dotnet build IPRO.sln --no-restore -nologo
       - name: Run the tests
-        run: dotnet test tests/IPRO.IntegrationTests --no-build -nologo --logger "trx;LogFileName=tests.trx" --results-directory TestResults
+        shell: pwsh
+        run: ./ops/Run-TestPart.ps1 -Part ${{ matrix.part }} -Parts ${{ strategy.job-total }}
       - name: Keep the results of a failed run
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: test-results
+          name: test-results-${{ matrix.part }}
           path: TestResults
           retention-days: 14
