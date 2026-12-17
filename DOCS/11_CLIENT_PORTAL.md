@@ -93,8 +93,8 @@ You are emailed about each meeting booked, moved or cancelled by somebody else, 
 
 To change a booked meeting yourself:
 
-- **Move it** in Google Calendar. It moves here too, and the person is emailed the new time.
-- **Cancel it** under **Booked meetings** on the Online Booking page, or delete it on the client's Details page or in Google. The person is emailed. A client with a meeting coming up can't be deleted until it is cancelled. Deleting a meeting that has already taken place emails nobody.
+- **Move it** under **Booked meetings** on the Online Booking page: press **Move**, pick a free time and press **Move to this time**. With Google Calendar connected you can also move it there. Either way the person is emailed the new time. The 24 hours are for them, not for you: you can move a meeting until it starts.
+- **Cancel it** under **Booked meetings** on the Online Booking page, or delete it on the client's Details page or in Google. The person is emailed, with a button to pick another time while your online booking is on. A client with a meeting coming up can't be deleted until it is cancelled. Deleting a meeting that has already taken place emails nobody.
 
 ## Document Requests
 

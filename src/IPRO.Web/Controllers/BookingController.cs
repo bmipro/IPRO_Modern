@@ -180,6 +180,46 @@ public class BookingController : Controller
         return RedirectToAction(nameof(Index));
     }
 
+    // 773: the adviser moves a booked meeting to another of their free times, and the person is emailed.
+    [HttpGet]
+    public async Task<IActionResult> Move(int id, string? from, string? at)
+    {
+        if (await GateAsync() is { } gate) return gate;
+        var booking = await _db.Bookings.AsNoTracking().FirstOrDefaultAsync(b => b.Id == id && b.AgentUserId == AgentId);
+        if (booking == null || await _desk.ForAdviserAsync(AgentId) is not { } page) return NotFound();
+        return await MoveViewAsync(page, booking, from, at, null);
+    }
+
+    [HttpPost, ActionName("Move"), ValidateAntiForgeryToken]
+    public async Task<IActionResult> MoveTo(int id, string? at)
+    {
+        if (await GateAsync() is { } gate) return gate;
+        var booking = await _db.Bookings.FirstOrDefaultAsync(b => b.Id == id && b.AgentUserId == AgentId);
+        if (booking == null || await _desk.ForAdviserAsync(AgentId) is not { } page) return NotFound();
+        if (BookingPicker.Time(at) is not { } startsAt) return await MoveViewAsync(page, booking, null, null, "Please pick a time.");
+        var same = booking.StartsAt == startsAt;
+        var outcome = await _desk.MoveAsync(booking, startsAt, DateTime.UtcNow, byPerson: false);
+        if (outcome.Problem != null) return await MoveViewAsync(page, booking, null, null, outcome.Problem);
+        var when = BookingEmails.Day(startsAt);
+        if (same) TempData["Success"] = $"The meeting is already on {when}, so nothing was changed.";
+        else if (outcome.EmailSent) TempData["Success"] = $"Meeting moved to {when}. {booking.FirstName} was emailed.";
+        else TempData["Warning"] = $"Meeting moved to {when}, but {booking.FirstName} could not be emailed. Please let them know another way.";
+        return RedirectToAction(nameof(Index));
+    }
+
+    private async Task<IActionResult> MoveViewAsync(BookingDesk.Page page, Booking booking, string? from, string? at, string? problem)
+    {
+        if (BookingDesk.WhyNotMove(booking, page.Adviser, byPerson: false, DateTime.UtcNow) is { } refused)
+        {
+            TempData["Error"] = refused;
+            return RedirectToAction(nameof(Index));
+        }
+        var picker = await BookingPicker.BuildMoveAsync(_desk, page, booking, $"/portal/Booking/Move/{booking.Id}", from, at, DateTime.UtcNow);
+        picker.Phone = string.Empty;   // "or call": their own number
+        if (problem != null) picker.Problems.Add(problem);
+        return View("Move", picker);
+    }
+
     private static SettingsForm FormOf(BookingSettings settings)
     {
         var week = BookingHours.Parse(settings.WeeklyHours);

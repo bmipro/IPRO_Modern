@@ -139,11 +139,14 @@
               <a class="fw-semibold" href="/portal/Clients/Details/@booking.ClientId">@booking.FirstName @booking.LastName</a>
               <div class="small">@booking.StartsAt.ToString("ddd, MMM d 'at' h:mm tt"), @booking.MeetingName</div>
             </div>
+            <div class="d-flex flex-wrap justify-content-end gap-2 flex-shrink-0">
+            <a class="btn btn-sm btn-outline-primary" href="/portal/Booking/Move/@booking.Id">Move<span class="visually-hidden"> the meeting with @booking.FirstName @booking.LastName</span></a>
             <form asp-action="Cancel" method="post">
               @Html.AntiForgeryToken()
               <input type="hidden" name="id" value="@booking.Id" />
               <button type="submit" class="btn btn-sm btn-outline-danger js-confirm-submit" data-confirm-message="Cancel this meeting? @booking.FirstName is emailed that it is cancelled.">Cancel<span class="visually-hidden"> the meeting with @booking.FirstName @booking.LastName</span></button>
             </form>
+            </div>
           </div>
         }
       </div>

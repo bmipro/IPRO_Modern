@@ -327,6 +327,80 @@ public class SelfBooking658FlowTests
         Assert.Equal(1, await db.ClientFollowUps.CountAsync());
     }
 
+    // 773: the 24 hours, the notice and the most a day are for other people; the person is told, the adviser is not.
+    [Fact]
+    public async Task The_adviser_moves_a_meeting_until_it_starts_and_only_the_person_is_told()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var (agentId, clientId, kindId) = await SeedAsync(testDb, "n773", google: true);
+        var (email, google) = (new TestEmailRecorder(), new StubGoogle());
+        var desk = Desk(db, email, google);
+        var booking = (await desk.BookAsync((await desk.OpenAsync(agentId))!, kindId, Ten, Client(clientId), null, Now)).Booking!;
+        // Marked done early, on Google, with booking switched off and one meeting a day at most.
+        await db.ClientFollowUps.ExecuteUpdateAsync(s => s.SetProperty(f => f.GoogleEventId, "ev-1").SetProperty(f => f.IsCompleted, true).SetProperty(f => f.CompletedAt, (DateTime?)Now));
+        await db.BookingSettings.ExecuteUpdateAsync(s => s.SetProperty(b => b.IsOn, false).SetProperty(b => b.MaxPerDay, (int?)1));
+        db.ChangeTracker.Clear();
+        booking = await db.Bookings.SingleAsync();
+        email.Sent.Clear();
+
+        var hourBefore = new DateTime(2027, 2, 10, 14, 0, 0, DateTimeKind.Utc);   // 9:00 a.m. in Toronto, the same day
+        var afternoon = Ten.AddHours(4);
+        Assert.Contains(afternoon, (await desk.TimesAsync((await desk.ForAdviserAsync(agentId))!, 60, hourBefore, booking))!);
+        Assert.NotNull((await desk.MoveAsync(booking, afternoon, hourBefore)).Problem);              // the person may not
+        var moved = await desk.MoveAsync(booking, afternoon, hourBefore, byPerson: false);
+        Assert.Equal((null, true), (moved.Problem, moved.EmailSent));
+        db.ChangeTracker.Clear();
+        var followUp = await db.ClientFollowUps.AsNoTracking().SingleAsync();
+        Assert.Equal((afternoon, (string?)null, false, (DateTime?)null), (followUp.DueAt, followUp.GoogleEventId, followUp.IsCompleted, followUp.CompletedAt));
+        Assert.Equal(afternoon, (await db.Bookings.AsNoTracking().SingleAsync()).StartsAt);
+        Assert.Equal(new[] { "ev-1" }, google.Deleted);
+        var letter = Assert.Single(email.Sent);
+        Assert.StartsWith("Lee Advisory: Your meeting has moved", letter.Subject);
+        Assert.Contains("It was Wednesday, February 10 at 10:00 AM", letter.Html);
+
+        // What was set for other people is still set.
+        var settings = await db.BookingSettings.AsNoTracking().SingleAsync();
+        Assert.Equal((24, (int?)1, false), (settings.NoticeHours, settings.MaxPerDay, settings.IsOn));
+
+        // Taken, outside the hours, in the past, over, or cancelled: nothing changes and nobody is told.
+        booking = await db.Bookings.SingleAsync();
+        google.Busy.Add(new GoogleBusyTime("dentist", new DateTime(2027, 2, 11, 15, 0, 0), new DateTime(2027, 2, 11, 16, 0, 0), false));
+        foreach (var wrong in new[] { Ten.AddDays(1), Ten.AddDays(1).AddHours(12), Ten.AddDays(-1) })
+            Assert.Equal(BookingDesk.TimeTaken, (await desk.MoveAsync(booking, wrong, hourBefore, byPerson: false)).Problem);
+        google.Fails = true;
+        Assert.Equal(BookingDesk.NotMoved, (await desk.MoveAsync(booking, Ten.AddDays(5), hourBefore, byPerson: false)).Problem);
+        google.Fails = false;
+        Assert.Equal(BookingDesk.AlreadyOver, (await desk.MoveAsync(booking, Ten.AddDays(5), hourBefore.AddDays(1), byPerson: false)).Problem);
+        await desk.CancelAsync(booking, byPerson: false, hourBefore);
+        Assert.Equal(BookingDesk.AlreadyCancelled, (await desk.MoveAsync(booking, Ten.AddDays(5), hourBefore, byPerson: false)).Problem);
+        Assert.Equal(2, email.Sent.Count);   // the move and the cancellation
+        Assert.Equal(afternoon, (await db.Bookings.AsNoTracking().SingleAsync()).StartsAt);
+    }
+
+    [Theory]
+    [InlineData(true, false, true)]     // the adviser cancels and can be booked: the person is shown where
+    [InlineData(false, false, false)]   // booking is off: the page would lead nowhere
+    [InlineData(true, true, false)]     // they cancelled it themselves
+    public async Task A_meeting_the_adviser_cancels_comes_with_a_way_to_book_again(bool isOn, bool byPerson, bool link)
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var (agentId, clientId, kindId) = await SeedAsync(testDb, "o773");
+        var email = new TestEmailRecorder();
+        var desk = Desk(db, email);
+        var page = (await desk.OpenAsync(agentId))!;
+        var booking = (await desk.BookAsync(page, kindId, Ten, Client(clientId), null, Now)).Booking!;
+        await db.BookingSettings.ExecuteUpdateAsync(s => s.SetProperty(b => b.IsOn, isOn));
+        email.Sent.Clear();
+        Assert.Null((await desk.CancelAsync(booking, byPerson, Now)).Problem);
+        var letter = Assert.Single(email.Sent, m => m.Subject.StartsWith("Lee Advisory: Your meeting was cancelled", StringComparison.Ordinal));
+        Assert.Equal(link, letter.Html.Contains($"/PublicWebsite/Book/{page.Settings.PublicKey}\"", StringComparison.Ordinal));
+        Assert.Equal(link, letter.Html.Contains("Pick another time", StringComparison.Ordinal));
+        Assert.Equal(!link && !byPerson, letter.Html.Contains("Please get in touch to find another time.", StringComparison.Ordinal));
+        Assert.DoesNotContain("/PublicWebsite/Booking/", letter.Html);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

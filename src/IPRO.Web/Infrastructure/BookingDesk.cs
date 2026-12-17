@@ -30,6 +30,8 @@ public sealed class BookingDesk
     public static readonly TimeSpan ChangeUntil = TimeSpan.FromHours(24);
     public static readonly TimeSpan GoogleLimit = TimeSpan.FromSeconds(10);
     public const string AlreadyOver = "This meeting has already taken place.";
+    public const string NotMoved = "We can't check the calendar right now, so nothing was changed. Please try again in a few minutes.";
+    public const string AlreadyCancelled = "This meeting is cancelled.";
     public const int HeldAtOnce = 20;              // visitors' unconfirmed times, for one adviser
     private const int DefaultFollowUpMinutes = 60;  // a timed follow-up that is not a booking, as Google shows it
     private const string CalendarLock = PublicContactLock.BookingCalendar;
@@ -85,6 +87,19 @@ public sealed class BookingDesk
         if (adviser == null || !await _entitlements.HasAccessAsync(agentId, PackageFeatureCodes.ClientPortal)) return null;
         var kinds = await _db.MeetingTypes.AsNoTracking().Where(t => t.AgentUserId == agentId).OrderBy(t => t.SortOrder).ThenBy(t => t.Id).ToListAsync();
         return kinds.Count == 0 ? null : new Page(adviser, settings, kinds);
+    }
+
+    // 773: the adviser's own page, to move a meeting already booked. It opens when booking is switched off too, and their
+    // own hours, days off and gaps count, but not the notice and the most a day they ask of other people. Null when they
+    // never set booking up.
+    public async Task<Page?> ForAdviserAsync(int agentId)
+    {
+        var settings = await _db.BookingSettings.AsNoTracking().FirstOrDefaultAsync(s => s.AgentUserId == agentId);
+        var adviser = await _db.AgentUsers.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId);
+        if (settings == null || adviser == null) return null;
+        settings.NoticeHours = 0;      // not tracked, so never saved
+        settings.MaxPerDay = null;
+        return new Page(adviser, settings, Array.Empty<MeetingType>());
     }
 
     // ---- what is free ------------------------------------------------------------------------------------
@@ -255,21 +270,30 @@ public sealed class BookingDesk
         return new(booking, null, await AfterBookedAsync(page.Adviser, booking));
     }
 
-    public async Task<Outcome> MoveAsync(Booking booking, DateTime startsAt, DateTime nowUtc)
+    // Why this meeting cannot be moved now; null when it can. The 24 hours are for the person, not for the adviser (773).
+    public static string? WhyNotMove(Booking booking, AgentUser adviser, bool byPerson, DateTime nowUtc)
     {
-        if (await OpenAsync(booking.AgentUserId) is not { } page) return new(null, NotNow);
-        if (!CanChange(booking, page.Adviser, nowUtc)) return new(null, TooLate);
+        if (byPerson) return CanChange(booking, adviser, nowUtc) ? null : TooLate;
+        if (booking.Status != BookingStatus.Booked) return AlreadyCancelled;
+        return IsOver(booking, adviser.TimeZone, nowUtc) ? AlreadyOver : null;
+    }
+
+    // `byPerson`: as in CancelAsync. The one who did not move it is told; the person always gets the new time in writing.
+    public async Task<Outcome> MoveAsync(Booking booking, DateTime startsAt, DateTime nowUtc, bool byPerson = true)
+    {
+        if (await (byPerson ? OpenAsync(booking.AgentUserId) : ForAdviserAsync(booking.AgentUserId)) is not { } page) return new(null, NotNow);
+        if (WhyNotMove(booking, page.Adviser, byPerson, nowUtc) is { } refused) return new(null, refused);
         var (first, last) = Range(page, nowUtc);
-        if (await GoogleBusyAsync(page, first, last, booking) is not { } google) return new(null, CannotCheck);
+        if (await GoogleBusyAsync(page, first, last, booking) is not { } google) return new(null, NotMoved);
 
         DateTime from;
         string? oldEvent;
         await using (var calendar = await PublicContactLock.AcquireAsync(_db, page.Adviser.Id, CalendarLock, _logger, waitSeconds: 10))
         {
-            if (!calendar.Held) return new(null, CannotCheck);
+            if (!calendar.Held) return new(null, NotMoved);
             await _db.Entry(booking).ReloadAsync();
+            if (WhyNotMove(booking, page.Adviser, byPerson, nowUtc) is { } refusedNow) return new(null, refusedNow);
             if (booking.StartsAt == startsAt) return new(booking, null, true);
-            if (!CanChange(booking, page.Adviser, nowUtc)) return new(null, TooLate);
             if (!(await FreeAsync(page, booking.Minutes, first, last, google, nowUtc, booking)).Contains(startsAt)) return new(null, TimeTaken);
             var followUp = await _db.ClientFollowUps.FirstOrDefaultAsync(f => f.Id == booking.ClientFollowUpId);
             if (followUp == null) return new(null, NotNow);
@@ -277,13 +301,15 @@ public sealed class BookingDesk
             booking.StartsAt = startsAt;
             booking.ReminderSentAt = null;
             followUp.DueAt = startsAt;
+            followUp.IsCompleted = false;       // marked done early: it is still to come, and only an open one goes to Google
+            followUp.CompletedAt = null;
             followUp.GoogleEventId = null;      // the sync writes a new event at the new time; the old one goes below
             followUp.GoogleUnlinkedAt = null;
             await _db.SaveChangesAsync();
         }
         await RemoveFromGoogleAsync(booking.AgentUserId, oldEvent);
         SyncSoon(booking.AgentUserId);
-        await BookingNotices.TellAdviserAsync(_db, _email, _configuration, page.Adviser, booking, BookingNotices.News.Moved, from, _logger);
+        if (byPerson) await BookingNotices.TellAdviserAsync(_db, _email, _configuration, page.Adviser, booking, BookingNotices.News.Moved, from, _logger);
         var result = await BookingEmails.MovedAsync(_db, _email, _configuration, page.Adviser, booking, from, Link(booking));
         return new(booking, null, result.Success);
     }
@@ -319,7 +345,9 @@ public sealed class BookingDesk
         await RemoveFromGoogleAsync(booking.AgentUserId, oldEvent);
         if (!wasBooked) return new(booking, null);
         if (byPerson) await BookingNotices.TellAdviserAsync(_db, _email, _configuration, adviser, booking, BookingNotices.News.Cancelled, null, _logger);
-        var result = await BookingEmails.CancelledAsync(_db, _email, _configuration, adviser, booking, byPerson);
+        // 773: the adviser cancelled, so the person is shown where to pick another time, if they can book now.
+        var bookAgain = byPerson ? null : (await OpenAsync(booking.AgentUserId))?.Settings.PublicKey;
+        var result = await BookingEmails.CancelledAsync(_db, _email, _configuration, adviser, booking, byPerson, bookAgain);
         return new(booking, null, result.Success);
     }
 

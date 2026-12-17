@@ -51,6 +51,57 @@ public class SelfBooking658ScreenTests
     }
 
     [Fact]
+    public async Task The_adviser_moves_their_own_meeting_and_nobody_elses()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var (ownerId, kindId, _) = await SeedAsync(testDb, "v773");
+        var (otherId, _, _) = await SeedAsync(testDb, "w773");
+        db.Clients.Add(new Client { AgentUserId = ownerId, FirstName = "Ann", LastName = "Client", Email = "ann@example.test" });
+        await db.SaveChangesAsync();
+        var clientId = await db.Clients.Select(c => c.Id).SingleAsync();
+        var email = new TestEmailRecorder();
+        var desk = Desk(db, email);
+        var page = (await desk.OpenAsync(ownerId))!;
+        var times = (await desk.TimesAsync(page, 30, DateTime.UtcNow))!;
+        var (first, last) = (times[0], times[^1]);
+        var booking = (await desk.BookAsync(page, kindId, first, new BookingDesk.Person(clientId, "Ann", "Client", "ann@example.test", ""), null, DateTime.UtcNow)).Booking!;
+        db.ChangeTracker.Clear();
+        email.Sent.Clear();
+        static string At(DateTime t) => t.ToString("yyyy-MM-dd'T'HH:mm");
+
+        Assert.IsType<NotFoundResult>(await Adviser(db, email, otherId).Move(booking.Id, null, null));
+        Assert.IsType<NotFoundResult>(await Adviser(db, email, otherId).MoveTo(booking.Id, At(last)));
+        Assert.IsType<NotFoundResult>(await Adviser(db, email, ownerId).Move(booking.Id + 999, null, null));
+        db.ChangeTracker.Clear();
+        Assert.Equal(first, (await db.Bookings.AsNoTracking().SingleAsync()).StartsAt);
+
+        var picker = Assert.IsType<BookingPickerModel>(Assert.IsType<ViewResult>(await Adviser(db, email, ownerId).Move(booking.Id, null, At(last))).Model);
+        Assert.Equal(($"/portal/Booking/Move/{booking.Id}", (DateTime?)last, ""), (picker.Address, picker.Picked, picker.Phone));
+        foreach (var wrong in new[] { null, "soon", At(last.AddDays(400)) })
+            Assert.Single(Assert.IsType<BookingPickerModel>(Assert.IsType<ViewResult>(await Adviser(db, email, ownerId).MoveTo(booking.Id, wrong)).Model).Problems);
+        Assert.Empty(email.Sent);
+
+        var adviser = Adviser(db, email, ownerId);
+        Assert.IsType<RedirectToActionResult>(await adviser.MoveTo(booking.Id, At(last)));
+        Assert.Contains("Ann was emailed", (string)adviser.TempData["Success"]!);
+        Assert.Single(email.Sent);
+        adviser = Adviser(db, email, ownerId);
+        Assert.IsType<RedirectToActionResult>(await adviser.MoveTo(booking.Id, At(last)));                // pressed twice
+        Assert.Contains("already on", (string)adviser.TempData["Success"]!);
+        Assert.Single(email.Sent);
+        db.ChangeTracker.Clear();
+        Assert.Equal(last, (await db.Bookings.AsNoTracking().SingleAsync()).StartsAt);
+
+        // Over: back to the list, with the reason.
+        await db.Bookings.ExecuteUpdateAsync(s => s.SetProperty(b => b.StartsAt, DateTime.UtcNow.AddDays(-3)));
+        db.ChangeTracker.Clear();
+        adviser = Adviser(db, email, ownerId);
+        Assert.IsType<RedirectToActionResult>(await adviser.Move(booking.Id, null, null));
+        Assert.Equal(BookingDesk.AlreadyOver, adviser.TempData["Error"]);
+    }
+
+    [Fact]
     public async Task Hours_that_make_no_sense_are_refused_and_nothing_is_saved()
     {
         await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);

@@ -1,0 +1,15 @@
+@model IPRO.Web.Models.BookingPickerModel
+@{
+    ViewData["Title"] = "Move a meeting";
+    var booking = Model.Moving!;
+    var name = $"{booking.FirstName} {booking.LastName}".Trim();
+}
+<p><a href="/portal/Booking">Back to Online Booking</a></p>
+<h2 class="fw-bold mb-3">Move the meeting with @name</h2>
+<div class="card border-0 shadow-sm">
+  <div class="card-body p-4">
+    <p><strong>@booking.MeetingName</strong> (@booking.Minutes minutes) is now on <strong>@IPRO.Web.Infrastructure.BookingEmails.Day(booking.StartsAt)</strong>. It stays there until you press <strong>Move to this time</strong>. @booking.FirstName is then emailed the new time.</p>
+    <p class="text-muted small">These are the free times in your hours on the Online Booking page. Your notice and daily limit don't apply to you.</p>
+    <partial name="~/Views/PublicBooking/_Picker.cshtml" model="Model" />
+  </div>
+</div>
