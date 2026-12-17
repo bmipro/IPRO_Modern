@@ -32,8 +32,9 @@ public static class SensitiveTelemetry
     // Referrals and Revenue): a typed client name or email went to the monitoring logs as part of the address.
     public static readonly string[] SensitiveQueryParams = { "token", "subscription_id", "secret", "s", "firstName", "lastName", "companyName", "key", "code", "state", "trialCode", "search", "t", "q" };
 
+    // 774, 658: and the calendar link's address and the link in a booking's email, each the key to what it opens.
     private static readonly Regex TokenPathSegment = new(
-        @"(?i)(/(?:invoice|testimonial)/|/t/[oc]/[^/?#\s]+/)([^/?#\s""']+)",
+        @"(?i)(/(?:invoice|testimonial)/|/PublicWebsite/(?:CalendarLink|Booking)/|/t/[oc]/[^/?#\s]+/)([^/?#\s""']+)",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     // The same names inside free text (a log line, an error message): name=value up to the next & # space or quote.

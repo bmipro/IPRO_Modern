@@ -20,8 +20,10 @@ public static class BillingGatePaths
 
     // 683 (audit 2026-11-26, W09-10): Disconnect on the (open) Profile page posts here. A lapsed account could not
     // take its Google data (tokens and copied events) out of iPro without paying: the post went to /Billing.
+    // 774: and Turn it off, for the calendar link on the same page.
     public static bool IsOwnDataWithdrawal(string? path) =>
-        path != null && path.Equals("/GoogleCalendar/Disconnect", StringComparison.OrdinalIgnoreCase);
+        path != null && (path.Equals("/GoogleCalendar/Disconnect", StringComparison.OrdinalIgnoreCase)
+            || path.Equals("/CalendarLink/Remove", StringComparison.OrdinalIgnoreCase));
 
     // Review fix (batch 23): Profile (open to a lapsed adviser) sends the email-change link; its page and its
     // confirm post must be open too, or the change can never be finished while the account is gated.

@@ -24,6 +24,7 @@ public class CalendarLink774Tests
 {
     private static readonly IDataProtectionProvider Protection = new EphemeralDataProtectionProvider();
     private static readonly DateTime Now = new(2027, 2, 8, 12, 0, 0, DateTimeKind.Utc);   // a Monday, 7 a.m. in Toronto
+    private static readonly string Long = "R\u00e9vision de fin d'ann\u00e9e avec \ud83c\udf82 g\u00e2teau, les relev\u00e9s d'imp\u00f4t et la planification de la retraite pour toute la famille";
     private static readonly DateTime Ten = new(2027, 2, 10, 10, 0, 0);                    // Wednesday, the adviser's clock
 
     [Fact]
@@ -39,6 +40,9 @@ public class CalendarLink774Tests
             new ClientFollowUp { ClientId = clientId, Title = "Birthday", DueAt = new DateTime(2027, 2, 12) },
             new ClientFollowUp { ClientId = clientId, Title = "Summer", DueAt = new DateTime(2027, 7, 5, 9, 0, 0) },
             new ClientFollowUp { ClientId = clientId, Title = "Long ago", DueAt = Ten.AddDays(-90) },
+            new ClientFollowUp { ClientId = clientId, Title = "Done early", DueAt = Ten.AddDays(2), IsCompleted = true },
+            new ClientFollowUp { ClientId = clientId, Title = "Done last week", DueAt = Ten.AddDays(-7), IsCompleted = true },
+            new ClientFollowUp { ClientId = clientId, Title = Long, DueAt = Ten.AddDays(3) },
             new ClientFollowUp { ClientId = clientId, Title = "Far ahead", DueAt = Ten.AddDays(500) },
             new ClientFollowUp { ClientId = otherClient, Title = "Not yours", DueAt = Ten });
         await db.SaveChangesAsync();
@@ -50,7 +54,13 @@ public class CalendarLink774Tests
         await links.CreateAsync(agentId, replace: false, Now);
         var text = (await links.ReadAsync(Sealed((await links.ScreenAsync(agentId)).Address!), Now))!;
         var events = text.Split("BEGIN:VEVENT").Skip(1).ToList();
-        Assert.Equal(4, events.Count);
+        Assert.Equal(6, events.Count);
+        Assert.DoesNotContain("Done early", text);          // done and still to come: gone, as from Google
+        Assert.Contains("SUMMARY:Done last week", text);
+        Assert.True(text.IndexOf("Done last week", StringComparison.Ordinal) < text.IndexOf("SUMMARY:Review", StringComparison.Ordinal), "oldest first");
+        // A long title with accents and a picture is folded: no line over 75 bytes, and unfolded it is whole.
+        Assert.All(text.Split("\r\n"), line => Assert.True(Encoding.UTF8.GetByteCount(line) <= 75, line));
+        Assert.Contains("SUMMARY:" + Long.Replace(",", "\\,") + " (Ann Client)\r\n", text.Replace("\r\n ", ""));
         var review = Assert.Single(events, e => e.Contains("SUMMARY:Review: Ann Client\r\n"));
         Assert.Contains("DTSTART:20270210T150000Z\r\nDTEND:20270210T163000Z\r\n", review);       // 10:00 in Toronto, winter, 90 minutes
         Assert.Contains("LOCATION:12 Main St\\, Toronto\r\n", review);
@@ -60,7 +70,7 @@ public class CalendarLink774Tests
         var birthday = Assert.Single(events, e => e.Contains("SUMMARY:Birthday (Ann Client)"));
         Assert.Contains("DTSTART;VALUE=DATE:20270212\r\nDTEND;VALUE=DATE:20270213\r\nTRANSP:TRANSPARENT\r\n", birthday);
         Assert.Contains("DTSTART:20270705T130000Z", Assert.Single(events, e => e.Contains("Summer")));   // summer time
-        foreach (var secret in new[] { "SECRET-NOTE", "ann-secret", "416-555", "Not yours", "Zed" }) Assert.DoesNotContain(secret, text);
+        foreach (var secret in new[] { "SECRET-NOTE", "ann-secret", "416-555", "Not yours", "Zed", "example.test", "905-555" }) Assert.DoesNotContain(secret, text);
         Assert.StartsWith("BEGIN:VCALENDAR\r\n", text);
         Assert.EndsWith("END:VCALENDAR\r\n", text);
         Assert.Equal(events.Count, text.Split("END:VEVENT").Length - 1);
@@ -74,7 +84,7 @@ public class CalendarLink774Tests
         var (agentId, _) = await SeedAsync(testDb, "c774", "Ann");
         var links = Links(db);
         Assert.Null((await links.ScreenAsync(agentId)).Address);
-        await links.CreateAsync(agentId, replace: false, Now);
+        await links.CreateAsync(agentId, replace: true, Now);    // "a new link" with none yet: makes one
         var first = (await links.ScreenAsync(agentId)).Address!;
         Assert.StartsWith("https://app.example.test/PublicWebsite/CalendarLink/", first);
         var key = await db.CalendarLinks.AsNoTracking().Select(l => l.LinkKey).SingleAsync();
@@ -133,6 +143,36 @@ public class CalendarLink774Tests
         Assert.IsType<NotFoundResult>(await phone.Feed(link));
     }
 
+    [Fact]
+    public void The_Apple_button_asks_for_the_link_securely()
+    {
+        Assert.Equal("webcals://app.iproadvisers.com/PublicWebsite/CalendarLink/abc/ipro.ics", CalendarLinks.AppleAddress("https://app.iproadvisers.com/PublicWebsite/CalendarLink/abc/ipro.ics"));
+        Assert.Equal("webcal://localhost:5100/x/ipro.ics", CalendarLinks.AppleAddress("http://localhost:5100/x/ipro.ics"));
+    }
+
+    // The card's text is read, not rendered: what each state of the plan and of Google shows.
+    [Fact]
+    public void The_card_recommends_Google_Calendar_and_a_paused_link_offers_only_Turn_it_off()
+    {
+        var card = System.IO.File.ReadAllText(System.IO.Path.Combine(Root(), "src", "IPRO.Web", "Views", "Account", "_CalendarLink.cshtml")).Replace("\r\n", "\n");
+        Assert.Contains("else if (googleIncluded)\n      {\n        <div class=\"alert alert-info small\"><strong>For the full version, use Google Calendar.</strong>", card);
+        Assert.Contains("get the free Google Calendar app", card);
+        Assert.Contains("href=\"@CalendarLinks.AppleAddress(Model.Address)\"", card);
+        Assert.DoesNotContain("\"webcal://\"", card);
+        var paused = card.IndexOf("@if (Model.Access.IsIncluded)\n          {", StringComparison.Ordinal);
+        var replace = card.IndexOf("/portal/CalendarLink/Replace", StringComparison.Ordinal);
+        var remove = card.IndexOf("/portal/CalendarLink/Remove", StringComparison.Ordinal);
+        var close = card.IndexOf("          }\n", replace, StringComparison.Ordinal);
+        Assert.True(paused > 0 && paused < replace && replace < close && close < remove, "Make a new link is inside the plan check, Turn it off outside it");
+    }
+
+    private static string Root()
+    {
+        var dir = AppContext.BaseDirectory;
+        while (dir != null && !System.IO.File.Exists(System.IO.Path.Combine(dir, "IPRO.sln"))) dir = System.IO.Path.GetDirectoryName(dir);
+        return dir!;
+    }
+
     // ---- set-up ------------------------------------------------------------------------------------
 
     private static string Sealed(string address) => Uri.UnescapeDataString(address.Split('/')[^2]);
@@ -156,7 +196,7 @@ public class CalendarLink774Tests
     {
         var agentId = await Lock583.SeedAgentAsync(testDb, name, $"{name}@example.test");
         await using var db = testDb.CreateContext();
-        var client = new Client { AgentUserId = agentId, FirstName = first, LastName = "Client", Email = $"{name}.client@example.test" };
+        var client = new Client { AgentUserId = agentId, FirstName = first, LastName = "Client", Email = $"{name}.client@example.test", Phone = "905-555-0144" };
         db.Add(client);
         await db.SaveChangesAsync();
         return (agentId, client.Id);

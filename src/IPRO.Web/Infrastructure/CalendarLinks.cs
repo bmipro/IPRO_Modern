@@ -49,6 +49,10 @@ public sealed class CalendarLinks
     public string Address(CalendarLink link) =>
         $"{PortalUrlHelper.GetAgentPortalBaseUrl(_configuration).TrimEnd('/')}{Path}/{Uri.EscapeDataString(_links.Protect(link.LinkKey))}/ipro.ics";
 
+    // What the Apple button opens: webcals asks over https, plain webcal (a local run) over http.
+    public static string AppleAddress(string address) =>
+        address.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? "webcals://" + address[8..] : "webcal://" + address[(address.IndexOf("://", StringComparison.Ordinal) + 3)..];
+
     // `replace`: a new address, and the old one stops working. Otherwise the one they have is kept.
     public async Task CreateAsync(int agentId, bool replace, DateTime nowUtc)
     {
@@ -86,17 +90,20 @@ public sealed class CalendarLinks
         await _db.CalendarLinks.Where(l => l.AgentUserId == adviser.Id && l.LinkKey == key && (l.LastReadAt == null || l.LastReadAt < noted))
             .ExecuteUpdateAsync(s => s.SetProperty(l => l.LastReadAt, (DateTime?)nowUtc));
 
-        var today = AgentLocalTime.FromUtc(nowUtc, adviser.TimeZone).Date;
+        var now = AgentLocalTime.FromUtc(nowUtc, adviser.TimeZone);
+        var today = now.Date;
         var (first, last) = (today.AddDays(-DaysBack), today.AddDays(DaysAhead));
         var entries = await (
             from f in _db.ClientFollowUps.AsNoTracking()
             where f.Client.AgentUserId == adviser.Id && f.DueAt >= first && f.DueAt < last
-            orderby f.DueAt, f.Id
+            orderby f.DueAt descending, f.Id descending   // past the most it can hold, the oldest go first
             select new
             {
-                f.Id, f.Title, f.DueAt, f.Client.FirstName, f.Client.LastName,
+                f.Id, f.Title, f.DueAt, f.IsCompleted, f.Client.FirstName, f.Client.LastName,
                 Booked = _db.Bookings.Where(b => b.ClientFollowUpId == f.Id && b.Status == BookingStatus.Booked).Select(b => new { b.Minutes, b.Place }).FirstOrDefault()
             }).Take(Most).ToListAsync();
+        // Marked done and still to come: off the phone, as it is off Google. A booked meeting stays until it is cancelled.
+        entries = entries.Where(e => !e.IsCompleted || e.Booked != null || e.DueAt < now).OrderBy(e => e.DueAt).ThenBy(e => e.Id).ToList();
         return Text(entries.Select(e => new Entry(e.Id, Title(e.Title, $"{e.FirstName} {e.LastName}".Trim()), e.DueAt, e.Booked?.Minutes ?? DefaultMinutes, e.Booked?.Place ?? "")), adviser.TimeZone, nowUtc);
     }
 

@@ -80,7 +80,7 @@ If you keep your calendar on an iPhone, a Mac or in Outlook, a private link show
 2. On an iPhone, iPad or Mac, open the same page on that device, press **Add to Apple Calendar** and then **Subscribe**.
 3. For Outlook, copy the link, then in Outlook's calendar choose **Add calendar** and **Subscribe from web**.
 
-Your booked meetings, appointments and follow-ups then show as a separate calendar called **iPro**, with the client's name and, for a meeting booked online, where it takes place. It covers the past 60 days and a little over a year ahead. Notes are not included.
+Your booked meetings, appointments and follow-ups then show as a separate calendar called **iPro**, with the client's name and, for a meeting booked online, where it takes place. It covers the past 60 days and a little over a year ahead. Notes are not included. A follow-up you mark done before its day leaves the phone; a booked meeting stays until it is cancelled.
 
 - **It is for viewing only.** Moving or deleting something there changes nothing in iPro.
 - **It does not block your busy times.** A client booking online can still pick a time when you have something else in iCloud or Outlook.

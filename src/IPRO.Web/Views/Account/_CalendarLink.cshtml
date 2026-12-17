@@ -1,3 +1,4 @@
+@using IPRO.Web.Infrastructure
 @model IPRO.Web.Infrastructure.CalendarLinks.Screen
 @* 774: the calendar link. Not shown to a team member (Profile has no model for it) or where the plan has no Calendar and no link was made. *@
 @if (Model.Access.IsIncluded || Model.Address != null)
@@ -29,21 +30,28 @@
       {
         if (!Model.Access.IsIncluded)
         {
-          <div class="alert alert-warning small">Your package no longer includes the Calendar, so this link is paused.</div>
+          <div class="alert alert-warning small">This link is paused: your account does not include the Calendar right now. You can still turn it off.</div>
         }
         <label class="form-label small fw-semibold" for="calendar-link-address">Your private link</label>
         <input class="form-control mb-2" id="calendar-link-address" readonly value="@Model.Address" />
+        @if (Model.Access.IsIncluded)
+        {
         <ul class="small mb-3">
           <li><strong>iPhone, iPad or Mac:</strong> open this page on that device and press <strong>Add to Apple Calendar</strong>, then <strong>Subscribe</strong>.</li>
           <li><strong>Outlook:</strong> copy the link, then in Outlook's calendar choose <strong>Add calendar</strong> and <strong>Subscribe from web</strong>.</li>
         </ul>
+        }
         <p class="small text-muted">@(Model.LastRead is { } read ? $"A calendar last looked at it on {read:MMMM d 'at' h:mm tt}." : "No calendar has looked at it yet.") Your phone or computer decides how often to look, so a change can take a few hours to show. Anyone with the link can see your meetings and clients' names, so don't share it.</p>
         <div class="d-flex flex-wrap gap-2">
-          <a class="btn btn-primary" href="@("webcal://" + Model.Address[(Model.Address.IndexOf("://", StringComparison.Ordinal) + 3)..])">Add to Apple Calendar</a>
+          @if (Model.Access.IsIncluded)
+          {
+          @* webcals is the secure form: plain webcal would ask for the address without encryption first. *@
+          <a class="btn btn-primary" href="@CalendarLinks.AppleAddress(Model.Address)">Add to Apple Calendar</a>
           <form action="/portal/CalendarLink/Replace" method="post">
             @Html.AntiForgeryToken()
             <button type="submit" class="btn btn-outline-secondary js-confirm-submit" data-confirm-message="Make a new link? The old one stops working, so you will need to add the new one to your phone or computer.">Make a new link</button>
           </form>
+          }
           <form action="/portal/CalendarLink/Remove" method="post">
             @Html.AntiForgeryToken()
             <button type="submit" class="btn btn-outline-danger js-confirm-submit" data-confirm-message="Turn the link off? Your phone or computer stops getting your iPro meetings.">Turn it off</button>

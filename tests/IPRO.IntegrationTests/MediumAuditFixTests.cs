@@ -136,6 +136,10 @@ public class MediumAuditFixTests
     public void Testimonial_path_tokens_are_scrubbed_including_subpaths()
     {
         Assert.Contains("/testimonial/REDACTED", Scrub("https://x.example/testimonial/tok123").Url.ToString());
+        // 774, 658: a calendar link's address and the link in a booking's email.
+        Assert.Equal("https://x.example/PublicWebsite/CalendarLink/REDACTED/ipro.ics", Scrub("https://x.example/PublicWebsite/CalendarLink/CfDJ8tok_123-x/ipro.ics").Url.ToString());
+        Assert.Equal("https://x.example/publicwebsite/booking/REDACTED/Move", Scrub("https://x.example/publicwebsite/booking/CfDJ8tok_123-x/Move").Url.ToString());
+        Assert.Equal("Overall limit reached: GET /PublicWebsite/CalendarLink/REDACTED/ipro.ics on x", IPRO.Utility.SensitiveTelemetry.ScrubText("Overall limit reached: GET /PublicWebsite/CalendarLink/CfDJ8tok/ipro.ics on x"));
         var approve = Scrub("https://x.example/invoice/tok123/approve");
         Assert.Contains("/invoice/REDACTED/approve", approve.Url.ToString());
     }

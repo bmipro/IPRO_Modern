@@ -354,6 +354,9 @@ public class Batch20StorageCalendarTests
         Assert.True(IPRO.Web.Infrastructure.BillingGatePaths.IsOwnDataWithdrawal("/GoogleCalendar/Disconnect"));
         Assert.True(IPRO.Web.Infrastructure.BillingGatePaths.IsOwnDataWithdrawal("/googlecalendar/disconnect"));
         Assert.False(IPRO.Web.Infrastructure.BillingGatePaths.IsOwnDataWithdrawal("/GoogleCalendar/Connect"));
+        Assert.True(IPRO.Web.Infrastructure.BillingGatePaths.IsOwnDataWithdrawal("/CalendarLink/Remove"));   // 774
+        Assert.False(IPRO.Web.Infrastructure.BillingGatePaths.IsOwnDataWithdrawal("/CalendarLink/Replace"));
+        Assert.False(IPRO.Web.Infrastructure.BillingGatePaths.IsOwnDataWithdrawal("/CalendarLink/Create"));
         Assert.False(IPRO.Web.Infrastructure.BillingGatePaths.IsOwnDataWithdrawal("/GoogleCalendar/Callback"));
         Assert.Contains("|| IPRO.Web.Infrastructure.BillingGatePaths.IsOwnDataWithdrawal(path);", Read("src/IPRO.Web/Infrastructure/PortalAccessGate.cs"));
     }

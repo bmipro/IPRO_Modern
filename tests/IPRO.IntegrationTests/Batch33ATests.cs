@@ -193,6 +193,7 @@ public class Batch33ATests
     [InlineData("/portal/Account/ChangePassword")]
     [InlineData("/portal/Account/ConfirmEmailChange")]
     [InlineData("/portal/GoogleCalendar/Disconnect")]
+    [InlineData("/portal/CalendarLink/Remove")]
     [InlineData("/portal/TwoStep/Setup")]
     [InlineData("/portal/Clients/ExportCsv")]
     [InlineData("/portal/ClientInvoices/Export")]
