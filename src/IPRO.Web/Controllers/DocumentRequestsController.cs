@@ -56,6 +56,10 @@ public class DocumentRequestsController : Controller
         _ => $"{request.Items.Count(i => i.Status != DocumentRequestItemStatus.Waiting)} of {request.Items.Count} answered"
     };
 
+    // 769: what came in and waits for the adviser to accept it or ask again.
+    public static int ToCheck(ClientDocumentRequest request) =>
+        request.Status == DocumentRequestStatus.Open ? request.Items.Count(i => i.Status == DocumentRequestItemStatus.Received) : 0;
+
     private async Task<IActionResult?> RequireClientPortalAccessAsync()
     {
         var access = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.ClientPortal);

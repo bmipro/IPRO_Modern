@@ -283,6 +283,36 @@ public class DocumentRequests660Tests
         Assert.Null(files["other.txt"]);
     }
 
+    // 768: the portal colour replaces .bg-primary whole, so a faded badge hid the letters on it. 769: the owner could not
+    // find the way into a request, nor see that a file waited for him.
+    [Fact]
+    public async Task The_clients_page_shows_the_initials_and_a_button_into_each_request_with_what_waits_for_the_adviser()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var (_, clientId) = await SeedAsync(testDb, "h660", activated: true);
+        var waits = await RequestAsync(db, clientId, DateTime.UtcNow, DocumentRequestItemStatus.Waiting, DocumentRequestItemStatus.Received, DocumentRequestItemStatus.Received);
+        var quiet = await RequestAsync(db, clientId, DateTime.UtcNow, DocumentRequestItemStatus.Waiting, DocumentRequestItemStatus.Accepted);
+        var closed = await RequestAsync(db, clientId, DateTime.UtcNow, DocumentRequestItemStatus.Received);
+        closed.Status = DocumentRequestStatus.Closed;
+        Assert.Equal((2, 0, 0), (DocumentRequestsController.ToCheck(waits), DocumentRequestsController.ToCheck(quiet), DocumentRequestsController.ToCheck(closed)));
+
+        var client = await db.Clients.AsNoTracking().SingleAsync(c => c.Id == clientId);
+        var html = await Accessibility.PortalScreens637Tests.RenderAsync("~/Views/Clients/Details.cshtml", $"/portal/Clients/Details/{clientId}", client,
+            new() { ["DocumentRequests"] = new System.Collections.Generic.List<ClientDocumentRequest> { waits, quiet, closed } });
+
+        Assert.Matches("bg-primary-subtle[^>]*>\\s*<span class=\"fw-bold text-primary-emphasis fs-3\">AC</span>", html);
+        foreach (var request in new[] { waits, quiet, closed })
+            Assert.Contains($"href=\"/portal/DocumentRequests/Details/{request.Id}\" aria-label=\"Open request: Papers\">Open</a>", html);
+        Assert.Contains(">2 to check</span>", html);
+        Assert.Single(Regex.Matches(html, "to check</span>"));
+        Assert.Contains("2 of 3 answered", html);
+
+        var faded = Directory.EnumerateFiles(Path.Combine(Accessibility.PublicSitePages.RepoRoot(), "src", "IPRO.Web", "Views"), "*.cshtml", SearchOption.AllDirectories)
+            .Where(f => Regex.IsMatch(File.ReadAllText(f), "bg-(primary|success|danger|warning|info) bg-opacity-")).Select(Path.GetFileName);
+        Assert.Empty(faded);
+    }
+
     // ---- set-up ------------------------------------------------------------------------------------
 
     private static async Task<(int AgentId, int ClientId)> SeedAsync(TestDatabase testDb, string name, bool activated = false)
