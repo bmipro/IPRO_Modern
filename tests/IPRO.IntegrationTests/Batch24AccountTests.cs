@@ -404,7 +404,9 @@ public class Batch24AccountTests
         "TwoStepController.Verify", "TwoStepController.SendCode",
         // Links in emails, and the providers' own calls (each checks a signature or a token itself).
         "NewsletterController.Unsubscribe", "NewsletterController.UnsubscribeNow",
-        "BillingController.Webhook"
+        "BillingController.Webhook",
+        // 774: a phone's calendar reads it with no sign-in; the sealed link is the key.
+        "CalendarLinkController.Feed"
     };
 
     // 683 (the sweeps of 2026-12-10, X02-06): every POST, PUT, PATCH and DELETE is checked by the filter Program.cs adds

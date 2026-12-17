@@ -23,6 +23,7 @@ public static class OwnerOnlyAreas
         "/Team",
         "/Payments",
         "/GoogleCalendar",
+        "/CalendarLink",   // 774: whoever holds the link reads every client meeting
         // 683 (audit 2026-11-26, W04-15): referral rewards and credit notes are the owner's billing records.
         "/ReferAFriend",
     };

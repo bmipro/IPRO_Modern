@@ -411,3 +411,7 @@
     }
   </div>
 </div>
+@if (ViewBag.CalendarLink is IPRO.Web.Infrastructure.CalendarLinks.Screen calendarLink)
+{
+  <partial name="_CalendarLink" model="calendarLink" view-data='@(new Microsoft.AspNetCore.Mvc.ViewFeatures.ViewDataDictionary(ViewData) { ["GoogleConnected"] = googleIncluded && googleConnection != null, ["GoogleIncluded"] = googleIncluded })' />
+}

@@ -37,6 +37,7 @@ public static class HelpLinks
             ["RecycleBin"] = Article("clients-followups", "Help: recently deleted clients", "recently-deleted"),
         },
         ["GoogleCalendar"] = new(StringComparer.OrdinalIgnoreCase) { ["*"] = Article("calendar", "Help: Google Calendar", "connect-google-calendar") },
+        ["CalendarLink"] = new(StringComparer.OrdinalIgnoreCase) { ["*"] = Article("calendar", "Help: the calendar link", "calendar-link-for-iphone-mac-and-outlook") },   // 774
         ["PortalMessages"] = new(StringComparer.OrdinalIgnoreCase) { ["*"] = Article("client-portal", "Help: portal messages", "portal-messages") },
         ["PortalRequests"] = new(StringComparer.OrdinalIgnoreCase) { ["*"] = Article("client-portal", "Help: portal requests", "portal-requests-appointments") },
         ["DocumentRequests"] = new(StringComparer.OrdinalIgnoreCase) { ["*"] = Article("client-portal", "Help: document requests", "document-requests") },   // 660

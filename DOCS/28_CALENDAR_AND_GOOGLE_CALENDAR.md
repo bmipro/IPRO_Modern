@@ -72,6 +72,23 @@ Google Calendar sync is part of **Platinum** and **Broker**. On another package,
 
 Move back to Platinum or Broker and the sync starts again by itself within 15 minutes, with nothing to reconnect. A suspended account is not synced either.
 
+## Calendar Link for iPhone, Mac and Outlook
+
+If you keep your calendar on an iPhone, a Mac or in Outlook, a private link shows your iPro meetings there. You find it on **My Profile**, under **See iPro on your iPhone, Mac or Outlook**.
+
+1. Click **Create my calendar link**.
+2. On an iPhone, iPad or Mac, open the same page on that device, press **Add to Apple Calendar** and then **Subscribe**.
+3. For Outlook, copy the link, then in Outlook's calendar choose **Add calendar** and **Subscribe from web**.
+
+Your booked meetings, appointments and follow-ups then show as a separate calendar called **iPro**, with the client's name and, for a meeting booked online, where it takes place. It covers the past 60 days and a little over a year ahead. Notes are not included.
+
+- **It is for viewing only.** Moving or deleting something there changes nothing in iPro.
+- **It does not block your busy times.** A client booking online can still pick a time when you have something else in iCloud or Outlook.
+- **It is not instant.** Your phone or computer decides how often to look, so a change can take a few hours to show.
+- **Keep it private.** Anyone with the link can see your meetings. **Make a new link** ends the old one, and **Turn it off** ends it altogether.
+
+**For the full version, use Google Calendar** (above): it works both ways, and online booking never offers a time you are busy in Google. On an iPhone, get the free Google Calendar app, or add your Google account to the phone's own calendar in Settings. Keep your appointments in Google, because iPro can't see the ones in iCloud or Outlook. Use Google or the link, not both, or each meeting shows twice.
+
 ## Reminders
 
 iPro emails you your follow-ups each morning, around 7 a.m. in the **Time Zone** on your Profile. One email lists the follow-ups due today and the ones overdue. It goes:

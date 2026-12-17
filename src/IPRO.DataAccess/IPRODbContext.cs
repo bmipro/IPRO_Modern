@@ -118,6 +118,7 @@ public class IPRODbContext : DbContext
     public DbSet<ClientDocumentRequestItem> ClientDocumentRequestItems => Set<ClientDocumentRequestItem>();
     public DbSet<DocumentRequestTemplate> DocumentRequestTemplates => Set<DocumentRequestTemplate>();
     public DbSet<BookingSettings> BookingSettings => Set<BookingSettings>();   // 658
+    public DbSet<CalendarLink> CalendarLinks => Set<CalendarLink>();   // 774
     public DbSet<MeetingType> MeetingTypes => Set<MeetingType>();
     public DbSet<Booking> Bookings => Set<Booking>();
     public DbSet<GoogleCalendarConnection> GoogleCalendarConnections => Set<GoogleCalendarConnection>();
@@ -778,6 +779,14 @@ public class IPRODbContext : DbContext
             e.Property(s => s.WeeklyHours).HasMaxLength(1000);
             e.HasIndex(s => s.PublicKey).IsUnique();
             e.HasOne<AgentUser>().WithOne().HasForeignKey<BookingSettings>(s => s.AgentUserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<CalendarLink>(e =>   // 774
+        {
+            e.HasKey(l => l.AgentUserId);
+            e.Property(l => l.AgentUserId).ValueGeneratedNever();
+            e.Property(l => l.LinkKey).HasMaxLength(40);
+            e.HasIndex(l => l.LinkKey).IsUnique();
+            e.HasOne<AgentUser>().WithOne().HasForeignKey<CalendarLink>(l => l.AgentUserId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<MeetingType>(e =>
         {

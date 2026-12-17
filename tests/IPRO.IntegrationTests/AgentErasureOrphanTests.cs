@@ -396,7 +396,8 @@ public class AgentErasureOrphanTests
         var bookingSettings = new BookingSettings { AgentUserId = id, PublicKey = Guid.NewGuid().ToString("N"), DaysOff = mark };
         var meetingType = new MeetingType { AgentUserId = id, Name = mark + " call" };
         var booking = new Booking { AgentUserId = id, ClientId = client.Id, MeetingName = mark, FirstName = mark, Email = mark + "@example.test", StartsAt = later, Minutes = 30, CreatedAt = day };
-        db.AddRange(comment, followUp, lifeEvent, message, portalDocument, appointment, queued, documentRequest, documentList, bookingSettings, meetingType, booking);
+        var calendarLink = new CalendarLink { AgentUserId = id, LinkKey = Guid.NewGuid().ToString("N") };
+        db.AddRange(comment, followUp, lifeEvent, message, portalDocument, appointment, queued, documentRequest, documentList, bookingSettings, meetingType, booking, calendarLink);
 
         // -- Newsletters, campaigns, polls --
         var newsletter = new NewsLetter { AgentUserId = id, Subject = mark + " news", HtmlBody = mark };

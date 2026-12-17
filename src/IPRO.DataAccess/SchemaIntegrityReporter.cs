@@ -41,6 +41,7 @@ public static class SchemaIntegrityReporter
         "AgentDomains->AgentUsers",
         "AgentDomains->AgentWebsites",
         "BookingSettings->AgentUsers",
+        "CalendarLinks->AgentUsers",
         "ClientInvoiceLineItems->ClientInvoices",
         "ClientInvoices->AgentUsers",
         "ClientDocumentRequestItems->ClientDocumentRequests",

@@ -64,6 +64,7 @@ public static class AgentDataEraser
         ("Bookings",                    "AgentUserId = @agentId"),   // 658
         ("MeetingTypes",                "AgentUserId = @agentId"),
         ("BookingSettings",             "AgentUserId = @agentId"),
+        ("CalendarLinks",               "AgentUserId = @agentId"),   // 774
         ("PortalAppointmentRequests",   "ClientId IN (SELECT Id FROM Clients WHERE AgentUserId = @agentId)"),
         // Queued but unsent "Did You Know" article emails -- scheduled mail that must not outlive the agent.
         ("DidYouKnowEmailQueueItems",   "ClientId IN (SELECT Id FROM Clients WHERE AgentUserId = @agentId)"),

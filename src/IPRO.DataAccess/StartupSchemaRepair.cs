@@ -970,6 +970,18 @@ public static class StartupSchemaRepair
         CONSTRAINT `FK_BookingSettings_AgentUsers_AgentUserId` FOREIGN KEY (`AgentUserId`) REFERENCES `AgentUsers` (`Id`) ON DELETE CASCADE
     ) CHARACTER SET=utf8mb4;");
 
+        // 774: the calendar link.
+        await db.Database.ExecuteSqlRawAsync(@"
+    CREATE TABLE IF NOT EXISTS `CalendarLinks` (
+        `AgentUserId` int NOT NULL,
+        `LinkKey` varchar(40) CHARACTER SET utf8mb4 NOT NULL,
+        `CreatedAt` datetime(6) NOT NULL,
+        `LastReadAt` datetime(6) NULL,
+        PRIMARY KEY (`AgentUserId`),
+        UNIQUE KEY `IX_CalendarLinks_LinkKey` (`LinkKey`),
+        CONSTRAINT `FK_CalendarLinks_AgentUsers_AgentUserId` FOREIGN KEY (`AgentUserId`) REFERENCES `AgentUsers` (`Id`) ON DELETE CASCADE
+    ) CHARACTER SET=utf8mb4;");
+
         await db.Database.ExecuteSqlRawAsync(@"
     CREATE TABLE IF NOT EXISTS `MeetingTypes` (
         `Id` int NOT NULL AUTO_INCREMENT,

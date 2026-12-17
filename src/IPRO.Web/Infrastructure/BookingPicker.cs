@@ -97,11 +97,11 @@ public static class BookingCalendarFile
         return string.Concat(lines.Select(l => Fold(l) + "\r\n"));
     }
 
-    private static string Escape(string text) =>
+    internal static string Escape(string text) =>
         text.Replace("\\", "\\\\").Replace(";", "\\;").Replace(",", "\\,").Replace("\r", "").Replace("\n", "\\n");
 
     // A line holds 75 bytes at most; the next begins with a space (RFC 5545, 3.1).
-    private static string Fold(string line)
+    internal static string Fold(string line)
     {
         var folded = new StringBuilder();
         var bytes = 0;

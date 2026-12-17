@@ -1,0 +1,55 @@
+@model IPRO.Web.Infrastructure.CalendarLinks.Screen
+@* 774: the calendar link. Not shown to a team member (Profile has no model for it) or where the plan has no Calendar and no link was made. *@
+@if (Model.Access.IsIncluded || Model.Address != null)
+{
+  var googleConnected = ViewData["GoogleConnected"] as bool? == true;
+  var googleIncluded = ViewData["GoogleIncluded"] as bool? == true;
+  <div class="card border-0 shadow-sm mt-4" id="calendar-link">
+    <div class="card-body p-4">
+      <h5 class="fw-bold mb-1"><i class="fas fa-calendar-day me-2 text-primary" aria-hidden="true"></i>See iPro on your iPhone, Mac or Outlook</h5>
+      <p class="text-muted small mb-3">A private link shows your booked meetings, appointments and follow-ups in the calendar you already use. It is for viewing only: you can't change a meeting there, and iPro can't see when you are busy.</p>
+
+      @if (googleConnected)
+      {
+        <div class="alert alert-info small">You are connected to Google Calendar, so you don't need this link. Add your Google account to your phone's calendar instead, or use the Google Calendar app. With both, each meeting shows twice.</div>
+      }
+      else if (googleIncluded)
+      {
+        <div class="alert alert-info small"><strong>For the full version, use Google Calendar.</strong> It works both ways, and clients can't book a time when you are busy in Google. Connect it above, then get the free Google Calendar app or add your Google account to your phone's own calendar. Keep your appointments in Google: iPro can't see the ones in iCloud or Outlook.</div>
+      }
+
+      @if (Model.Address == null)
+      {
+        <form action="/portal/CalendarLink/Create" method="post">
+          @Html.AntiForgeryToken()
+          <button type="submit" class="btn btn-outline-primary">Create my calendar link</button>
+        </form>
+      }
+      else
+      {
+        if (!Model.Access.IsIncluded)
+        {
+          <div class="alert alert-warning small">Your package no longer includes the Calendar, so this link is paused.</div>
+        }
+        <label class="form-label small fw-semibold" for="calendar-link-address">Your private link</label>
+        <input class="form-control mb-2" id="calendar-link-address" readonly value="@Model.Address" />
+        <ul class="small mb-3">
+          <li><strong>iPhone, iPad or Mac:</strong> open this page on that device and press <strong>Add to Apple Calendar</strong>, then <strong>Subscribe</strong>.</li>
+          <li><strong>Outlook:</strong> copy the link, then in Outlook's calendar choose <strong>Add calendar</strong> and <strong>Subscribe from web</strong>.</li>
+        </ul>
+        <p class="small text-muted">@(Model.LastRead is { } read ? $"A calendar last looked at it on {read:MMMM d 'at' h:mm tt}." : "No calendar has looked at it yet.") Your phone or computer decides how often to look, so a change can take a few hours to show. Anyone with the link can see your meetings and clients' names, so don't share it.</p>
+        <div class="d-flex flex-wrap gap-2">
+          <a class="btn btn-primary" href="@("webcal://" + Model.Address[(Model.Address.IndexOf("://", StringComparison.Ordinal) + 3)..])">Add to Apple Calendar</a>
+          <form action="/portal/CalendarLink/Replace" method="post">
+            @Html.AntiForgeryToken()
+            <button type="submit" class="btn btn-outline-secondary js-confirm-submit" data-confirm-message="Make a new link? The old one stops working, so you will need to add the new one to your phone or computer.">Make a new link</button>
+          </form>
+          <form action="/portal/CalendarLink/Remove" method="post">
+            @Html.AntiForgeryToken()
+            <button type="submit" class="btn btn-outline-danger js-confirm-submit" data-confirm-message="Turn the link off? Your phone or computer stops getting your iPro meetings.">Turn it off</button>
+          </form>
+        </div>
+      }
+    </div>
+  </div>
+}

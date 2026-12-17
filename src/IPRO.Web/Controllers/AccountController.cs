@@ -846,6 +846,9 @@ public class AccountController : Controller
         var package = packageId > 0 ? await _uow.BillingRules.GetByIdAsync(packageId) : null;
         LoadTimeZoneOptions();
 
+        // 774: the calendar link, for the owner's eyes: a team member is not shown the address.
+        if (!OwnerOnlyAreas.IsTeamMember(User) && HttpContext?.RequestServices?.GetService(typeof(CalendarLinks)) is CalendarLinks calendarLinks)
+            ViewBag.CalendarLink = await calendarLinks.ScreenAsync(agent.Id);
         ViewBag.GoogleCalendarAccess = await _entitlements.GetAccessAsync(agent.Id, PackageFeatureCodes.GoogleCalendarSync);
         ViewBag.GoogleCalendarConnection = await _db.GoogleCalendarConnections.FirstOrDefaultAsync(c => c.AgentUserId == agent.Id && c.IsActive);
 
