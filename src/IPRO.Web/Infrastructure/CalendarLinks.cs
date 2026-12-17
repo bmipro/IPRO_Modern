@@ -87,10 +87,10 @@ public sealed class CalendarLinks
             .ExecuteUpdateAsync(s => s.SetProperty(l => l.LastReadAt, (DateTime?)nowUtc));
 
         var today = AgentLocalTime.FromUtc(nowUtc, adviser.TimeZone).Date;
-        var (from, to) = (today.AddDays(-DaysBack), today.AddDays(DaysAhead));
+        var (first, last) = (today.AddDays(-DaysBack), today.AddDays(DaysAhead));
         var entries = await (
             from f in _db.ClientFollowUps.AsNoTracking()
-            where f.Client.AgentUserId == adviser.Id && f.DueAt >= from && f.DueAt < to
+            where f.Client.AgentUserId == adviser.Id && f.DueAt >= first && f.DueAt < last
             orderby f.DueAt, f.Id
             select new
             {
