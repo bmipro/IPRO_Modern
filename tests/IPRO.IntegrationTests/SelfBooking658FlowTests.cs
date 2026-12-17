@@ -337,34 +337,51 @@ public class SelfBooking658FlowTests
         var (email, google) = (new TestEmailRecorder(), new StubGoogle());
         var desk = Desk(db, email, google);
         var booking = (await desk.BookAsync((await desk.OpenAsync(agentId))!, kindId, Ten, Client(clientId), null, Now)).Booking!;
-        // Marked done early, on Google, with booking switched off and one meeting a day at most.
-        await db.ClientFollowUps.ExecuteUpdateAsync(s => s.SetProperty(f => f.GoogleEventId, "ev-1").SetProperty(f => f.IsCompleted, true).SetProperty(f => f.CompletedAt, (DateTime?)Now));
+        var other = (await desk.BookAsync((await desk.OpenAsync(agentId))!, kindId, Ten.AddHours(6), Client(clientId), null, Now)).Booking!;
+        var ownEntry = booking.ClientFollowUpId;
+        // Marked done early, on Google, with booking switched off and one meeting a day at most, the other one.
+        await db.ClientFollowUps.Where(f => f.Id == ownEntry).ExecuteUpdateAsync(s => s.SetProperty(f => f.GoogleEventId, "ev-1").SetProperty(f => f.IsCompleted, true).SetProperty(f => f.CompletedAt, (DateTime?)Now));
         await db.BookingSettings.ExecuteUpdateAsync(s => s.SetProperty(b => b.IsOn, false).SetProperty(b => b.MaxPerDay, (int?)1));
+        await db.Bookings.ExecuteUpdateAsync(s => s.SetProperty(b => b.ReminderSentAt, (DateTime?)Now));
         db.ChangeTracker.Clear();
-        booking = await db.Bookings.SingleAsync();
+        booking = await db.Bookings.SingleAsync(b => b.Id != other.Id);
         email.Sent.Clear();
 
         var hourBefore = new DateTime(2027, 2, 10, 14, 0, 0, DateTimeKind.Utc);   // 9:00 a.m. in Toronto, the same day
         var afternoon = Ten.AddHours(4);
         Assert.Contains(afternoon, (await desk.TimesAsync((await desk.ForAdviserAsync(agentId))!, 60, hourBefore, booking))!);
-        Assert.NotNull((await desk.MoveAsync(booking, afternoon, hourBefore)).Problem);              // the person may not
+        Assert.Equal(BookingDesk.TooLate, BookingDesk.WhyNotMove(booking, await db.AgentUsers.AsNoTracking().SingleAsync(), byPerson: true, hourBefore));   // the person may not
         var moved = await desk.MoveAsync(booking, afternoon, hourBefore, byPerson: false);
         Assert.Equal((null, true), (moved.Problem, moved.EmailSent));
         db.ChangeTracker.Clear();
-        var followUp = await db.ClientFollowUps.AsNoTracking().SingleAsync();
+        var followUp = await db.ClientFollowUps.AsNoTracking().SingleAsync(f => f.Id == ownEntry);
         Assert.Equal((afternoon, (string?)null, false, (DateTime?)null), (followUp.DueAt, followUp.GoogleEventId, followUp.IsCompleted, followUp.CompletedAt));
-        Assert.Equal(afternoon, (await db.Bookings.AsNoTracking().SingleAsync()).StartsAt);
+        Assert.Equal(afternoon, (await db.Bookings.AsNoTracking().SingleAsync(b => b.Id == booking.Id)).StartsAt);
         Assert.Equal(new[] { "ev-1" }, google.Deleted);
         var letter = Assert.Single(email.Sent);
         Assert.StartsWith("Lee Advisory: Your meeting has moved", letter.Subject);
         Assert.Contains("It was Wednesday, February 10 at 10:00 AM", letter.Html);
+
+        // That letter is the reminder: no second one minutes later. Moved well ahead, the day-before one comes again.
+        await Job(db, desk, email).RunAsync(hourBefore.AddMinutes(10));
+        Assert.Single(email.Sent);
+        db.ChangeTracker.Clear();
+        booking = await db.Bookings.SingleAsync(b => b.Id == booking.Id);
+        Assert.Null((await desk.MoveAsync(booking, Ten.AddDays(5), hourBefore, byPerson: false)).Problem);
+        await Job(db, desk, email).RunAsync(new DateTime(2027, 2, 14, 15, 30, 0, DateTimeKind.Utc));
+        Assert.StartsWith("Lee Advisory: Reminder", email.Sent[^1].Subject);
+        db.ChangeTracker.Clear();
+        booking = await db.Bookings.SingleAsync(b => b.Id == booking.Id);
+        Assert.Null((await desk.MoveAsync(booking, afternoon, hourBefore, byPerson: false)).Problem);
+        email.Sent.RemoveRange(1, email.Sent.Count - 1);
+        db.ChangeTracker.Clear();
 
         // What was set for other people is still set.
         var settings = await db.BookingSettings.AsNoTracking().SingleAsync();
         Assert.Equal((24, (int?)1, false), (settings.NoticeHours, settings.MaxPerDay, settings.IsOn));
 
         // Taken, outside the hours, in the past, over, or cancelled: nothing changes and nobody is told.
-        booking = await db.Bookings.SingleAsync();
+        booking = await db.Bookings.SingleAsync(b => b.Id == booking.Id);
         google.Busy.Add(new GoogleBusyTime("dentist", new DateTime(2027, 2, 11, 15, 0, 0), new DateTime(2027, 2, 11, 16, 0, 0), false));
         foreach (var wrong in new[] { Ten.AddDays(1), Ten.AddDays(1).AddHours(12), Ten.AddDays(-1) })
             Assert.Equal(BookingDesk.TimeTaken, (await desk.MoveAsync(booking, wrong, hourBefore, byPerson: false)).Problem);
@@ -375,7 +392,38 @@ public class SelfBooking658FlowTests
         await desk.CancelAsync(booking, byPerson: false, hourBefore);
         Assert.Equal(BookingDesk.AlreadyCancelled, (await desk.MoveAsync(booking, Ten.AddDays(5), hourBefore, byPerson: false)).Problem);
         Assert.Equal(2, email.Sent.Count);   // the move and the cancellation
-        Assert.Equal(afternoon, (await db.Bookings.AsNoTracking().SingleAsync()).StartsAt);
+        Assert.Equal(afternoon, (await db.Bookings.AsNoTracking().SingleAsync(b => b.Id == booking.Id)).StartsAt);
+    }
+
+    [Fact]
+    public async Task News_from_Google_that_is_older_than_a_move_made_here_changes_nothing()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var (agentId, clientId, kindId) = await SeedAsync(testDb, "p773", google: true);
+        var email = new TestEmailRecorder();
+        var desk = Desk(db, email);
+        var booking = (await desk.BookAsync((await desk.OpenAsync(agentId))!, kindId, Ten, Client(clientId), null, Now)).Booking!;
+        Assert.Null((await desk.MoveAsync(booking, Ten.AddDays(5), Now, byPerson: false)).Problem);
+        email.Sent.Clear();
+        db.ChangeTracker.Clear();
+        var notifier = new AppointmentMoveNotifier(db, email, Configuration(), NullLogger<AppointmentMoveNotifier>.Instance, desk);
+        var entry = booking.ClientFollowUpId!.Value;
+        await notifier.NotifyAsync(entry, Ten, Ten.AddHours(1));   // the sync's list said 11:00, and then said it was deleted
+        await notifier.NotifyRemovedAsync(entry);
+        var now = await db.Bookings.AsNoTracking().SingleAsync();
+        Assert.Equal((BookingStatus.Booked, Ten.AddDays(5)), (now.Status, now.StartsAt));
+        Assert.Empty(email.Sent);
+
+        // Moved in Google to later the same day: told once, not reminded on top.
+        var soon = DateTime.UtcNow;
+        var later = AgentLocalTime.FromUtc(soon.AddHours(6), null);
+        later = later.AddTicks(-(later.Ticks % TimeSpan.TicksPerSecond));
+        if (later.TimeOfDay == TimeSpan.Zero) later = later.AddMinutes(1);
+        await db.ClientFollowUps.ExecuteUpdateAsync(s => s.SetProperty(f => f.DueAt, later));
+        await notifier.NotifyAsync(entry, Ten.AddDays(5), later);
+        Assert.StartsWith("Lee Advisory: Your meeting has moved", Assert.Single(email.Sent).Subject);
+        Assert.NotNull((await db.Bookings.AsNoTracking().SingleAsync()).ReminderSentAt);
     }
 
     [Theory]

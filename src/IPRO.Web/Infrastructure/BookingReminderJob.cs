@@ -67,8 +67,9 @@ public class BookingReminderJob
         var away = AgentLocalTime.ToUtc(booking.StartsAt, adviser.TimeZone) - nowUtc;
         if (away > Before || away < NotAfter) return;
 
-        // Taken before the email goes: a second run at the same moment sends nothing.
-        var taken = await _db.Bookings.Where(b => b.Id == id && b.Status == BookingStatus.Booked && b.ReminderSentAt == null)
+        // Taken before the email goes: a second run at the same moment sends nothing, nor does one that read a time since moved.
+        var startsAt = booking.StartsAt;
+        var taken = await _db.Bookings.Where(b => b.Id == id && b.Status == BookingStatus.Booked && b.ReminderSentAt == null && b.StartsAt == startsAt)
             .ExecuteUpdateAsync(s => s.SetProperty(b => b.ReminderSentAt, (DateTime?)nowUtc));
         if (taken != 1 || (booking.BookedAt is { } bookedAt && nowUtc - bookedAt < JustBooked)) return;
 

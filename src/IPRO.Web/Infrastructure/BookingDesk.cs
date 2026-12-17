@@ -32,6 +32,7 @@ public sealed class BookingDesk
     public const string AlreadyOver = "This meeting has already taken place.";
     public const string NotMoved = "We can't check the calendar right now, so nothing was changed. Please try again in a few minutes.";
     public const string AlreadyCancelled = "This meeting is cancelled.";
+    public const string NoEntry = "This meeting is no longer on your calendar, so it can't be moved. Please cancel it and book a new time.";
     public const int HeldAtOnce = 20;              // visitors' unconfirmed times, for one adviser
     private const int DefaultFollowUpMinutes = 60;  // a timed follow-up that is not a booking, as Google shows it
     private const string CalendarLock = PublicContactLock.BookingCalendar;
@@ -292,14 +293,14 @@ public sealed class BookingDesk
         {
             if (!calendar.Held) return new(null, NotMoved);
             await _db.Entry(booking).ReloadAsync();
+            if (booking.Status == BookingStatus.Booked && booking.StartsAt == startsAt) return new(booking, null, true);   // pressed twice
             if (WhyNotMove(booking, page.Adviser, byPerson, nowUtc) is { } refusedNow) return new(null, refusedNow);
-            if (booking.StartsAt == startsAt) return new(booking, null, true);
             if (!(await FreeAsync(page, booking.Minutes, first, last, google, nowUtc, booking)).Contains(startsAt)) return new(null, TimeTaken);
             var followUp = await _db.ClientFollowUps.FirstOrDefaultAsync(f => f.Id == booking.ClientFollowUpId);
-            if (followUp == null) return new(null, NotNow);
+            if (followUp == null) return new(null, byPerson ? NotNow : NoEntry);
             (from, oldEvent) = (booking.StartsAt, followUp.GoogleEventId);
             booking.StartsAt = startsAt;
-            booking.ReminderSentAt = null;
+            booking.ReminderSentAt = RemindedByMove(startsAt, page.Adviser, nowUtc);
             followUp.DueAt = startsAt;
             followUp.IsCompleted = false;       // marked done early: it is still to come, and only an open one goes to Google
             followUp.CompletedAt = null;
@@ -351,16 +352,24 @@ public sealed class BookingDesk
         return new(booking, null, result.Success);
     }
 
-    // The adviser moved the meeting in Google; the sync has saved the new time on the follow-up.
+    // A move is told by email at once. When the day-before reminder would follow within hours, that email is the reminder,
+    // as a booking's is (BookingReminderJob.JustBooked): the reminder counts as sent.
+    private static DateTime? RemindedByMove(DateTime startsAt, AgentUser? adviser, DateTime nowUtc) =>
+        AgentLocalTime.ToUtc(startsAt, adviser?.TimeZone) - nowUtc < BookingReminderJob.Before + BookingReminderJob.JustBooked ? nowUtc : null;
+
+    // The adviser moved the meeting in Google; the sync has saved the new time on the follow-up. Nothing when it has been
+    // moved again since (here, by either of them): the sync works from a list it read a little earlier.
     public async Task<bool> MovedInGoogleAsync(int followUpId, DateTime movedFrom, DateTime movedTo, DateTime nowUtc)
     {
         var booking = await _db.Bookings.AsNoTracking().FirstOrDefaultAsync(b => b.ClientFollowUpId == followUpId && b.Status == BookingStatus.Booked);
         if (booking == null) return false;
-        var claimed = await _db.Bookings.Where(b => b.Id == booking.Id && b.Status == BookingStatus.Booked && b.StartsAt != movedTo)
-            .ExecuteUpdateAsync(s => s.SetProperty(b => b.StartsAt, movedTo).SetProperty(b => b.ReminderSentAt, (DateTime?)null));
+        var adviser = await _db.AgentUsers.AsNoTracking().FirstOrDefaultAsync(a => a.Id == booking.AgentUserId);
+        var reminded = RemindedByMove(movedTo, adviser, nowUtc);
+        var claimed = await _db.Bookings.Where(b => b.Id == booking.Id && b.Status == BookingStatus.Booked && b.StartsAt != movedTo
+                && _db.ClientFollowUps.Any(f => f.Id == followUpId && f.DueAt == movedTo))
+            .ExecuteUpdateAsync(s => s.SetProperty(b => b.StartsAt, movedTo).SetProperty(b => b.ReminderSentAt, reminded));
         if (claimed != 1) return true;
         booking.StartsAt = movedTo;
-        var adviser = await _db.AgentUsers.AsNoTracking().FirstOrDefaultAsync(a => a.Id == booking.AgentUserId);
         if (adviser != null && movedTo >= AgentLocalTime.FromUtc(nowUtc, adviser.TimeZone))
             await BookingEmails.MovedAsync(_db, _email, _configuration, adviser, booking, movedFrom, Link(booking));
         return true;

@@ -144,9 +144,11 @@ public class PublicBookingController : Controller
     {
         var adviser = await _db.AgentUsers.AsNoTracking().FirstOrDefaultAsync(a => a.Id == booking.AgentUserId);
         if (adviser == null) return Closed();
+        var canChange = BookingDesk.CanChange(booking, adviser, DateTime.UtcNow);
+        var canMove = canChange && await _desk.OpenAsync(booking.AgentUserId) != null;   // switched off: no times to pick from
         NoIndex();
         return View("~/Views/PublicBooking/Manage.cshtml", new BookingManageModel(booking, AdviserSender.BusinessName(adviser), adviser.Phone, adviser.Email,
-            BookingEmails.ZoneName(adviser.TimeZone), Uri.EscapeDataString(link), BookingDesk.CanChange(booking, adviser, DateTime.UtcNow), problem, done));
+            BookingEmails.ZoneName(adviser.TimeZone), Uri.EscapeDataString(link), canChange, canMove, problem, done));
     }
 
     private IActionResult Show(BookingPickerModel model)

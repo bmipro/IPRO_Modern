@@ -185,7 +185,7 @@ public class BookingController : Controller
     public async Task<IActionResult> Move(int id, string? from, string? at)
     {
         if (await GateAsync() is { } gate) return gate;
-        var booking = await _db.Bookings.AsNoTracking().FirstOrDefaultAsync(b => b.Id == id && b.AgentUserId == AgentId);
+        var booking = await _db.Bookings.AsNoTracking().FirstOrDefaultAsync(b => b.Id == id && b.AgentUserId == AgentId && b.Status != BookingStatus.Held);
         if (booking == null || await _desk.ForAdviserAsync(AgentId) is not { } page) return NotFound();
         return await MoveViewAsync(page, booking, from, at, null);
     }
@@ -194,7 +194,7 @@ public class BookingController : Controller
     public async Task<IActionResult> MoveTo(int id, string? at)
     {
         if (await GateAsync() is { } gate) return gate;
-        var booking = await _db.Bookings.FirstOrDefaultAsync(b => b.Id == id && b.AgentUserId == AgentId);
+        var booking = await _db.Bookings.FirstOrDefaultAsync(b => b.Id == id && b.AgentUserId == AgentId && b.Status != BookingStatus.Held);
         if (booking == null || await _desk.ForAdviserAsync(AgentId) is not { } page) return NotFound();
         if (BookingPicker.Time(at) is not { } startsAt) return await MoveViewAsync(page, booking, null, null, "Please pick a time.");
         var same = booking.StartsAt == startsAt;

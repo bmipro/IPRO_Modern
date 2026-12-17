@@ -33,7 +33,7 @@ else
   if (Model.CanChange)
   {
     <div class="d-flex flex-wrap gap-2">
-      <a class="btn btn-outline-primary" href="/PublicWebsite/Booking/@Model.Link/Move">Pick another time</a>
+      @if (Model.CanMove) { <a class="btn btn-outline-primary" href="/PublicWebsite/Booking/@Model.Link/Move">Pick another time</a> }
       <details>
         <summary class="btn btn-outline-danger">Cancel this meeting</summary>
         <form method="post" action="/PublicWebsite/Booking/@Model.Link/Cancel" class="mt-2">

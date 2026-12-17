@@ -44,4 +44,4 @@ public sealed class BookingPersonForm
     public string? Website { get; set; }   // hidden; a person leaves it empty
 }
 
-public sealed record BookingManageModel(Booking Booking, string BusinessName, string? Phone, string? Email, string ZoneName, string Link, bool CanChange, string? Problem, string? Done);
+public sealed record BookingManageModel(Booking Booking, string BusinessName, string? Phone, string? Email, string ZoneName, string Link, bool CanChange, bool CanMove, string? Problem, string? Done);

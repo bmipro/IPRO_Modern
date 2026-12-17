@@ -34,6 +34,8 @@ public sealed class AppointmentMoveNotifier : IAppointmentMoveNotifier
     public async Task NotifyRemovedAsync(int followUpId)
     {
         if (_bookings == null) return;
+        // Asked again now: moved here since the sync read its list, the meeting has a new event coming and is not cancelled (773).
+        if (!await _db.ClientFollowUps.AnyAsync(f => f.Id == followUpId && f.GoogleUnlinkedAt != null)) return;
         var booking = await _db.Bookings.FirstOrDefaultAsync(b => b.ClientFollowUpId == followUpId && b.Status == BookingStatus.Booked);
         if (booking != null) await _bookings.CancelAsync(booking, byPerson: false, DateTime.UtcNow);   // a meeting that is over stays as it is
     }

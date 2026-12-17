@@ -9,7 +9,7 @@
 <div class="card border-0 shadow-sm">
   <div class="card-body p-4">
     <p><strong>@booking.MeetingName</strong> (@booking.Minutes minutes) is now on <strong>@IPRO.Web.Infrastructure.BookingEmails.Day(booking.StartsAt)</strong>. It stays there until you press <strong>Move to this time</strong>. @booking.FirstName is then emailed the new time.</p>
-    <p class="text-muted small">These are the free times in your hours on the Online Booking page. Your notice and daily limit don't apply to you.</p>
+    <p class="text-muted small">These are the free times in the hours you set on the Online Booking page. Your days off, the gap between meetings and how many days ahead you allow still count. The notice and the daily limit don't apply to you.</p>
     <partial name="~/Views/PublicBooking/_Picker.cshtml" model="Model" />
   </div>
 </div>
