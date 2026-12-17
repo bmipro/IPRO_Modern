@@ -140,6 +140,21 @@ public class SelfBooking658ScreenTests
         return (agentId, kind.Id, settings.PublicKey);
     }
 
+    // The owner's first try on staging (2026-12-17): under "no-referrer" the browser sends "Origin: null" with the form, and
+    // the Microsoft sign-in in front of staging refused "Book this time" with a 403. The address itself still never leaves.
+    [Fact]
+    public async Task The_pages_send_the_sites_name_with_a_form_and_never_the_private_link()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var page = Public(db, Desk(db, new TestEmailRecorder()), cache);
+        await page.Manage("nothing");
+        Assert.Equal("strict-origin", page.Response.Headers["Referrer-Policy"].ToString());
+        var shell = Lock583.Read(@"src\IPRO.Web\Views\PublicBooking\_PublicShell.cshtml");
+        Assert.Contains("<meta name=\"referrer\" content=\"strict-origin\" />", shell);
+    }
+
     private static IConfiguration Configuration() =>
         new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["App:BaseUrl"] = "https://app.example.test" }).Build();
 

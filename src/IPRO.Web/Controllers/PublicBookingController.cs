@@ -170,7 +170,9 @@ public class PublicBookingController : Controller
     private void NoIndex()
     {
         Response.Headers["X-Robots-Tag"] = "noindex, nofollow";
-        Response.Headers["Referrer-Policy"] = "no-referrer";   // the link is the key to the booking
+        // The link is the key to the booking, so only the site's name goes along, never the address. Not "no-referrer": the
+        // browser then sends "Origin: null" with a form, and a sign-in or firewall in front of the site refuses it (403 on staging).
+        Response.Headers["Referrer-Policy"] = "strict-origin";
         Response.Headers["Cache-Control"] = "no-store";
     }
 
