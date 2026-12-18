@@ -21,6 +21,10 @@
     <main>
       @RenderBody()
     </main>
+    @if (ViewData[IPRO.Web.Controllers.PublicBookingController.WayBackKey] is string wayBack)
+    {
+      <p class="text-center mb-4"><a href="@wayBack">Back to the website</a></p>
+    }
   </div>
 </body>
 </html>

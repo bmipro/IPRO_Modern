@@ -38,7 +38,8 @@ public class PublicBookingController : Controller
     [HttpGet("/PublicWebsite/Book/{key}")]
     public async Task<IActionResult> Book(string key, int? kind, string? from, string? at)
     {
-        if (await _desk.OpenAsync(key) is not { } page) return Closed();
+        if (await _desk.OpenAsync(key) is not { } page) return await ClosedAsync();
+        await WayBackAsync(page.Adviser.Id);
         return Show(await BookingPicker.BuildAsync(_desk, _cache, page, $"/PublicWebsite/Book/{key}", kind, from, at, DateTime.UtcNow));
     }
 
@@ -46,7 +47,8 @@ public class PublicBookingController : Controller
     [HttpPost("/PublicWebsite/Book/{key}"), ValidateAntiForgeryToken]
     public async Task<IActionResult> Book(string key, BookingPersonForm form)
     {
-        if (await _desk.OpenAsync(key) is not { } page) return Closed();
+        if (await _desk.OpenAsync(key) is not { } page) return await ClosedAsync();
+        await WayBackAsync(page.Adviser.Id);
         if (!string.IsNullOrWhiteSpace(form.Website)) return Message("Please check your email", "We sent you a link to confirm your meeting.");   // the hidden field: a script
 
         var first = Clip(EmailSendText.CleanSubject(form.FirstName), 80);
@@ -89,7 +91,7 @@ public class PublicBookingController : Controller
     [HttpGet("/PublicWebsite/Booking/{link}")]
     public async Task<IActionResult> Manage(string link)
     {
-        if (await _desk.FromLinkAsync(link) is not { } booking) return Closed();
+        if (await _desk.FromLinkAsync(link) is not { } booking) return await ClosedAsync();
         return await ManageViewAsync(booking, link, null, null);
     }
 
@@ -97,7 +99,7 @@ public class PublicBookingController : Controller
     [HttpPost("/PublicWebsite/Booking/{link}/Confirm"), ValidateAntiForgeryToken]
     public async Task<IActionResult> Confirm(string link)
     {
-        if (await _desk.FromLinkAsync(link) is not { } booking) return Closed();
+        if (await _desk.FromLinkAsync(link) is not { } booking) return await ClosedAsync();
         var outcome = await _desk.ConfirmAsync(booking, DateTime.UtcNow);
         return await ManageViewAsync(booking, link, outcome.Problem, outcome.Problem == null ? "Your meeting is booked." : null);
     }
@@ -106,7 +108,7 @@ public class PublicBookingController : Controller
     [HttpPost("/PublicWebsite/Booking/{link}/Cancel"), ValidateAntiForgeryToken]
     public async Task<IActionResult> Cancel(string link)
     {
-        if (await _desk.FromLinkAsync(link) is not { } booking) return Closed();
+        if (await _desk.FromLinkAsync(link) is not { } booking) return await ClosedAsync();
         var outcome = await _desk.CancelAsync(booking, byPerson: true, DateTime.UtcNow);
         return await ManageViewAsync(booking, link, outcome.Problem, outcome.Problem == null ? "Your meeting is cancelled." : null);
     }
@@ -114,9 +116,10 @@ public class PublicBookingController : Controller
     [HttpGet("/PublicWebsite/Booking/{link}/Move")]
     public async Task<IActionResult> Move(string link, string? from, string? at)
     {
-        if (await _desk.FromLinkAsync(link) is not { } booking) return Closed();
-        if (await _desk.OpenAsync(booking.AgentUserId) is not { } page) return Closed();
+        if (await _desk.FromLinkAsync(link) is not { } booking) return await ClosedAsync();
+        if (await _desk.OpenAsync(booking.AgentUserId) is not { } page) return await ClosedAsync();
         if (!BookingDesk.CanChange(booking, page.Adviser, DateTime.UtcNow)) return await ManageViewAsync(booking, link, BookingDesk.TooLate, null);
+        await WayBackAsync(page.Adviser.Id);
         return Show(await BookingPicker.BuildMoveAsync(_desk, page, booking, $"/PublicWebsite/Booking/{Uri.EscapeDataString(link)}/Move", from, at, DateTime.UtcNow));
     }
 
@@ -124,7 +127,7 @@ public class PublicBookingController : Controller
     [HttpPost("/PublicWebsite/Booking/{link}/Move"), ValidateAntiForgeryToken]
     public async Task<IActionResult> MoveTo(string link, string? at)
     {
-        if (await _desk.FromLinkAsync(link) is not { } booking) return Closed();
+        if (await _desk.FromLinkAsync(link) is not { } booking) return await ClosedAsync();
         if (BookingPicker.Time(at) is not { } startsAt) return Redirect($"/PublicWebsite/Booking/{Uri.EscapeDataString(link)}/Move");
         var outcome = await _desk.MoveAsync(booking, startsAt, DateTime.UtcNow);
         return await ManageViewAsync(booking, link, outcome.Problem, outcome.Problem == null ? "Your meeting has moved." : null);
@@ -134,7 +137,7 @@ public class PublicBookingController : Controller
     [HttpGet("/PublicWebsite/Booking/{link}/Calendar")]
     public async Task<IActionResult> Calendar(string link)
     {
-        if (await _desk.FromLinkAsync(link) is not { Status: BookingStatus.Booked } booking) return Closed();
+        if (await _desk.FromLinkAsync(link) is not { Status: BookingStatus.Booked } booking) return await ClosedAsync();
         var adviser = await _db.AgentUsers.AsNoTracking().FirstOrDefaultAsync(a => a.Id == booking.AgentUserId);
         NoIndex();
         return File(Encoding.UTF8.GetBytes(BookingCalendarFile.Text(booking, adviser!, DateTime.UtcNow)), "text/calendar; charset=utf-8", "meeting.ics");
@@ -143,9 +146,10 @@ public class PublicBookingController : Controller
     private async Task<IActionResult> ManageViewAsync(Booking booking, string link, string? problem, string? done)
     {
         var adviser = await _db.AgentUsers.AsNoTracking().FirstOrDefaultAsync(a => a.Id == booking.AgentUserId);
-        if (adviser == null) return Closed();
+        if (adviser == null) return await ClosedAsync();
         var canChange = BookingDesk.CanChange(booking, adviser, DateTime.UtcNow);
         var canMove = canChange && await _desk.OpenAsync(booking.AgentUserId) != null;   // switched off: no times to pick from
+        await WayBackAsync(booking.AgentUserId);
         NoIndex();
         return View("~/Views/PublicBooking/Manage.cshtml", new BookingManageModel(booking, AdviserSender.BusinessName(adviser), adviser.Phone, adviser.Email,
             BookingEmails.ZoneName(adviser.TimeZone), Uri.EscapeDataString(link), canChange, canMove, problem, done));
@@ -163,10 +167,27 @@ public class PublicBookingController : Controller
         return View("~/Views/PublicBooking/Message.cshtml", (title, text));
     }
 
-    private IActionResult Closed()
+    private async Task<IActionResult> ClosedAsync()
     {
         Response.StatusCode = 404;
+        await WayBackAsync(null);
         return Message("Booking is not available", "This link does not lead to a booking page any more. Please call or email instead.");
+    }
+
+    // 777: no booking screen had a way out; after "Please check your email" the visitor sat at a dead end. Every screen now
+    // ends with a link to the adviser's website. On the adviser's own address or free address that is the home page of the
+    // site being read. On iPro's shared address it is the adviser's own domain when one is serving, and no link otherwise:
+    // the home page there is iPro's, not the adviser's.
+    public const string WayBackKey = "BookingWayBack";
+
+    private async Task WayBackAsync(int? agentId)
+    {
+        var configuration = HttpContext.RequestServices?.GetService(typeof(IConfiguration)) as IConfiguration;
+        if (configuration == null) return;
+        if (!PlatformSeoFiles.IsPlatformOrAlias(configuration, Request.Host.Host)) { ViewData[WayBackKey] = "/"; return; }
+        if (agentId is not { } id) return;
+        var home = (await ClientPortalUrls.GetBaseUrlAsync(_db, id, configuration)).TrimEnd('/');
+        if (!string.Equals(home, WebAppUrlHelper.GetWebAppBaseUrl(configuration).TrimEnd('/'), StringComparison.OrdinalIgnoreCase)) ViewData[WayBackKey] = home + "/";
     }
 
     private void NoIndex()
