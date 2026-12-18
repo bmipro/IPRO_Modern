@@ -46,6 +46,32 @@ public class BookingWayBack777Tests
         Assert.False(shared.ViewData.ContainsKey(PublicBookingController.WayBackKey));
     }
 
+    // The owner's question (2026-12-18): an adviser who keeps their own website and only uses the tools.
+    [Fact]
+    public async Task An_adviser_who_keeps_their_own_website_is_sent_back_to_it_and_to_nothing_when_no_address_is_saved()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        var agentId = await Lock583.SeedAgentAsync(testDb, "k777", "k777@example.test");
+        await using var db = testDb.CreateContext();
+        var settings = new IPRO.Entities.BookingSettings { AgentUserId = agentId, IsOn = true, PublicKey = BookingDesk.NewPublicKey(), GapMinutes = 0 };
+        db.AddRange(new IPRO.Entities.MeetingType { AgentUserId = agentId, Name = "Call", Minutes = 30 }, settings);
+        await db.SaveChangesAsync();
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+
+        await OwnWebsitePreference.ChooseAsync(db, agentId, "www.own-777.example.test");
+        foreach (var host in new[] { "app.example.test", "k777.free.test" })
+        {
+            var page = Page(db, cache, host);
+            Assert.Equal("~/Views/PublicBooking/Book.cshtml", Assert.IsType<ViewResult>(await page.Book(settings.PublicKey, null, null, null)).ViewName);
+            Assert.Equal("https://www.own-777.example.test/", page.ViewData[PublicBookingController.WayBackKey]);
+        }
+
+        await OwnWebsitePreference.ChooseAsync(db, agentId, null);
+        var noAddress = Page(db, cache, "k777.free.test");
+        Assert.IsType<ViewResult>(await noAddress.Book(settings.PublicKey, null, null, null));
+        Assert.False(noAddress.ViewData.ContainsKey(PublicBookingController.WayBackKey));
+    }
+
     [Fact]
     public void The_plain_page_around_a_booking_shows_the_link_and_the_shared_address_asks_for_the_advisers_own_domain()
     {
@@ -58,6 +84,10 @@ public class BookingWayBack777Tests
         Assert.Contains("var home = (await ClientPortalUrls.GetBaseUrlAsync(_db, id, configuration)).TrimEnd('/');", controller);
         Assert.Equal(5, System.Text.RegularExpressions.Regex.Matches(controller, @"await WayBackAsync\(").Count);
         Assert.DoesNotContain("return Closed();", controller);
+        // 646: an adviser who keeps their own website is sent back to it, from any address
+        Assert.Contains("if (agentId is { } keeper && await OwnWebsitePreference.GetAsync(_db, keeper) is { } own)", controller);
+        Assert.Contains("if (AgentOwnWebsite.NormalizeUrl(own.WebsiteUrl) is { } theirs) ViewData[WayBackKey] = theirs;", controller);
+        Assert.True(controller.IndexOf("OwnWebsitePreference.GetAsync", System.StringComparison.Ordinal) < controller.IndexOf("PlatformSeoFiles.IsPlatformOrAlias", System.StringComparison.Ordinal));
     }
 
     private static PublicBookingController Page(IPRODbContext db, IMemoryCache cache, string host)

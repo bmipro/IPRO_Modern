@@ -184,6 +184,13 @@ public class PublicBookingController : Controller
     {
         var configuration = HttpContext.RequestServices?.GetService(typeof(IConfiguration)) as IConfiguration;
         if (configuration == null) return;
+        // An adviser who keeps their own website (646) has no iPro site to go back to: the link is their own website's
+        // address, and with no address saved there is no link (the home page of their free address is only a card).
+        if (agentId is { } keeper && await OwnWebsitePreference.GetAsync(_db, keeper) is { } own)
+        {
+            if (AgentOwnWebsite.NormalizeUrl(own.WebsiteUrl) is { } theirs) ViewData[WayBackKey] = theirs;
+            return;
+        }
         if (!PlatformSeoFiles.IsPlatformOrAlias(configuration, Request.Host.Host)) { ViewData[WayBackKey] = "/"; return; }
         if (agentId is not { } id) return;
         var home = (await ClientPortalUrls.GetBaseUrlAsync(_db, id, configuration)).TrimEnd('/');
