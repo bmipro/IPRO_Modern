@@ -164,7 +164,7 @@
                   </form>
                 }
               </div>
-              <div class="calendar-client">@item.Client.FirstName @item.Client.LastName</div>
+              <div class="calendar-client">@if (!IPRO.Utility.GoogleCalendarService.IsDateOnly(item.DueAt)) { <span class="calendar-time">@item.DueAt.ToString("h:mm tt")</span> }@item.Client.FirstName @item.Client.LastName</div>
             </div>
           }
           @foreach (var ext in dayExternalEvents)
@@ -181,10 +181,12 @@
 </div>
 
 <div class="d-flex gap-3 flex-wrap mt-3 small text-muted">
-  <span><span class="legend-dot bg-danger"></span>Overdue</span>
-  <span><span class="legend-dot bg-warning"></span>Today</span>
-  <span><span class="legend-dot bg-primary"></span>Upcoming</span>
-  <span><span class="legend-dot bg-success"></span>Completed</span>
+  @* 772: the dots carry their own colours, the same as the boxes' edges. With bg-danger and the others the portal's
+     colour scheme painted all four in its one accent colour. *@
+  <span><span class="legend-dot is-overdue"></span>Overdue</span>
+  <span><span class="legend-dot is-due-today"></span>Today</span>
+  <span><span class="legend-dot is-upcoming"></span>Upcoming</span>
+  <span><span class="legend-dot is-completed"></span>Completed</span>
   @if (externalEvents.Any())
   {
     <span><i class="fab fa-google me-1"></i>From your connected Google Calendar</span>
@@ -281,6 +283,8 @@
   }
 
   .calendar-event-title {
+    min-width: 0;
+    overflow-wrap: anywhere;
     color: #0f172a;
     font-size: .82rem;
     font-weight: 800;
@@ -288,7 +292,14 @@
     text-decoration: none;
   }
 
+  .calendar-time {
+    color: #0f172a;
+    font-weight: 700;
+    margin-right: .3rem;
+  }
+
   .calendar-client {
+    overflow-wrap: anywhere;
     color: #64748b;
     font-size: .74rem;
     line-height: 1.2;
@@ -314,6 +325,11 @@
     margin-right: .35rem;
     width: .65rem;
   }
+
+  .legend-dot.is-overdue { background: #dc3545; }
+  .legend-dot.is-due-today { background: #f59e0b; }
+  .legend-dot.is-upcoming { background: #2563eb; }
+  .legend-dot.is-completed { background: #198754; }
 
   @@media (max-width: 900px) {
     .calendar-weekdays {

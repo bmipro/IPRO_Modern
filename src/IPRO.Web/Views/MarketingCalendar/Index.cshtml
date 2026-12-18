@@ -111,9 +111,9 @@
 </div>
 
 <div class="d-flex gap-3 flex-wrap mt-3 small text-muted">
-  <span><span class="legend-dot bg-info"></span>Newsletter</span>
-  <span><span class="legend-dot bg-primary"></span>Social Post</span>
-  <span><span class="legend-dot bg-warning"></span>Drip Campaign</span>
+  <span><span class="legend-dot is-newsletter"></span>Newsletter</span>
+  <span><span class="legend-dot is-social"></span>Social Post</span>
+  <span><span class="legend-dot is-campaign"></span>Drip Campaign</span>
 </div>
 
 <style>
@@ -202,6 +202,11 @@
     line-height: 1.25;
     text-decoration: none;
   }
+
+  /* 772: own colours, the same as the boxes' edges; bg-info and the others are repainted by the portal's colour scheme */
+  .legend-dot.is-newsletter { background: #0dcaf0; }
+  .legend-dot.is-social { background: #2563eb; }
+  .legend-dot.is-campaign { background: #f59e0b; }
 
   .legend-dot {
     border-radius: 999px;

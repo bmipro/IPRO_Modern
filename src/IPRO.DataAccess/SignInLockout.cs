@@ -165,10 +165,14 @@ public static class SignInLockout
 
     // Answers a refused sign-in no sooner than PadFailure after `startedTimestamp` (Stopwatch.GetTimestamp
     // at the start of the request), whatever the refusal cost to work out.
-    public static Task PadAsync(long startedTimestamp)
+    //
+    // 771: one wait is not enough. Task.Delay counts on the system's coarse clock (steps of 10 to 16 ms on Windows) and
+    // drops the part of a millisecond, so it can end a few milliseconds before the precise clock says the time is up: a
+    // refusal once came back in under 1,490 ms. The time left is asked again after each wait until none is left.
+    public static async Task PadAsync(long startedTimestamp)
     {
-        var left = PadFailure - Stopwatch.GetElapsedTime(startedTimestamp);
-        return left > TimeSpan.Zero ? Task.Delay(left) : Task.CompletedTask;
+        for (var left = PadFailure - Stopwatch.GetElapsedTime(startedTimestamp); left > TimeSpan.Zero; left = PadFailure - Stopwatch.GetElapsedTime(startedTimestamp))
+            await Task.Delay(left < TimeSpan.FromMilliseconds(1) ? TimeSpan.FromMilliseconds(1) : left);
     }
 
     // ---- the steps ----------------------------------------------------------------------------------

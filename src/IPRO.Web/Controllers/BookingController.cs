@@ -96,8 +96,9 @@ public class BookingController : Controller
         var daysOff = new List<string>();
         foreach (var line in (form.DaysOff ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            if (DateTime.TryParseExact(line, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) daysOff.Add(line);
-            else ModelState.AddModelError("", $"Days off: \"{(line.Length > 30 ? line[..30] : line)}\" is not a date. Write each one like 2026-12-25.");
+            // 778: a stretch on one line ("2026-12-24 to 2027-01-02") is saved as its days, one a line as before.
+            if (DaysOffOn(line) is { } days) daysOff.AddRange(days);
+            else ModelState.AddModelError("", $"Days off: \"{(line.Length > 30 ? line[..30] : line)}\" is not a date. Write one like 2026-12-25, or a stretch like 2026-12-24 to 2027-01-02.");
         }
         if (daysOff.Count > BookingSettings.MaxDaysOff) ModelState.AddModelError("", $"Days off: {BookingSettings.MaxDaysOff} dates at most.");
         if (form.NoticeHours is < 0 or > 336) ModelState.AddModelError("", "Notice: between 0 and 336 hours (14 days).");
@@ -243,5 +244,20 @@ public class BookingController : Controller
             ? $"{(await ClientPortalUrls.GetBaseUrlAsync(_db, AgentId, _configuration)).TrimEnd('/')}/PublicWebsite/Book/{settings.PublicKey}" : null;
         var google = await _db.GoogleCalendarConnections.AsNoTracking().AnyAsync(c => c.AgentUserId == AgentId && c.IsActive && c.StoppedSyncingAt == null);
         return new ScreenModel(form, kinds, upcoming, address, google, zone);
+    }
+
+    // One line of the Days off box: a date, or two dates with "to" between them (the last day is off too). Null when it
+    // is neither, when the second date is before the first, or when the stretch is longer than the list may be.
+    public static IReadOnlyList<string>? DaysOffOn(string line)
+    {
+        var parts = line.Split(" to ", StringSplitOptions.TrimEntries);
+        if (parts.Length is < 1 or > 2) return null;
+        if (!DateTime.TryParseExact(parts[0], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var first)) return null;
+        var last = first;
+        if (parts.Length == 2 && !DateTime.TryParseExact(parts[1], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out last)) return null;
+        if (last < first || (last - first).TotalDays >= BookingSettings.MaxDaysOff) return null;
+        var days = new List<string>();
+        for (var day = first; day <= last; day = day.AddDays(1)) days.Add(day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        return days;
     }
 }

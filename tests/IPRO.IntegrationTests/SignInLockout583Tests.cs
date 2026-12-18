@@ -551,9 +551,9 @@ public class SignInLockout583Tests
         }
 
         // No faster than 1.5 seconds on any of the three ways a sign-in is refused.
-        Assert.True(await TimeAsync("timed", "wrong") >= TimeSpan.FromMilliseconds(1490));
-        Assert.True(await TimeAsync("already", Lock583.Password) >= TimeSpan.FromMilliseconds(1490));
-        Assert.True(await TimeAsync("no-such-name", "wrong") >= TimeSpan.FromMilliseconds(1490));
+        Assert.True(await TimeAsync("timed", "wrong") >= SignInLockout.PadFailure);
+        Assert.True(await TimeAsync("already", Lock583.Password) >= SignInLockout.PadFailure);
+        Assert.True(await TimeAsync("no-such-name", "wrong") >= SignInLockout.PadFailure);
     }
 
     [Fact]
