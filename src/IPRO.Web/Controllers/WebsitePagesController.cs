@@ -508,7 +508,9 @@ public class WebsitePagesController : Controller
             AvailableVotePolls = choices.VotePolls,
             AvailableAgentDocuments = choices.Documents,
             AvailableForms = choices.Forms,
-            AvailableArticles = choices.Articles
+            AvailableArticles = choices.Articles,
+            BookingOpen = page.Blocks.Any(b => b.BlockType == WebsiteBlockTypes.Booking)
+                && await IPRO.Web.Infrastructure.BookingBlockBuilder.ReadAsync(_db, _entitlements, AgentId) != null
         });
     }
 
@@ -692,6 +694,7 @@ public class WebsitePagesController : Controller
             FormsByBlockId = formsByBlockId,
             DidYouKnowByBlockId = didYouKnowByBlockId,
             ArticleContentByBlockId = articleContentByBlockId,
+            Booking = await IPRO.Web.Infrastructure.BookingBlockBuilder.BuildAsync(_db, _entitlements, AgentId, page),
             PictureDescriptions = await IPRO.Web.Infrastructure.PictureDescriptions.ForPageAsync(_db, website.Id, page),
             // 528: the adviser sees the bar in the preview before anyone else does (a close in their own
             // browser does not hide it here).
@@ -1323,6 +1326,7 @@ public class WebsitePagesController : Controller
         WebsiteBlockTypes.PollResults or WebsiteBlockTypes.PollVote => PackageFeatureCodes.PollSurveys,
         WebsiteBlockTypes.LeadMagnet => PackageFeatureCodes.LeadMagnet,
         WebsiteBlockTypes.Form => PackageFeatureCodes.CustomForms,
+        WebsiteBlockTypes.Booking => PackageFeatureCodes.ClientPortal,
         WebsiteBlockTypes.DidYouKnow or WebsiteBlockTypes.ArticleContent => PackageFeatureCodes.Newsletters,
         _ => null
     };
@@ -1437,6 +1441,16 @@ public class WebsitePagesController : Controller
             if (!articlesAccess.IsIncluded)
             {
                 TempData["Error"] = articlesAccess.UpgradeMessage;
+                return RedirectToAction(nameof(Edit), new { id = pageId });
+            }
+        }
+        // 776: online booking comes with the client portal (BookingDesk.OpenAsync), and so does its block.
+        if (blockType == WebsiteBlockTypes.Booking)
+        {
+            var bookingAccess = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.ClientPortal);
+            if (!bookingAccess.IsIncluded)
+            {
+                TempData["Error"] = bookingAccess.UpgradeMessage;
                 return RedirectToAction(nameof(Edit), new { id = pageId });
             }
         }
@@ -1991,14 +2005,16 @@ public class WebsitePagesController : Controller
             WebsiteBlockTypes.Gallery => "Photo Gallery",
             WebsiteBlockTypes.Calculator => "Try Our Calculator",
             WebsiteBlockTypes.PriceList => "Our prices",
+            WebsiteBlockTypes.Booking => "Book a meeting",
             _ => "New content section"
         },
-        Subheading = "Add a short supporting message.",
+        Subheading = type == WebsiteBlockTypes.Booking ? "Pick a time that suits you" : "Add a short supporting message.",
         // 549: a price list's introduction is optional and the starter list says what to do.
         Body = type switch
         {
             WebsiteBlockTypes.Services => "Service one\nService two\nService three",
             WebsiteBlockTypes.PriceList => string.Empty,
+            WebsiteBlockTypes.Booking => "Choose the kind of meeting and a free time in my calendar. You get an email to confirm it.",
             _ => "Add your content here."
         },
         SettingsJson = type == WebsiteBlockTypes.PriceList ? WebsitePriceListSettings.Starter().ToJson() : "{}",
@@ -2006,6 +2022,7 @@ public class WebsitePagesController : Controller
         {
             WebsiteBlockTypes.Hero or WebsiteBlockTypes.CallToAction => "Learn more",
             WebsiteBlockTypes.Reviews => "Read Reviews",
+            WebsiteBlockTypes.Booking => "Book a meeting",
             _ => string.Empty
         }
     };

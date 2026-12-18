@@ -178,6 +178,13 @@
       <section class="ep-section"><div class="ep-inner"><div class="ep-kicker">@block.Subheading</div>@if(!string.IsNullOrWhiteSpace(block.Heading)){<h2>@block.Heading</h2>}@if(!string.IsNullOrWhiteSpace(block.Body)){<p class="ep-copy">@block.Body</p>}@await Html.PartialAsync("_PublicSocialLinks", epSocial)</div></section>
     }
   }
+  else if(block.BlockType == IPRO.Entities.WebsiteBlockTypes.Booking)
+  {
+    if (Model.Booking != null)
+    {
+      <section class="ep-section"><div class="ep-inner">@if(!string.IsNullOrWhiteSpace(block.Subheading)){<div class="ep-kicker">@block.Subheading</div>}@if(!string.IsNullOrWhiteSpace(block.Heading)){<h2>@block.Heading</h2>}@if(!string.IsNullOrWhiteSpace(block.Body)){<p class="ep-copy">@block.Body</p>}@await Html.PartialAsync("_PublicBookingBlock", Model.Booking)<a class="ep-button" href="@Model.Booking.Address"><span lang="@(string.IsNullOrWhiteSpace(block.ButtonText) ? en : null)">@(string.IsNullOrWhiteSpace(block.ButtonText) ? "Book a meeting" : block.ButtonText)</span></a></div></section>
+    }
+  }
   else if(block.BlockType == IPRO.Entities.WebsiteBlockTypes.PollVote)
   {
     if(Model.PollVoteByBlockId.TryGetValue(block.Id, out var editorialVoteData))

@@ -83,7 +83,7 @@ Let clients and website visitors pick a free time and book it themselves. Includ
 1. Open **Online Booking** in the left menu and add one to five **kinds of meeting**: a name, a length (15 to 90 minutes) and where it takes place, such as "I will call you" or your office address.
 2. Fill in the hours you take meetings for each day. The second pair of times is for after a break. Times follow the **Time Zone** on your Profile.
 3. Check the rules: the shortest notice (24 hours to start with), how many days ahead people can book, the minutes free between meetings, the most booked meetings a day, and your days off.
-4. Tick **Let people book a time with me** and click **Save**. The page then shows the address of your booking page: share it, or use it for a button on your website.
+4. Tick **Let people book a time with me** and click **Save**. The page then shows the address of your booking page: share it, or use it for a button on your website. To put it on a page of your website without copying the address, add a **Book a Meeting** block in the page editor (see the Website guide).
 
 **Clients** who are signed in to the portal find it under **Appointments**, and are booked at once. **Website visitors** give their name and email, and confirm from a link we email them. Their time is kept for 30 minutes meanwhile. When they confirm, they are added to your clients if they are not there yet; they are not subscribed to your newsletter.
 

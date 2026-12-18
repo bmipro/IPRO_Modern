@@ -1,0 +1,12 @@
+@model IPRO.Web.Models.BookingBlockData
+@{
+    // 776: the kinds of meeting a Book a Meeting block names, the same in every design; the section around it and
+    // the button under it are the design's own.
+    var en = IPRO.Web.Infrastructure.SiteLanguageMarkup.English(ViewData);
+}
+<ul class="public-booking-kinds" style="list-style:none;padding:0;margin:1.25rem 0 1.5rem;display:flex;flex-wrap:wrap;gap:.75rem 2rem">
+  @foreach (var kind in Model.Kinds)
+  {
+    <li><strong>@kind.Name</strong> <span lang="@en">@kind.Minutes minutes</span></li>
+  }
+</ul>

@@ -407,6 +407,7 @@ Available block types include:
 - Sub-Page Links
 - Blog
 - Price List / Menu
+- Book a Meeting
 
 Use the arrows to reorder blocks and the trash icon to remove one — this is also how you place an Agent Info Card wherever you want it on the page, since it's an ordinary block like any other.
 
@@ -450,6 +451,8 @@ Use the arrows to reorder blocks and the trash icon to remove one — this is al
 Gallery photos share the same storage limit as your [Documents](12_AGENT_DOCUMENT_LIBRARY.md) library (visible as a usage bar on the block itself once you add your first photo); delete unused documents or gallery photos to free up space if you're close to the limit.
 
 **Removing a gallery removes its photos.** When you remove a Photo Gallery block, or delete the page it is on, its photos are deleted from your storage as well, and the space is yours again. The question you confirm says how many photos go. This is final: there is no undo, so to show them again you upload them again. A photo that something else of yours still shows (the same gallery on a page you duplicated, for example) is kept.
+
+**Book a Meeting** puts your online booking on a page: your heading and text, your kinds of meeting with their lengths, and a button that opens your booking page. There is no address to paste, and you can change the button's words. It comes with the client portal (Platinum and Broker). The section is on your website only while people can book: turn **Online Booking** on and add at least one kind of meeting first (see the Client Portal guide). While online booking is off the page editor says so on the block, and visitors do not see the section at all.
 
 **Price List / Menu** shows what you sell and what it costs, in sections: a bakery's Breads and Drinks, an accountant's fees. Add the block, then fill in its list on the page editor:
 

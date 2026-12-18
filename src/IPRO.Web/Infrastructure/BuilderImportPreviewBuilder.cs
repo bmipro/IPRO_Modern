@@ -15,7 +15,7 @@ public static class BuilderImportPreviewBuilder
 {
     public static async Task<PublicWebsiteViewModel?> BuildAsync(
         IPRODbContext db, WebsiteBuilderImport import, string? pageSlug, int? design, string? without, string? keep = null, string? sections = null,
-        string? moved = null)
+        string? moved = null, IPRO.Business.Interfaces.IPackageEntitlementService? entitlements = null)
     {
         // The same reading of "12,15" the review screen uses, so a look shows the choices it was opened with.
         var planned = await BuilderImportService.PlanAsync(db, import, BuilderImportService.ParseIds(without), BuilderImportService.ParseIds(keep),
@@ -89,6 +89,7 @@ public static class BuilderImportPreviewBuilder
             DidYouKnowByBlockId = await DidYouKnowBuilder.BuildAsync(db, agentId, current),
             ArticleContentByBlockId = await ArticleContentBuilder.BuildAsync(db, agentId, current),
             BlogByBlockId = await BlogBuilder.BuildAsync(db, agentId, current, 0),
+            Booking = await BookingBlockBuilder.BuildAsync(db, entitlements, agentId, current),
             PictureDescriptions = await PictureDescriptions.ForPageAsync(db, site.Id, current)
         };
     }

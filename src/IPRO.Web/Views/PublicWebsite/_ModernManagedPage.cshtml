@@ -203,6 +203,13 @@
       <section class="mp-section"><div class="mp-inner"><div class="mp-kicker">@block.Subheading</div>@if(!string.IsNullOrWhiteSpace(block.Heading)){<h2 class="display-6">@block.Heading</h2>}@if(!string.IsNullOrWhiteSpace(block.Body)){<p class="mp-lead">@block.Body</p>}@await Html.PartialAsync("_PublicSocialLinks", mpSocial)</div></section>
     }
   }
+  else if (block.BlockType == IPRO.Entities.WebsiteBlockTypes.Booking)
+  {
+    if (Model.Booking != null)
+    {
+      <section class="mp-section mp-alt"><div class="mp-inner">@if(!string.IsNullOrWhiteSpace(block.Subheading)){<div class="mp-kicker">@block.Subheading</div>}@if(!string.IsNullOrWhiteSpace(block.Heading)){<h2 class="display-6">@block.Heading</h2>}@if(!string.IsNullOrWhiteSpace(block.Body)){<p class="mp-lead">@block.Body</p>}@await Html.PartialAsync("_PublicBookingBlock", Model.Booking)<a class="mp-button" href="@Model.Booking.Address"><span lang="@(string.IsNullOrWhiteSpace(block.ButtonText) ? en : null)">@(string.IsNullOrWhiteSpace(block.ButtonText) ? "Book a meeting" : block.ButtonText)</span></a></div></section>
+    }
+  }
   else if (block.BlockType == IPRO.Entities.WebsiteBlockTypes.PollVote)
   {
     if (Model.PollVoteByBlockId.TryGetValue(block.Id, out var modernVoteData))

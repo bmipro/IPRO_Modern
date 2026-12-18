@@ -32,10 +32,13 @@ public static class WebsiteBlockTypes
     // 549: sections of items with prices -- a bakery's menu, an accountant's fee schedule. See
     // WebsitePriceListSettings.
     public const string PriceList = "PriceList";
+    // 776: a button to the adviser's online booking page (658) with their kinds of meeting. It holds no address of
+    // its own and is left off the site while nobody can book (BookingBlockBuilder).
+    public const string Booking = "Booking";
 
     public static readonly string[] All =
     {
-        Hero, Text, Services, CallToAction, ContactForm, NewsletterSignup, TestimonialForm, PollResults, PollVote, LeadMagnet, Reviews, SocialLinks, AgentInfo, Maps, Form, DidYouKnow, ArticleContent, Video, Gallery, Calculator, SectionIndex, Blog, PriceList
+        Hero, Text, Services, CallToAction, ContactForm, NewsletterSignup, TestimonialForm, PollResults, PollVote, LeadMagnet, Reviews, SocialLinks, AgentInfo, Maps, Form, DidYouKnow, ArticleContent, Video, Gallery, Calculator, SectionIndex, Blog, PriceList, Booking
     };
 
     public static string DisplayName(string type) => type switch
@@ -56,6 +59,7 @@ public static class WebsiteBlockTypes
         SectionIndex => "Sub-Page Links",
         Blog => "Blog",
         PriceList => "Price List / Menu",
+        Booking => "Book a Meeting",
         _ => System.Text.RegularExpressions.Regex.Replace(type, "([a-z])([A-Z])", "$1 $2")
     };
 }

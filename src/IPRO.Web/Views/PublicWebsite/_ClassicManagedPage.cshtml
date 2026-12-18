@@ -165,6 +165,13 @@
       <section class="cp-section"><div class="cp-kicker">@block.Subheading</div>@if(!string.IsNullOrWhiteSpace(block.Heading)){<h2 class="h2 fw-bold">@block.Heading</h2>}@if(!string.IsNullOrWhiteSpace(block.Body)){<p class="cp-copy">@block.Body</p>}@await Html.PartialAsync("_PublicSocialLinks", cpSocial)</section>
     }
   }
+  else if(block.BlockType == IPRO.Entities.WebsiteBlockTypes.Booking)
+  {
+    if (Model.Booking != null)
+    {
+      <section class="cp-section">@if(!string.IsNullOrWhiteSpace(block.Subheading)){<div class="cp-kicker">@block.Subheading</div>}@if(!string.IsNullOrWhiteSpace(block.Heading)){<h2 class="h2 fw-bold">@block.Heading</h2>}@if(!string.IsNullOrWhiteSpace(block.Body)){<p class="cp-copy">@block.Body</p>}@await Html.PartialAsync("_PublicBookingBlock", Model.Booking)<a class="cp-button" href="@Model.Booking.Address"><span lang="@(string.IsNullOrWhiteSpace(block.ButtonText) ? en : null)">@(string.IsNullOrWhiteSpace(block.ButtonText) ? "Book a meeting" : block.ButtonText)</span></a></section>
+    }
+  }
   else if(block.BlockType == IPRO.Entities.WebsiteBlockTypes.PollVote)
   {
     if(Model.PollVoteByBlockId.TryGetValue(block.Id, out var classicVoteData))

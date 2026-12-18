@@ -35,6 +35,8 @@ public class WebsitePageEditViewModel
     public List<AgentDocument> AvailableAgentDocuments { get; set; } = new();
     public List<WebsiteForm> AvailableForms { get; set; } = new();
     public List<Article> AvailableArticles { get; set; } = new();
+    // 776: for a Book a Meeting block: true when a visitor could book now, so the block is on the site.
+    public bool BookingOpen { get; set; }
     public IReadOnlyList<WebsiteStarterBanner> StarterBanners { get; set; } = WebsiteStarterBannerCatalog.All;
     public IReadOnlyList<string> BlockTypes { get; set; } = WebsiteBlockTypes.All;
     public IReadOnlyList<WebsitePageStarterPreset> StarterPresets { get; set; } = WebsitePageStarterPresetCatalog.All;

@@ -45,6 +45,8 @@ public class PublicWebsiteViewModel
     public Dictionary<int, DidYouKnowBlockData> DidYouKnowByBlockId { get; set; } = new();
     public Dictionary<int, Article> ArticleContentByBlockId { get; set; } = new();
     public Dictionary<int, BlogBlockData> BlogByBlockId { get; set; } = new();
+    // 776: what a Book a Meeting block shows, or null: the page has no such block, or nobody can book this adviser now.
+    public BookingBlockData? Booking { get; set; }
     // 578: what the page's library pictures show, by address (PictureDescriptions), for their alt text.
     public Dictionary<string, string> PictureDescriptions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 

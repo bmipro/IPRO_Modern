@@ -99,7 +99,7 @@ public class PublicWebsiteController : Controller
         var import = await _db.WebsiteBuilderImports.AsNoTracking().FirstOrDefaultAsync(i => i.Id == id);
         if (import == null) return NotFound();
 
-        var model = await IPRO.Web.Infrastructure.BuilderImportPreviewBuilder.BuildAsync(_db, import, page, design, without, keep, sections, moved);
+        var model = await IPRO.Web.Infrastructure.BuilderImportPreviewBuilder.BuildAsync(_db, import, page, design, without, keep, sections, moved, _entitlements);
         if (model == null) return NotFound();
 
         ViewBag.IsTemplatePreview = true;
@@ -1788,6 +1788,7 @@ public class PublicWebsiteController : Controller
             DidYouKnowByBlockId = didYouKnowByBlockId,
             ArticleContentByBlockId = articleContentByBlockId,
             BlogByBlockId = blogByBlockId,
+            Booking = await IPRO.Web.Infrastructure.BookingBlockBuilder.BuildAsync(_db, _entitlements, website.AgentUserId, currentPage),
             PictureDescriptions = await IPRO.Web.Infrastructure.PictureDescriptions.ForPageAsync(_db, website.Id, currentPage),
             AnnouncementBar = announcementBar,
             GoogleReviewLink = googleReviewLink,

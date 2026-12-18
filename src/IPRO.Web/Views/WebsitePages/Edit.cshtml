@@ -628,6 +628,20 @@
               </details>
             </div>
           }
+          @if (block.BlockType == IPRO.Entities.WebsiteBlockTypes.Booking)
+          {
+            <div class="col-md-4"><label for="f-buttonText-@block.Id" class="form-label fw-semibold">Button Text</label><input id="f-buttonText-@block.Id" name="buttonText" value="@block.ButtonText" maxlength="@IPRO.Web.Infrastructure.WebsiteTextLimits.ButtonText" class="form-control" placeholder="Book a meeting" /></div>
+            <div class="col-12">
+              @if (Model.BookingOpen)
+              {
+                <div class="form-text">The button opens your booking page, and the section lists your kinds of meeting. Change them at <a href="/portal/Booking">Online Booking</a>.</div>
+              }
+              else
+              {
+                <div class="alert alert-warning mb-0" role="status"><strong>This section is not on your website yet.</strong> It appears once Online Booking is turned on and has at least one kind of meeting, and goes away again whenever nobody can book. <a href="/portal/Booking">Open Online Booking</a>.</div>
+              }
+            </div>
+          }
           @if (block.BlockType == IPRO.Entities.WebsiteBlockTypes.Video)
           {
             var videoSettings = IPRO.Entities.WebsiteVideoSettings.FromJson(block.SettingsJson);
