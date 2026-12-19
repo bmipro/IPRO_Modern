@@ -394,6 +394,7 @@ public class PortalScreens637Tests : IClassFixture<EdgeFixture>
             SearchDescription = "Rivers Financial. We help you save, invest and protect what matters.",
             AvailableParents = new List<WebsitePage> { new() { Id = 1, NavigationLabel = "Home" }, new() { Id = 2, NavigationLabel = "Resources" } },
             MediaAssets = MediaAssets(),
+            StarterBanners = IPRO.Entities.StockPictureSeed.All,
             AvailableVotePolls = new List<PollSurvey>
             {
                 new() { Id = 81, Title = "When do you plan to retire?", TotalResponded = 4 },
