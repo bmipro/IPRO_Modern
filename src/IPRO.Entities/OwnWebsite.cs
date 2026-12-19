@@ -49,6 +49,7 @@ public class AgentOwnWebsite
         if (!Uri.TryCreate(text, UriKind.Absolute, out var uri)) return null;
         if (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp) return null;
         if (string.IsNullOrWhiteSpace(uri.Host) || !uri.Host.Contains('.') || uri.Host.Contains(' ')) return null;
+        if (uri.UserInfo.Length > 0) return null;   // 779-15: "https://www.iproadvisers.com@other-site.example" reads as iPro on hover
         var absolute = uri.GetLeftPart(UriPartial.Path);
         return absolute.Length > MaxUrlLength ? null : absolute;
     }

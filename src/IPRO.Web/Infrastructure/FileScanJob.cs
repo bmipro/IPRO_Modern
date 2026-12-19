@@ -75,13 +75,16 @@ public class FileScanJob
         _logger.LogWarning("A virus was found in portal document {DocumentId} of client {ClientId}", file.Id, client.Id);
 
         var askedAgain = await AskAgainAsync(file, nowUtc);
-        if (!await AdviserSendAllowances.TryTakeHourlyAsync(_db, client.AgentUserId, Notice, NoticesAnHour, nowUtc)) return;
-
         var name = $"{client.FirstName} {client.LastName}".Trim();
-        var who = file.UploadedByClient ? $"that <strong>{Encode(name)}</strong> uploaded" : $"that you shared with <strong>{Encode(name)}</strong>";
-        await TellAdviserAsync(client.AgentUser, $"A virus was found in the file \"{Encode(file.FileName)}\" {who} in your client portal.",
-            askedAgain ? "Your document request asks the client for it again." : null,
-            $"/Clients/Details/{client.Id}", "Open the client record");
+        // 779-09: the adviser's hour of notices holds back the adviser's email only. It used to end the whole step,
+        // so the client who uploaded the file was not told either.
+        if (await AdviserSendAllowances.TryTakeHourlyAsync(_db, client.AgentUserId, Notice, NoticesAnHour, nowUtc))
+        {
+            var who = file.UploadedByClient ? $"that <strong>{Encode(name)}</strong> uploaded" : $"that you shared with <strong>{Encode(name)}</strong>";
+            await TellAdviserAsync(client.AgentUser, $"A virus was found in the file \"{Encode(file.FileName)}\" {who} in your client portal.",
+                askedAgain ? "Your document request asks the client for it again." : null,
+                $"/Clients/Details/{client.Id}", "Open the client record");
+        }
 
         if (!file.UploadedByClient || client.PortalActivatedAt == null || DocumentRequestEmails.WhyNot(client) != null) return;
         var adviser = client.AgentUser;

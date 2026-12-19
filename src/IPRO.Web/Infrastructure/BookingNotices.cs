@@ -13,7 +13,12 @@ public static class BookingNotices
     public static async Task TellAdviserAsync(IPRODbContext db, IEmailService email, IConfiguration configuration, AgentUser adviser, Booking booking, News news, DateTime? from, ILogger logger)
     {
         if (string.IsNullOrWhiteSpace(adviser.Email)) return;
-        if (!await AdviserSendAllowances.TryTakeHourlyAsync(db, adviser.Id, AdviserSendAllowances.BookingNotice, AdviserSendAllowances.BookingNoticesAnHour, DateTime.UtcNow)) return;
+        if (!await AdviserSendAllowances.TryTakeHourlyAsync(db, adviser.Id, AdviserSendAllowances.BookingNotice, AdviserSendAllowances.BookingNoticesAnHour, DateTime.UtcNow))
+        {
+            // 779-05: said in the log. Dropped in silence, nobody could tell why an adviser heard nothing of a booking.
+            logger.LogWarning("The booking notice ({News}) for booking {BookingId} was not sent to adviser {AgentId}: the hour's {Most} are used up", news, booking.Id, adviser.Id, AdviserSendAllowances.BookingNoticesAnHour);
+            return;
+        }
         var name = $"{booking.FirstName} {booking.LastName}".Trim();
         var what = news switch { News.Moved => "moved their meeting", News.Cancelled => "cancelled their meeting", _ => "booked a meeting" };
         var calendar = $"{PortalUrlHelper.GetAgentPortalBaseUrl(configuration)}/portal/Clients/Calendar?year={booking.StartsAt.Year}&month={booking.StartsAt.Month}";

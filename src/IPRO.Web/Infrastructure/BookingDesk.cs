@@ -26,6 +26,12 @@ public sealed class BookingDesk
     public const string TooLate = "This meeting is less than 24 hours away, so it can't be changed here. Please call or email instead.";
     public const string AlreadyHolding = "You already have a time waiting for you to confirm. Please check your email for the link.";
     public const string NotNow = "Booking is not available right now. Please call or email instead.";
+    // 779-01: named, so the public form can count this attempt against the visitor (it used one of the adviser's emails).
+    public const string NotSent = "We could not send an email to that address, so nothing was booked. Please check the address and try again.";
+    // 779-05: the person's own moves of one meeting in a day. Each one emails the adviser and the person.
+    public const int MovesByPersonADay = 3;
+    public const string MovedTooOften = "This meeting has been moved several times today, so it can't be moved here again. Please call or email instead.";
+    public static string MovePurpose(int bookingId) => "booking-move-b" + bookingId.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     public static readonly TimeSpan ChangeUntil = TimeSpan.FromHours(24);
     public static readonly TimeSpan GoogleLimit = TimeSpan.FromSeconds(10);
@@ -226,10 +232,12 @@ public sealed class BookingDesk
                 var mailbox = CanonicalEmail.Canonical(person.Email);
                 if (held.Any(h => CanonicalEmail.Canonical(h) == mailbox)) return new(null, AlreadyHolding);
                 if (held.Count >= HeldAtOnce) return new(null, NotNow);
-                if (!await AdviserSendAllowances.TryTakeHourlyAsync(_db, page.Adviser.Id, AdviserSendAllowances.BookingConfirmation, AdviserSendAllowances.BookingConfirmationsAnHour, nowUtc))
-                    return new(null, NotNow);
             }
             if (!(await FreeAsync(page, kind.Minutes, first, last, google, nowUtc, null)).Contains(startsAt)) return new(null, TimeTaken);
+            // 779-01: the hour's allowance is taken only now, for a time that is free. Taken before this check, 30 posts
+            // naming a time nobody offers used it up without one email, and the page was closed to everyone for an hour.
+            if (person.ClientId == null && !await AdviserSendAllowances.TryTakeHourlyAsync(_db, page.Adviser.Id, AdviserSendAllowances.BookingConfirmation, AdviserSendAllowances.BookingConfirmationsAnHour, nowUtc))
+                return new(null, NotNow);
             _db.Bookings.Add(booking);
             if (person.ClientId is { } clientId) await PutOnCalendarAsync(booking, clientId, nowUtc);
             else await _db.SaveChangesAsync();
@@ -241,7 +249,7 @@ public sealed class BookingDesk
             {
                 await _db.Bookings.Where(b => b.Id == booking.Id).ExecuteDeleteAsync();
                 _logger.LogWarning("The confirmation email for held booking {BookingId} was not sent: {Message}", booking.Id, sent.DetailOrMessage);
-                return new(null, "We could not send an email to that address, so nothing was booked. Please check the address and try again.");
+                return new(null, NotSent);
             }
             return new(booking, null, true);
         }
@@ -298,6 +306,9 @@ public sealed class BookingDesk
             if (!(await FreeAsync(page, booking.Minutes, first, last, google, nowUtc, booking)).Contains(startsAt)) return new(null, TimeTaken);
             var followUp = await _db.ClientFollowUps.FirstOrDefaultAsync(f => f.Id == booking.ClientFollowUpId);
             if (followUp == null) return new(null, byPerson ? NotNow : NoEntry);
+            // 779-05: one link holder moving a meeting back and forth used up the adviser's hour of booking notices.
+            if (byPerson && !await AdviserSendAllowances.TryTakeAsync(_db, page.Adviser.Id, MovePurpose(booking.Id), TimeSpan.Zero, MovesByPersonADay, TimeSpan.FromDays(1), nowUtc))
+                return new(null, MovedTooOften);
             (from, oldEvent) = (booking.StartsAt, followUp.GoogleEventId);
             booking.StartsAt = startsAt;
             booking.ReminderSentAt = RemindedByMove(startsAt, page.Adviser, nowUtc);

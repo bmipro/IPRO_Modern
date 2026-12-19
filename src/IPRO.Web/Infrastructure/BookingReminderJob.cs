@@ -37,6 +37,9 @@ public class BookingReminderJob
         // What a visitor typed is not kept when they never confirmed it.
         var forgotten = nowUtc - KeepHeld;
         await _db.Bookings.Where(b => b.Status == BookingStatus.Held && b.HeldUntil < forgotten).ExecuteDeleteAsync();
+        // 779-07: and a time cancelled by its link before it was confirmed (no client yet). It turned Cancelled, so the
+        // line above never saw it again and the visitor's name, address and note stayed.
+        await _db.Bookings.Where(b => b.Status == BookingStatus.Cancelled && b.ClientId == null && b.CancelledAt < forgotten).ExecuteDeleteAsync();
 
         // StartsAt is each adviser's own clock: a wide look here, the exact instant below.
         var from = nowUtc.AddHours(-14);

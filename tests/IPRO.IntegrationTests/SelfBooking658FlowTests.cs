@@ -19,7 +19,7 @@ using Xunit;
 namespace IPRO.IntegrationTests;
 
 // TODO 658 (decision 71): what happens to a booked meeting, on a real database, with a stand-in for Google.
-public class SelfBooking658FlowTests
+public partial class SelfBooking658FlowTests
 {
     private static readonly IDataProtectionProvider Protection = new EphemeralDataProtectionProvider();
     private static readonly DateTime Now = new(2027, 2, 8, 12, 0, 0, DateTimeKind.Utc);   // a Monday, 7 a.m. in Toronto

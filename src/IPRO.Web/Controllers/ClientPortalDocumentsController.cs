@@ -217,6 +217,14 @@ public class ClientPortalDocumentsController : Controller
             TempData["Error"] = "Your advisor asked for this document and has accepted it, so it can't be deleted here. Please contact your advisor.";
             return RedirectToAction(nameof(Index));
         }
+        // 779-10: and so is a file on a request the adviser has closed: closing says the files stay.
+        if (document.DocumentRequestItemId is { } onRequest && await (from i in _db.ClientDocumentRequestItems.AsNoTracking()
+                join r in _db.ClientDocumentRequests.AsNoTracking() on i.ClientDocumentRequestId equals r.Id
+                where i.Id == onRequest && r.Status == DocumentRequestStatus.Closed select i.Id).AnyAsync())
+        {
+            TempData["Error"] = "Your advisor has closed the request this document answers, so it can't be deleted here. Please contact your advisor.";
+            return RedirectToAction(nameof(Index));
+        }
 
         // 683 (audit 2026-11-26, W03-22, as W02-18 for the adviser's documents): a file storage could not remove
         // keeps its row, so the client is never told "deleted" while their file stays stored. A file already gone

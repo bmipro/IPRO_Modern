@@ -90,7 +90,9 @@ public class ClientPortalAppointmentsController : Controller
         if (IPRO.Web.Infrastructure.BookingPicker.Time(form.At) is { } startsAt)
         {
             var client = await _db.Clients.AsNoTracking().FirstAsync(c => c.Id == ClientId);
-            var soon = await _db.Bookings.CountAsync(b => b.ClientId == ClientId && b.Status == BookingStatus.Booked && b.CreatedAt >= now.AddDays(-1));
+            // 779-06: every booking made in the day, cancelled ones too. Counting only those still booked, a client
+            // could book and cancel in a loop, each round emailing the adviser twice.
+            var soon = await _db.Bookings.CountAsync(b => b.ClientId == ClientId && b.CreatedAt >= now.AddDays(-1));
             if (soon >= MostBookedADay) problem = "You have booked several meetings today already. Please send a request instead.";
             else
             {

@@ -206,6 +206,9 @@ public class DocumentRequestsController : Controller
             return Back(id, error: "Nothing is missing on this request, so no email was sent.");
         var now = DateTime.UtcNow;
         if (DocumentRequestEmails.WhyNot(request.Client) is { } whyNot) return Back(id, error: whyNot);
+        // 779-11: as the morning's run. The reminder would have carried a new invitation without saying so.
+        if (request.Client.PortalActivatedAt == null && string.IsNullOrWhiteSpace(request.Client.PortalInviteToken))
+            return Back(id, error: "This client's portal access was removed, so no email was sent. Invite them to the portal again from the client's page first.");
         if (await RefusalAsync(request.ClientId, now) is { } refusal) return Back(id, error: refusal);
         await SendAsync(request, request.Client, DocumentRequestEmails.Kind.Reminder, now, "Reminder sent to");
         return RedirectToAction(nameof(Details), new { id });

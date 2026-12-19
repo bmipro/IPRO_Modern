@@ -94,8 +94,18 @@ public class BookingController : Controller
             if (stretches.Count > 0) week[(DayOfWeek)row.Day] = stretches;
         }
         var daysOff = new List<string>();
-        foreach (var line in (form.DaysOff ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        // 779-02: the box is read only when it could hold a list this long, and the reading stops once the list is too
+        // long. The 200 dates were counted after every line had been written out: a box of thousands of long stretches
+        // built tens of millions of dates in memory before it was refused.
+        var typed = form.DaysOff ?? string.Empty;
+        if (typed.Length > MaxDaysOffText)
         {
+            ModelState.AddModelError("", $"Days off: {BookingSettings.MaxDaysOff} dates at most.");
+            typed = string.Empty;
+        }
+        foreach (var line in typed.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (daysOff.Count > BookingSettings.MaxDaysOff) break;
             // 778: a stretch on one line ("2026-12-24 to 2027-01-02") is saved as its days, one a line as before.
             if (DaysOffOn(line) is { } days) daysOff.AddRange(days);
             else ModelState.AddModelError("", $"Days off: \"{(line.Length > 30 ? line[..30] : line)}\" is not a date. Write one like 2026-12-25, or a stretch like 2026-12-24 to 2027-01-02.");
@@ -248,6 +258,7 @@ public class BookingController : Controller
 
     // One line of the Days off box: a date, or two dates with "to" between them (the last day is off too). Null when it
     // is neither, when the second date is before the first, or when the stretch is longer than the list may be.
+    public const int MaxDaysOffText = 8000;   // 779-02: 200 lines of a stretch each, with room to spare
     public static IReadOnlyList<string>? DaysOffOn(string line)
     {
         var parts = line.Split(" to ", StringSplitOptions.TrimEntries);
@@ -256,6 +267,7 @@ public class BookingController : Controller
         var last = first;
         if (parts.Length == 2 && !DateTime.TryParseExact(parts[1], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out last)) return null;
         if (last < first || (last - first).TotalDays >= BookingSettings.MaxDaysOff) return null;
+        if (first.Year < 2000 || last.Year > 2100) return null;   // 779-12: 9999-12-31 has no day after it
         var days = new List<string>();
         for (var day = first; day <= last; day = day.AddDays(1)) days.Add(day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         return days;

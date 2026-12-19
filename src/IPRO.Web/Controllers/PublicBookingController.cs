@@ -22,6 +22,7 @@ namespace IPRO.Web.Controllers;
 public class PublicBookingController : Controller
 {
     public const int HoldsPerVisitorADay = 5;
+    private static readonly char[] NotInAnAddress = { ' ', '\t', ',', ';', '<', '>', '(', ')', '"', '\\' };
     public const int EmailsPerMailboxADay = 3;   // on every adviser's page together, as the website forms' confirmations
 
     private readonly IPRODbContext _db;
@@ -56,7 +57,7 @@ public class PublicBookingController : Controller
         var email = Clip(form.Email, 200).ToLowerInvariant();
         var problems = new List<string>();
         if (first.Length == 0 || LooksLikeALink(first) || LooksLikeALink(last)) problems.Add("Name: please write your name only.");   // the name is in an email to an address nobody has confirmed
-        if (email.Length == 0 || !new EmailAddressAttribute().IsValid(email)) problems.Add("Email: please enter an email address such as name@example.com.");
+        if (email.Length == 0 || !new EmailAddressAttribute().IsValid(email) || email.IndexOfAny(NotInAnAddress) >= 0 || !email[(email.LastIndexOf('@') + 1)..].Contains('.')) problems.Add("Email: please enter an email address such as name@example.com.");
         if (!form.ConsentGiven) problems.Add("Please tick the box to agree, so we can book your meeting.");
         var startsAt = BookingPicker.Time(form.At);
         if (startsAt == null) problems.Add("Please pick a time.");
@@ -66,14 +67,25 @@ public class PublicBookingController : Controller
         {
             var counter = _cache.GetOrCreate($"booking-holds:{RateLimitVisitor.Key(HttpContext)}", e => { e.AbsoluteExpirationRelativeToNow = TimeSpan.FromDays(1); return new int[1]; })!;
             var mailbox = _cache.GetOrCreate($"booking-mail:{CanonicalEmail.Canonical(email)}", e => { e.AbsoluteExpirationRelativeToNow = TimeSpan.FromDays(1); return new int[1]; })!;
-            if (Volatile.Read(ref counter[0]) >= HoldsPerVisitorADay || Volatile.Read(ref mailbox[0]) >= EmailsPerMailboxADay) problems.Add("You have asked for several meetings today already. Please call or email instead.");
+            // 779-04: claimed first and given back when nothing came of it. Read first and counted after, posts sent
+            // at the same moment all passed the check. 779-01: an email the provider refused stays counted.
+            var claimed = Interlocked.Increment(ref counter[0]) <= HoldsPerVisitorADay & Interlocked.Increment(ref mailbox[0]) <= EmailsPerMailboxADay;
+            if (!claimed)
+            {
+                Interlocked.Decrement(ref counter[0]);
+                Interlocked.Decrement(ref mailbox[0]);
+                problems.Add("You have asked for several meetings today already. Please call or email instead.");
+            }
             else
             {
                 var outcome = await _desk.BookAsync(page, form.Kind, startsAt!.Value, new BookingDesk.Person(null, first, last, email, Clip(form.Phone, 40)), form.Note, now);
+                if (outcome.Booking == null && outcome.Problem != BookingDesk.NotSent)
+                {
+                    Interlocked.Decrement(ref counter[0]);
+                    Interlocked.Decrement(ref mailbox[0]);
+                }
                 if (outcome.Booking != null)
                 {
-                    Interlocked.Increment(ref counter[0]);
-                    Interlocked.Increment(ref mailbox[0]);
                     return Message("Please check your email", $"We sent a link to {email}. Press the button it leads to within 30 minutes to confirm your meeting. Until then the time is kept for you.");
                 }
                 problems.Add(outcome.Problem!);

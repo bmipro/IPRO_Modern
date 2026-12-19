@@ -621,13 +621,15 @@ public class GoogleCalendarSyncJob
             // follow-up is left for the next run and the event just made for it is taken back. Before, one deleted
             // follow-up made the save fail and every other new id with it.
             var stale = new List<string>();
-            await using (await PublicContactLock.AcquireAsync(_db, connection.AgentUserId, PublicContactLock.BookingCalendar, _logger, waitSeconds: 10))
+            await using (var calendar = await PublicContactLock.AcquireAsync(_db, connection.AgentUserId, PublicContactLock.BookingCalendar, _logger, waitSeconds: 10))
             {
                 var ids = sent.Select(s => s.FollowUp.Id).ToList();
                 var current = await _db.ClientFollowUps.AsNoTracking().Where(f => ids.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.DueAt);
                 foreach (var (followUp, dueAt) in sent)
                 {
-                    if (current.TryGetValue(followUp.Id, out var now) && now == dueAt) continue;
+                    // 779-08: without the lock a move or a cancellation can still fall in between, so nothing just
+                    // sent is kept: its event is taken back and the next run sends it again.
+                    if (calendar.Held && current.TryGetValue(followUp.Id, out var now) && now == dueAt) continue;
                     stale.Add(followUp.GoogleEventId!);
                     _db.Entry(followUp).State = EntityState.Detached;
                 }

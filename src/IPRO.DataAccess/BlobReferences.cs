@@ -78,7 +78,11 @@ public static class BlobReferences
         ("WebsiteBuilderHandovers", "DeliveredJson"),
         // 576: and the sections it sent out as locked boxes. A gallery deleted in iPro while its
         // package is out comes back with the return, so its pictures must still be there.
-        ("WebsiteBuilderHandovers", "HostSectionsJson")
+        ("WebsiteBuilderHandovers", "HostSectionsJson"),
+        // 779-03: the files of a client in Recently Deleted. Their rows are gone for the 30 days and only this list
+        // names the files, so the storage report showed them as used by nothing, and a clean-up made from the report
+        // would have deleted what a restore still needs.
+        ("ClientRecycleBinItems", "BlobUrlsJson")
     };
 
     // The containers this application owns, and what each holds. The report enumerates exactly
