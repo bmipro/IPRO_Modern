@@ -1,0 +1,104 @@
+@model IPRO.Web.Models.StockPictureChooser
+@* 780 (decision 73): the one grid of stock pictures, wherever a screen asks for a picture. The list is the library's
+   (StockPictures.OfferedAsync); no screen keeps its own.
+
+   Each button carries the picture's address (data-banner-url: the strip when the screen wants a banner, else the
+   picture itself), its number in the library (data-stock-id) and its name. A screen that names where they go
+   (UrlInputId, IdInputId, PreviewId) needs no script of its own; the newsletter's banner keeps the script it had. *@
+@{
+  var groups = Model.Pictures.GroupBy(p => p.Category).OrderBy(g => g.Key).ToList();
+}
+<div class="stock-chooser" id="@Model.Id" data-url-input="@Model.UrlInputId" data-id-input="@Model.IdInputId" data-preview="@Model.PreviewId">
+  @if (Model.Pictures.Count == 0)
+  {
+    <div class="text-muted small">There are no stock pictures to choose from yet.</div>
+  }
+  else
+  {
+    <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+      <label for="@(Model.Id)-group" class="small fw-semibold mb-0">Show</label>
+      <select id="@(Model.Id)-group" class="form-select form-select-sm w-auto" data-stock-group-filter>
+        <option value="">All @Model.Pictures.Count pictures</option>
+        @foreach (var group in groups)
+        {
+          <option value="@group.Key">@group.Key (@group.Count())</option>
+        }
+      </select>
+      @if (Model.Strips)
+      {
+        <span class="small text-muted">A banner is a wide strip, so each picture is shown as the strip cut from its middle.</span>
+      }
+    </div>
+    <div class="starter-banner-grid mt-3">
+      @foreach (var picture in Model.Pictures)
+      {
+        var address = Model.Strips ? picture.BannerUrl : picture.Url;
+        <button type="button" class="starter-banner-choice @(Model.SelectedUrl == address ? "is-selected" : "")" data-banner-url="@address" data-banner-name="@picture.Name" data-stock-id="@picture.Id" data-stock-group="@picture.Category" disabled="@(Model.Disabled ? "disabled" : null)">
+          <img src="@picture.BannerUrl" alt="@picture.Name" loading="lazy" />
+          <span class="starter-banner-caption"><strong>@picture.Name</strong><span>@picture.Category</span></span>
+          <span class="starter-banner-use"><i class="fas fa-check me-1"></i>@Model.UseText</span>
+        </button>
+      }
+    </div>
+  }
+</div>
+@if (Model.Styles)
+{
+<style nonce="@Context.GetCspNonce()">
+.starter-banner-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.starter-banner-choice{position:relative;overflow:hidden;margin:0;padding:0;border:2px solid transparent;border-radius:7px;background:#fff;text-align:left;box-shadow:0 4px 14px rgba(27,45,75,.08);transition:border-color .15s,transform .15s,box-shadow .15s}
+.starter-banner-choice:hover,.starter-banner-choice:focus-visible{border-color:#0d6efd;transform:translateY(-1px);box-shadow:0 8px 22px rgba(13,110,253,.16);outline:0}
+.starter-banner-choice.is-selected{border-color:#198754;box-shadow:0 0 0 3px rgba(25,135,84,.14)}
+.starter-banner-choice img{display:block;width:100%;aspect-ratio:3.6/1;object-fit:cover}
+.starter-banner-caption{display:flex;justify-content:space-between;gap:8px;padding:9px 10px 30px;font-size:12px}
+.starter-banner-caption span{color:#64748b}
+.starter-banner-use{position:absolute;right:8px;bottom:7px;color:#0d6efd;font-size:11px;font-weight:700}
+.starter-banner-choice.is-selected .starter-banner-use{color:#198754}
+@@media(max-width:800px){.starter-banner-grid{grid-template-columns:1fr}.starter-banner-caption{font-size:11px}}
+</style>
+}
+<script nonce="@Context.GetCspNonce()">
+(function () {
+  var chooser = document.getElementById('@Model.Id');
+  if (!chooser) return;
+  var choices = chooser.querySelectorAll('.starter-banner-choice');
+  var filter = chooser.querySelector('[data-stock-group-filter]');
+  if (filter) {
+    filter.addEventListener('change', function () {
+      choices.forEach(function (choice) {
+        choice.hidden = filter.value !== '' && choice.dataset.stockGroup !== filter.value;
+      });
+    });
+  }
+  var urlInput = chooser.dataset.urlInput ? document.getElementById(chooser.dataset.urlInput) : null;
+  var idInput = chooser.dataset.idInput ? document.getElementById(chooser.dataset.idInput) : null;
+  var preview = chooser.dataset.preview ? document.getElementById(chooser.dataset.preview) : null;
+  if (!urlInput && !idInput) return;
+  choices.forEach(function (choice) {
+    choice.addEventListener('click', function (event) {
+      event.preventDefault();
+      if (urlInput) urlInput.value = choice.dataset.bannerUrl || '';
+      if (idInput) idInput.value = choice.dataset.stockId || '';
+      choices.forEach(function (other) { other.classList.remove('is-selected'); });
+      choice.classList.add('is-selected');
+      if (preview) {
+        var image = preview.querySelector('img');
+        if (image) { image.src = choice.querySelector('img').src; image.alt = ''; }
+        var name = preview.querySelector('[data-stock-name]');
+        if (name) name.textContent = choice.dataset.bannerName || '';
+        preview.classList.remove('d-none');
+      }
+    });
+  });
+  var clear = preview ? preview.querySelector('[data-stock-clear]') : null;
+  if (clear) {
+    clear.addEventListener('click', function (event) {
+      event.preventDefault();
+      if (urlInput) urlInput.value = '';
+      if (idInput) idInput.value = '';
+      choices.forEach(function (other) { other.classList.remove('is-selected'); });
+      preview.classList.add('d-none');
+    });
+  }
+})();
+</script>

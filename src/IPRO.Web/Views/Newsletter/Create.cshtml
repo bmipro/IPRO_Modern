@@ -1,5 +1,8 @@
 @model IPRO.Entities.NewsLetter
+@inject IPRO.DataAccess.IPRODbContext StockDb
 @{
+    // 780: every stock picture the library offers (decision 73).
+    var stockPictures = await IPRO.DataAccess.StockPictures.OfferedAsync(StockDb);
     ViewData["Title"] = "Create Newsletter";
     var aiAccess = ViewBag.AiAccess as IPRO.Business.Interfaces.PackageFeatureAccess;
     var aiLocked = aiAccess?.IsIncluded != true;
@@ -88,16 +91,8 @@
             </div>
             <details class="starter-banner-library">
               <summary><i class="fas fa-wand-magic-sparkles me-2 text-primary"></i><strong>Choose a banner</strong><span class="text-muted ms-2">optional</span></summary>
-              <div class="starter-banner-grid mt-3">
-                @foreach (var banner in IPRO.Entities.WebsiteStarterBannerCatalog.All)
-                {
-                  <button type="button" class="starter-banner-choice @(Model.BannerUrl == banner.Url ? "is-selected" : "")" data-banner-url="@banner.Url" data-banner-name="@banner.Name">
-                    <img src="@banner.Url" alt="@banner.Name" loading="lazy" />
-                    <span class="starter-banner-caption"><strong>@banner.Name</strong><span>@banner.Category</span></span>
-                    <span class="starter-banner-use"><i class="fas fa-check me-1"></i>Use this banner</span>
-                  </button>
-                }
-              </div>
+              @await Html.PartialAsync("_StockPictureChooser", new IPRO.Web.Models.StockPictureChooser {
+                  Id = "bannerChooser", Pictures = stockPictures, Strips = true, SelectedUrl = Model.BannerUrl, UseText = "Use this banner" })
             </details>
           </div>
 

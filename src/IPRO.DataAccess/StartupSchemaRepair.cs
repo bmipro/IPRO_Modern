@@ -876,6 +876,27 @@ public static class StartupSchemaRepair
         }
     }
 
+    // 780: the stock-picture library. The table, then the pictures that ship with the portal that the table does not
+    // have yet. A row that is there is never touched: a SuperAdmin may have renamed, regrouped or hidden it.
+    public static async Task EnsureStockPictureSchemaAsync(IPRODbContext db)
+    {
+        await db.Database.ExecuteSqlRawAsync(@"
+    CREATE TABLE IF NOT EXISTS `StockPictures` (
+        `Id` int NOT NULL AUTO_INCREMENT,
+        `Url` varchar(500) CHARACTER SET utf8mb4 NOT NULL,
+        `BannerUrl` varchar(500) CHARACTER SET utf8mb4 NOT NULL,
+        `Name` varchar(120) CHARACTER SET utf8mb4 NOT NULL,
+        `Category` varchar(60) CHARACTER SET utf8mb4 NOT NULL,
+        `Source` varchar(500) CHARACTER SET utf8mb4 NOT NULL,
+        `IsHidden` tinyint(1) NOT NULL DEFAULT FALSE,
+        `CreatedAt` datetime(6) NOT NULL,
+        `AddedBy` varchar(100) CHARACTER SET utf8mb4 NOT NULL,
+        PRIMARY KEY (`Id`),
+        UNIQUE KEY `IX_StockPictures_Url` (`Url`)
+    ) CHARACTER SET=utf8mb4;");
+        await StockPictures.AddMissingStartingPicturesAsync(db);
+    }
+
     public static async Task EnsureClientPortalSchemaAsync(IPRODbContext db)
     {
         await db.Database.ExecuteSqlRawAsync(@"

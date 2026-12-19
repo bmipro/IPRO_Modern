@@ -104,7 +104,7 @@ public class ArticlesController : Controller
 
     [HttpPost, ValidateAntiForgeryToken]
     [RequestSizeLimit(8 * 1024 * 1024)]
-    public async Task<IActionResult> Create(Article model, IFormFile? image)
+    public async Task<IActionResult> Create(Article model, IFormFile? image, int? stockPictureId = null)
     {
         var gate = await RequireArticlesAccessAsync();
         if (gate != null) return gate;
@@ -140,6 +140,12 @@ public class ArticlesController : Controller
             }
             imageUrl = uploadResult.Url ?? string.Empty;
         }
+        else if (stockPictureId is int chosen)
+        {
+            // 780: a stock picture is the library's file, taken by its number; the form's text never becomes the
+            // stored address. It is not the adviser's upload, so it counts for nothing against their storage.
+            imageUrl = (await IPRO.DataAccess.StockPictures.FindAsync(_db, chosen))?.Url ?? string.Empty;
+        }
 
         var now = DateTime.UtcNow;
         var article = new Article
@@ -174,7 +180,7 @@ public class ArticlesController : Controller
 
     [HttpPost, ValidateAntiForgeryToken]
     [RequestSizeLimit(8 * 1024 * 1024)]
-    public async Task<IActionResult> Edit(Article model, IFormFile? image, bool removeImage = false)
+    public async Task<IActionResult> Edit(Article model, IFormFile? image, bool removeImage = false, int? stockPictureId = null)
     {
         var gate = await RequireArticlesAccessAsync();
         if (gate != null) return gate;
@@ -223,6 +229,14 @@ public class ArticlesController : Controller
             replacedImageUrl = existing.ImageUrl;
             existing.ImageUrl = uploadResult.Url ?? string.Empty;
             existing.ImageSizeBytes = image?.Length ?? 0;
+        }
+        else if (stockPictureId is int chosen && await IPRO.DataAccess.StockPictures.FindAsync(_db, chosen) is { } stock && stock.Url != existing.ImageUrl)
+        {
+            // 780: a stock picture takes the cover's place. The outgoing file goes through the same shared-reference
+            // guard as any replacement, and the library's file is none of the adviser's storage.
+            replacedImageUrl ??= existing.ImageUrl.Length > 0 ? existing.ImageUrl : null;
+            existing.ImageUrl = stock.Url;
+            existing.ImageSizeBytes = 0;
         }
 
         existing.Title = model.Title.Trim();

@@ -35,6 +35,8 @@ public static class BlobReferences
     public static readonly IReadOnlyList<(string Table, string Column)> UrlColumns = new[]
     {
         ("AgentUsers",             "PhotoUrl"),
+        ("StockPictures",          "Url"),          // 780: the shared library; an adviser who used one and removes it must not delete it
+        ("StockPictures",          "BannerUrl"),
         ("AgentWebsites",          "LogoUrl"),
         ("WebsiteMediaAssets",     "BlobUrl"),
         ("AgentDocuments",         "BlobUrl"),

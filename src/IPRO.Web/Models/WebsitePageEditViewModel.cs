@@ -37,7 +37,8 @@ public class WebsitePageEditViewModel
     public List<Article> AvailableArticles { get; set; } = new();
     // 776: for a Book a Meeting block: true when a visitor could book now, so the block is on the site.
     public bool BookingOpen { get; set; }
-    public IReadOnlyList<WebsiteStarterBanner> StarterBanners { get; set; } = WebsiteStarterBannerCatalog.All;
+    // 780: the stock library's pictures (StockPictures.OfferedAsync); the name is from when they were 56 banners.
+    public IReadOnlyList<StockPicture> StarterBanners { get; set; } = Array.Empty<StockPicture>();
     public IReadOnlyList<string> BlockTypes { get; set; } = WebsiteBlockTypes.All;
     public IReadOnlyList<WebsitePageStarterPreset> StarterPresets { get; set; } = WebsitePageStarterPresetCatalog.All;
 }

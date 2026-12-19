@@ -119,6 +119,7 @@ public class IPRODbContext : DbContext
     public DbSet<DocumentRequestTemplate> DocumentRequestTemplates => Set<DocumentRequestTemplate>();
     public DbSet<BookingSettings> BookingSettings => Set<BookingSettings>();   // 658
     public DbSet<CalendarLink> CalendarLinks => Set<CalendarLink>();   // 774
+    public DbSet<StockPicture> StockPictures => Set<StockPicture>();   // 780
     public DbSet<MeetingType> MeetingTypes => Set<MeetingType>();
     public DbSet<Booking> Bookings => Set<Booking>();
     public DbSet<GoogleCalendarConnection> GoogleCalendarConnections => Set<GoogleCalendarConnection>();
@@ -779,6 +780,16 @@ public class IPRODbContext : DbContext
             e.Property(s => s.WeeklyHours).HasMaxLength(1000);
             e.HasIndex(s => s.PublicKey).IsUnique();
             e.HasOne<AgentUser>().WithOne().HasForeignKey<BookingSettings>(s => s.AgentUserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<StockPicture>(e =>   // 780: one library for every adviser, so no adviser's number on it
+        {
+            e.Property(p => p.Url).HasMaxLength(StockPicture.UrlMax);
+            e.Property(p => p.BannerUrl).HasMaxLength(StockPicture.UrlMax);
+            e.Property(p => p.Name).HasMaxLength(StockPicture.NameMax);
+            e.Property(p => p.Category).HasMaxLength(StockPicture.CategoryMax);
+            e.Property(p => p.Source).HasMaxLength(StockPicture.SourceMax);
+            e.Property(p => p.AddedBy).HasMaxLength(100);
+            e.HasIndex(p => p.Url).IsUnique();
         });
         modelBuilder.Entity<CalendarLink>(e =>   // 774
         {

@@ -807,6 +807,7 @@ using (var scope = app.Services.CreateScope())
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsurePromotionCodeSchemaAsync", () => StartupSchemaRepair.EnsurePromotionCodeSchemaAsync(db), db, app.Logger);
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureClientInvoiceSchemaAsync", () => StartupSchemaRepair.EnsureClientInvoiceSchemaAsync(db), db, app.Logger);
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureClientPortalSchemaAsync", () => StartupSchemaRepair.EnsureClientPortalSchemaAsync(db), db, app.Logger);
+    await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureStockPictureSchemaAsync", () => StartupSchemaRepair.EnsureStockPictureSchemaAsync(db), db, app.Logger);
     // 683 (D03-04): reset and invitation tokens stored before this release become their SHA-256 (the portal only; never SuperAdmin).
     await StartupGuard.RunStepAsync("StartupSchemaRepair.HashStoredAccountLinkTokensAsync", () => StartupSchemaRepair.HashStoredAccountLinkTokensAsync(db), db, app.Logger);
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureClientLifeEventSchemaAsync", () => StartupSchemaRepair.EnsureClientLifeEventSchemaAsync(db), db, app.Logger);

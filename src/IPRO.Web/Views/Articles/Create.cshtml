@@ -1,4 +1,5 @@
 @model IPRO.Entities.Article
+@inject IPRO.DataAccess.IPRODbContext StockDb
 @{
     ViewData["Title"] = "New Article";
     var aiAccess = ViewBag.AiAccess as IPRO.Business.Interfaces.PackageFeatureAccess;
@@ -46,6 +47,19 @@
         <div class="col-12">
           <label class="form-label fw-semibold" for="articleImage">Image (optional)</label>
           <input type="file" name="image" id="articleImage" class="form-control" accept=".jpg,.jpeg,.jfif,.jpe,.png,.gif,.webp" />
+          @* 780: or one from the stock library. The form sends the picture's number, never an address. *@
+          <input type="hidden" name="stockPictureId" id="stockPictureId" value="" />
+          <div id="stockPicturePreview" class="d-none mt-2 d-flex align-items-center gap-3">
+            <img src="" alt="" style="width:170px;aspect-ratio:3.6/1;object-fit:cover;border-radius:6px" />
+            <span class="small">Stock picture chosen: <strong data-stock-name></strong>. <a href="#" data-stock-clear>Do not use it</a></span>
+          </div>
+          <details class="starter-banner-library mt-2">
+            <summary><i class="fas fa-images me-2 text-primary"></i><strong>Or choose a stock picture</strong><span class="text-muted ms-2">optional</span></summary>
+            @await Html.PartialAsync("_StockPictureChooser", new IPRO.Web.Models.StockPictureChooser {
+                Id = "articleStockChooser", Pictures = await IPRO.DataAccess.StockPictures.OfferedAsync(StockDb), Styles = true,
+                IdInputId = "stockPictureId", PreviewId = "stockPicturePreview" })
+          </details>
+          <div class="form-text">A file you upload here is used instead of a stock picture you chose.</div>
           @* 578: what the picture shows, read to visitors who cannot see it (its alt text). *@
           <label class="form-label small fw-semibold mt-2 mb-1" for="imageDescription">Describe the picture <span class="text-muted fw-normal">(optional)</span></label>
           <input type="text" name="ImageDescription" id="imageDescription" class="form-control" maxlength="300" value="@Model.ImageDescription" placeholder="e.g. A couple reviewing a retirement plan" />

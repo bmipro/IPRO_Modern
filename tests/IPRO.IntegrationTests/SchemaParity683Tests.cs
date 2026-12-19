@@ -65,6 +65,7 @@ public class SchemaParity683Tests
         ("StartupSchemaRepair.EnsurePromotionCodeSchemaAsync", db => StartupSchemaRepair.EnsurePromotionCodeSchemaAsync(db)),
         ("StartupSchemaRepair.EnsureClientInvoiceSchemaAsync", db => StartupSchemaRepair.EnsureClientInvoiceSchemaAsync(db)),
         ("StartupSchemaRepair.EnsureClientPortalSchemaAsync", db => StartupSchemaRepair.EnsureClientPortalSchemaAsync(db)),
+        ("StartupSchemaRepair.EnsureStockPictureSchemaAsync", db => StartupSchemaRepair.EnsureStockPictureSchemaAsync(db)),
         ("StartupSchemaRepair.HashStoredAccountLinkTokensAsync", db => StartupSchemaRepair.HashStoredAccountLinkTokensAsync(db)),
         ("StartupSchemaRepair.EnsureClientLifeEventSchemaAsync", db => StartupSchemaRepair.EnsureClientLifeEventSchemaAsync(db)),
         ("StartupSchemaRepair.EnsureAgentDocumentSchemaAsync", db => StartupSchemaRepair.EnsureAgentDocumentSchemaAsync(db)),

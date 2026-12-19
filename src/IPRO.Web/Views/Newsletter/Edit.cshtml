@@ -1,5 +1,8 @@
 @model IPRO.Entities.NewsLetter
+@inject IPRO.DataAccess.IPRODbContext StockDb
 @{
+    // 780: every stock picture the library offers (decision 73).
+    var stockPictures = await IPRO.DataAccess.StockPictures.OfferedAsync(StockDb);
     ViewData["Title"] = "Edit Newsletter";
     DateTime Local(DateTime utc) => IPRO.Web.Infrastructure.AgentTimeZoneHelper.FromUtc(utc, ViewBag.AgentTimeZone as string);   // 639: in the adviser's zone
     var articles = ViewBag.Articles as IEnumerable<IPRO.Entities.NewsLetterArticle>;
@@ -56,16 +59,8 @@
             </div>
             <details class="starter-banner-library">
               <summary><i class="fas fa-wand-magic-sparkles me-2 text-primary"></i><strong>Choose a banner</strong><span class="text-muted ms-2">optional</span></summary>
-              <div class="starter-banner-grid mt-3">
-                @foreach (var banner in IPRO.Entities.WebsiteStarterBannerCatalog.All)
-                {
-                  <button type="button" class="starter-banner-choice @(Model.BannerUrl == banner.Url ? "is-selected" : "")" data-banner-url="@banner.Url" data-banner-name="@banner.Name">
-                    <img src="@banner.Url" alt="@banner.Name" loading="lazy" />
-                    <span class="starter-banner-caption"><strong>@banner.Name</strong><span>@banner.Category</span></span>
-                    <span class="starter-banner-use"><i class="fas fa-check me-1"></i>Use this banner</span>
-                  </button>
-                }
-              </div>
+              @await Html.PartialAsync("_StockPictureChooser", new IPRO.Web.Models.StockPictureChooser {
+                  Id = "bannerChooser", Pictures = stockPictures, Strips = true, SelectedUrl = Model.BannerUrl, UseText = "Use this banner" })
             </details>
           </div>
 
@@ -143,7 +138,14 @@
           @Html.AntiForgeryToken()
           <input type="hidden" name="NewsLetterId" value="@Model.Id"/>
           <div class="mb-2"><input name="Title" class="form-control" aria-label="Article title" placeholder="Article title" required/></div>
-          <div class="mb-2"><input name="ImageUrl" class="form-control" aria-label="Image URL (optional)" placeholder="Image URL (optional)"/></div>
+          <div class="mb-2">
+            <input name="ImageUrl" id="articleImageUrl" class="form-control" aria-label="Image URL (optional)" placeholder="Image URL (optional)"/>
+            <details class="starter-banner-library mt-2">
+              <summary><i class="fas fa-images me-2 text-primary"></i><strong>Choose a stock picture</strong><span class="text-muted ms-2">optional</span></summary>
+              @await Html.PartialAsync("_StockPictureChooser", new IPRO.Web.Models.StockPictureChooser {
+                  Id = "articleStockChooser", Pictures = stockPictures, UrlInputId = "articleImageUrl" })
+            </details>
+          </div>
           <div class="mb-2">
             @await Html.PartialAsync("_RichEditor", string.Empty, new ViewDataDictionary(ViewData) {
                 { "EditorId", "articleBody" }, { "Label", "Article text" }, { "FieldName", "Content" }, { "Height", "250" }, { "Toolbar", "simple" }

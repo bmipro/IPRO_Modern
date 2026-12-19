@@ -65,7 +65,8 @@ public class WebsitePagesController : Controller
         {
             Page = new WebsitePage { AgentWebsiteId = website.Id, IsPublished = false, ShowInNavigation = true, SortOrder = nextOrder },
             AvailableParents = await GetParentChoicesAsync(website.Id, 0),
-            MediaAssets = await GetMediaAssetsAsync(website.Id)
+            MediaAssets = await GetMediaAssetsAsync(website.Id),
+            StarterBanners = await IPRO.DataAccess.StockPictures.OfferedAsync(_db)
         });
     }
 
@@ -504,6 +505,7 @@ public class WebsitePagesController : Controller
             SearchDescription = site == null ? string.Empty : IPRO.Web.Infrastructure.PublicSeoText.Description(page, site),
             AvailableParents = await GetParentChoicesAsync(page.AgentWebsiteId, page.Id),
             MediaAssets = await GetMediaAssetsAsync(page.AgentWebsiteId),
+            StarterBanners = await IPRO.DataAccess.StockPictures.OfferedAsync(_db),
             AvailableSentPolls = choices.SentPolls,
             AvailableVotePolls = choices.VotePolls,
             AvailableAgentDocuments = choices.Documents,

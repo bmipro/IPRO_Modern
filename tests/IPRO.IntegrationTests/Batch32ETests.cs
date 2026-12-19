@@ -165,7 +165,7 @@ public class Batch32ETests
     // Ids of the shared library (starter templates and forms, packages): not an adviser's row, nothing to isolate.
     private static readonly HashSet<string> LibrarySlots = new(StringComparer.OrdinalIgnoreCase)
     {
-        "templateId", "starterFormId", "billingRuleId", "packageId",
+        "templateId", "starterFormId", "billingRuleId", "packageId", "stockPictureId",
     };
 
     // Actions this test cannot drive, each with its reason. Keep it short; every entry must name a real action.

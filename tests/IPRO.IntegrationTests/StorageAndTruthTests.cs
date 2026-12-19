@@ -32,7 +32,7 @@ namespace IPRO.IntegrationTests;
 //
 // M20: the reconciliation doc claimed "ResumePayment deliberately not guarded", which is false
 // and backwards -- it IS guarded, after the void, so divergence costs the checkout AND refuses.
-public class StorageAndTruthTests
+public partial class StorageAndTruthTests
 {
     // ------------------------------------------------------------------- M9: the open door --
 
