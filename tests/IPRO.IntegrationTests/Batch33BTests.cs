@@ -173,6 +173,7 @@ public static class Batch33BJobs
         typeof(IPRO.Web.Infrastructure.HeldCodeLockRetryJob),
         typeof(IPRO.Web.Infrastructure.TwoStepNoticeJob),
         typeof(IPRO.Scheduler.TemplateRetiredNoticeJob),
+        typeof(IPRO.Scheduler.FirstPagesJob),   // 730
     };
 }
 
