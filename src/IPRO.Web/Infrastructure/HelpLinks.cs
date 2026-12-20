@@ -59,6 +59,8 @@ public static class HelpLinks
 
         // 585: the new website builder (Beta): its review and its way in.
         ["WebsiteBuilder"] = new(StringComparer.OrdinalIgnoreCase) { ["*"] = Article("website-builder", "Help: the new builder (Beta)", "try-the-new-builder-beta") },
+        // 730: "Write my first pages" (opened from the Dashboard of a new account).
+        ["FirstPages"] = new(StringComparer.OrdinalIgnoreCase) { ["*"] = Article("website-builder", "Help: your first pages", "write-my-first-pages") },
         ["Website"] = new(StringComparer.OrdinalIgnoreCase)
         {
             ["*"] = Article("website-builder", "Help: your website", "open-website-management"),

@@ -117,6 +117,25 @@ To use an iPro website after all, click **Use an iPro Website** on **My Website*
 
 If you signed up keeping your own website, your sign-up left out the one-time website setup fee. Switching asks for it first: My Website shows the amount with tax, the button takes you to PayPal, and your iPro website comes back as soon as it is paid (the invoice is under **Billing**). If you cancel at PayPal, nothing is charged and you keep your own website. If you paid the setup fee when you signed up, switching costs nothing.
 
+## Write My First Pages
+
+A new account is offered this on the Dashboard for its first 30 days: **We can write your first pages**. You can also open it at any time at `/portal/FirstPages` until you have answered or skipped.
+
+1. Open **Write my first pages** from the Dashboard.
+2. Answer what you like: your line of work (pick from the list or type your own), your services (one a line), the area you cover, your years in business, who your customers are and what sets you apart. Every question is optional.
+3. Select **Write my pages**. The wording is drafted in the background, usually in under a minute. Your website does not change.
+4. For each page (Home, About, Services, Contact), read **New wording** beside **The page now**, then select **Use this** or **Keep what I have**.
+5. To change any wording afterwards, open **Pages** and edit the page as usual.
+
+What to know:
+
+- Your answers, your business name and your city are sent to our AI provider, Anthropic (United States), to draft the pages. Nothing else is sent.
+- Only the wording of the blocks your pages already have is drafted. The layout, pictures, buttons and forms stay as they are.
+- The draft uses only what you typed. A licence, an award, a guarantee or a number is mentioned only if you wrote it yourself; a passage that states one you did not give is left out and that part of the page keeps its present wording.
+- It is a first draft, not advice. Read it before you use it.
+- There is one draft for each account. **Skip** leaves your pages as they are.
+- If AI features are switched off for your account, nothing is sent and your pages stay as they are.
+
 ## Create a Page
 
 1. Open **My Website**.

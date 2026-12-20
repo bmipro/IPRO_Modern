@@ -41,7 +41,7 @@ public class GenericEditionTests
         Assert.Equal(StarterBusinessTypes.Known, offered.Select(o => o.Value).ToArray());
         // The three verticals read as themselves; "Generic" alone would not tell a visitor what it is.
         Assert.All(offered.Where(o => o.Value != "Generic"), o => Assert.Equal(o.Value, o.Label));
-        Assert.Equal("Generic (any other business)", offered.Single(o => o.Value == "Generic").Label);
+        Assert.Equal("Another profession (plumber, lawyer, realtor, any other)", offered.Single(o => o.Value == "Generic").Label);
 
         // The preview validates against the same list, not a copy of it.
         Assert.Equal(StarterBusinessTypes.Known, ProspectPreviewInput.ValidBusinessTypes);

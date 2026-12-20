@@ -120,6 +120,7 @@ public class IPRODbContext : DbContext
     public DbSet<BookingSettings> BookingSettings => Set<BookingSettings>();   // 658
     public DbSet<CalendarLink> CalendarLinks => Set<CalendarLink>();   // 774
     public DbSet<StockPicture> StockPictures => Set<StockPicture>();   // 780
+    public DbSet<FirstPagesDraft> FirstPagesDrafts => Set<FirstPagesDraft>();   // 730
     public DbSet<MeetingType> MeetingTypes => Set<MeetingType>();
     public DbSet<Booking> Bookings => Set<Booking>();
     public DbSet<GoogleCalendarConnection> GoogleCalendarConnections => Set<GoogleCalendarConnection>();
@@ -180,6 +181,7 @@ public class IPRODbContext : DbContext
             e.Property(u => u.BusinessFax).HasMaxLength(40);
             e.Property(u => u.CellPhone).HasMaxLength(40);
             e.Property(u => u.BusinessType).HasMaxLength(80);
+            e.Property(u => u.Profession).HasMaxLength(Professions.MaxLength);   // 730
             e.Property(u => u.DomainName).HasMaxLength(255);
             e.Property(u => u.PromotionCode).HasMaxLength(80);
             e.Property(u => u.RegistrationIpAddress).HasMaxLength(64);
@@ -790,6 +792,13 @@ public class IPRODbContext : DbContext
             e.Property(p => p.Source).HasMaxLength(StockPicture.SourceMax);
             e.Property(p => p.AddedBy).HasMaxLength(100);
             e.HasIndex(p => p.Url).IsUnique();
+        });
+        modelBuilder.Entity<FirstPagesDraft>(e =>   // 730: one an account
+        {
+            e.Property(d => d.Status).HasMaxLength(FirstPagesStatus.MaxLength);
+            e.Property(d => d.AnswersJson).HasColumnType("longtext");
+            e.Property(d => d.ProposalJson).HasColumnType("longtext");
+            e.HasIndex(d => d.AgentUserId).IsUnique();
         });
         modelBuilder.Entity<CalendarLink>(e =>   // 774
         {

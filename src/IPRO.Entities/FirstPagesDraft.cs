@@ -1,0 +1,79 @@
+using System;
+using System.Collections.Generic;
+using System.Text.Json;
+
+namespace IPRO.Entities;
+
+// 730 (decision 74, 2026-12-20): the first website pages the AI drafts from a new adviser's own answers. One row an
+// account. The proposed text is HELD here, beside the pages: a page on the site changes only when the adviser presses
+// "Use this" for it. The answers are kept so the adviser can see what the draft was written from.
+public class FirstPagesDraft
+{
+    public int Id { get; set; }
+    public int AgentUserId { get; set; }
+    public string Status { get; set; } = FirstPagesStatus.Writing;
+    public string AnswersJson { get; set; } = "{}";
+    public string ProposalJson { get; set; } = "[]";
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+
+    private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
+
+    public FirstPagesAnswers Answers()
+    {
+        try { return JsonSerializer.Deserialize<FirstPagesAnswers>(AnswersJson, Json) ?? new(); }
+        catch (JsonException) { return new(); }
+    }
+
+    public List<FirstPagesProposedPage> Proposal()
+    {
+        try { return JsonSerializer.Deserialize<List<FirstPagesProposedPage>>(ProposalJson, Json) ?? new(); }
+        catch (JsonException) { return new(); }
+    }
+
+    public void Set(FirstPagesAnswers answers) => AnswersJson = JsonSerializer.Serialize(answers);
+    public void Set(List<FirstPagesProposedPage> proposal) => ProposalJson = JsonSerializer.Serialize(proposal);
+}
+
+public static class FirstPagesStatus
+{
+    public const string Writing = "Writing";   // answers saved, the AI has not answered yet
+    public const string Ready = "Ready";       // proposed text waits for the adviser
+    public const string Failed = "Failed";     // the AI did not give usable text; the adviser keeps the starter pages
+    public const string Skipped = "Skipped";   // the adviser chose not to answer
+    public const string Done = "Done";         // every proposed page was used or kept
+    public const int MaxLength = 20;
+}
+
+// What the adviser typed. Every field is optional; only these, the business name and the profession reach the AI.
+public class FirstPagesAnswers
+{
+    public const int ServicesMax = 600, AreaMax = 160, TextMax = 400, YearsMax = 150;
+    public string Profession { get; set; } = string.Empty;
+    public string Services { get; set; } = string.Empty;
+    public string Area { get; set; } = string.Empty;
+    public int? YearsInBusiness { get; set; }
+    public string WhoYouHelp { get; set; } = string.Empty;
+    public string SetsYouApart { get; set; } = string.Empty;
+
+    public bool IsEmpty => string.IsNullOrWhiteSpace(Services) && string.IsNullOrWhiteSpace(Area) && YearsInBusiness == null
+        && string.IsNullOrWhiteSpace(WhoYouHelp) && string.IsNullOrWhiteSpace(SetsYouApart);
+}
+
+public class FirstPagesProposedPage
+{
+    public int PageId { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Decision { get; set; } = string.Empty;   // "", Used, Kept
+    public List<FirstPagesProposedBlock> Blocks { get; set; } = new();
+
+    public const string Used = "Used", Kept = "Kept";
+}
+
+public class FirstPagesProposedBlock
+{
+    public int BlockId { get; set; }
+    public string Heading { get; set; } = string.Empty;
+    public string Subheading { get; set; } = string.Empty;
+    public string Body { get; set; } = string.Empty;
+}

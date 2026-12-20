@@ -897,6 +897,24 @@ public static class StartupSchemaRepair
         await StockPictures.AddMissingStartingPicturesAsync(db);
     }
 
+    // 730 (decision 74): the profession an account names, and the AI's held first-pages draft, one an account.
+    public static async Task EnsureFirstPagesSchemaAsync(IPRODbContext db)
+    {
+        await EnsureTableColumnAsync(db, "AgentUsers", "Profession", "ALTER TABLE `AgentUsers` ADD COLUMN `Profession` varchar(80) CHARACTER SET utf8mb4 NOT NULL DEFAULT ''");
+        await db.Database.ExecuteSqlRawAsync(@"
+    CREATE TABLE IF NOT EXISTS `FirstPagesDrafts` (
+        `Id` int NOT NULL AUTO_INCREMENT,
+        `AgentUserId` int NOT NULL,
+        `Status` varchar(20) CHARACTER SET utf8mb4 NOT NULL,
+        `AnswersJson` longtext CHARACTER SET utf8mb4 NOT NULL,
+        `ProposalJson` longtext CHARACTER SET utf8mb4 NOT NULL,
+        `CreatedAt` datetime(6) NOT NULL,
+        `UpdatedAt` datetime(6) NOT NULL,
+        PRIMARY KEY (`Id`),
+        UNIQUE KEY `IX_FirstPagesDrafts_AgentUserId` (`AgentUserId`)
+    ) CHARACTER SET=utf8mb4;");
+    }
+
     public static async Task EnsureClientPortalSchemaAsync(IPRODbContext db)
     {
         await db.Database.ExecuteSqlRawAsync(@"

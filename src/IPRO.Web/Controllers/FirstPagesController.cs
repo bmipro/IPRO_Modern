@@ -1,0 +1,199 @@
+using System.Security.Claims;
+using Hangfire;
+using IPRO.Business.Services;
+using IPRO.DataAccess;
+using IPRO.Entities;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace IPRO.Web.Controllers;
+
+// 730 (decision 74, 2026-12-20): "Write my first pages". A new adviser answers a few optional questions about their
+// own business; the AI drafts the wording of Home, About, Services and Contact from those answers only; the adviser
+// reads each page's proposed text beside what the page says now and presses Use this or Keep what I have. Nothing on
+// the website changes before that. One draft an account, on every package. An account with AI switched off, or whose
+// draft fails, keeps its pages and is told so in one sentence.
+[Authorize]
+public class FirstPagesController : Controller
+{
+    private readonly IPRODbContext _db;
+    private readonly Hangfire.IBackgroundJobClient? _jobs;
+    private int AgentId => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+
+    // A draft still "Writing" after this long is treated as failed: the job was lost or the AI never answered.
+    public static readonly TimeSpan WritingLimit = TimeSpan.FromMinutes(5);
+    // The Dashboard offers it to an account this new that has not answered or skipped.
+    public const int OfferedForDays = 30;
+
+    public FirstPagesController(IPRODbContext db, Hangfire.IBackgroundJobClient? jobs = null)
+    {
+        _db = db;
+        _jobs = jobs;
+    }
+
+    public sealed class AnswersForm
+    {
+        public string? Profession { get; set; }
+        public string? Services { get; set; }
+        public string? Area { get; set; }
+        public int? YearsInBusiness { get; set; }
+        public string? WhoYouHelp { get; set; }
+        public string? SetsYouApart { get; set; }
+    }
+
+    public sealed class ScreenModel
+    {
+        public FirstPagesDraft? Draft { get; set; }
+        public AnswersForm Form { get; set; } = new();
+        public string Edition { get; set; } = string.Empty;
+        public bool AiOff { get; set; }
+        public List<ReviewPage> Pages { get; set; } = new();
+    }
+
+    public sealed record ReviewPage(FirstPagesProposedPage Proposed, List<ReviewBlock> Blocks);
+    public sealed record ReviewBlock(WebsiteContentBlock Now, FirstPagesProposedBlock Proposed);
+
+    public static async Task<bool> OfferedAsync(IPRODbContext db, int agentId, DateTime nowUtc) =>
+        await db.AgentUsers.AsNoTracking().AnyAsync(a => a.Id == agentId && !a.AiDisabled && a.CreatedAt > nowUtc.AddDays(-OfferedForDays))
+        && !await db.FirstPagesDrafts.AsNoTracking().AnyAsync(d => d.AgentUserId == agentId);
+
+    public static async Task<bool> WaitingAsync(IPRODbContext db, int agentId) =>
+        await db.FirstPagesDrafts.AsNoTracking().AnyAsync(d => d.AgentUserId == agentId && d.Status == FirstPagesStatus.Ready);
+
+    [HttpGet]
+    public async Task<IActionResult> Index()
+    {
+        var agent = await _db.AgentUsers.AsNoTracking().FirstAsync(a => a.Id == AgentId);
+        var draft = await _db.FirstPagesDrafts.FirstOrDefaultAsync(d => d.AgentUserId == AgentId);
+        if (draft is { Status: FirstPagesStatus.Writing } && draft.UpdatedAt < DateTime.UtcNow - WritingLimit)
+        {
+            draft.Status = FirstPagesStatus.Failed;
+            draft.UpdatedAt = DateTime.UtcNow;
+            await _db.SaveChangesAsync();
+        }
+        var model = new ScreenModel
+        {
+            Draft = draft,
+            Edition = agent.BusinessType,
+            AiOff = agent.AiDisabled,
+            Form = new AnswersForm { Profession = agent.Profession },
+        };
+        if (draft?.Status == FirstPagesStatus.Ready) model.Pages = await ReviewAsync(draft);
+        return View(model);
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Answers(AnswersForm form)
+    {
+        if (await _db.FirstPagesDrafts.AnyAsync(d => d.AgentUserId == AgentId)) return RedirectToAction(nameof(Index));
+        var agent = await _db.AgentUsers.FirstAsync(a => a.Id == AgentId);
+        if (agent.AiDisabled)
+        {
+            TempData["Error"] = AiDraftAllowance.AiOffMessage;
+            return RedirectToAction(nameof(Index));
+        }
+        var answers = new FirstPagesAnswers
+        {
+            Profession = Professions.Clean(form.Profession),
+            Services = Cut(form.Services, FirstPagesAnswers.ServicesMax, keepLines: true),
+            Area = Cut(form.Area, FirstPagesAnswers.AreaMax),
+            YearsInBusiness = form.YearsInBusiness is > 0 and <= FirstPagesAnswers.YearsMax ? form.YearsInBusiness : null,
+            WhoYouHelp = Cut(form.WhoYouHelp, FirstPagesAnswers.TextMax),
+            SetsYouApart = Cut(form.SetsYouApart, FirstPagesAnswers.TextMax),
+        };
+        if (answers.IsEmpty)
+        {
+            TempData["Error"] = "Answer at least one of the questions so there is something to write from, or choose Skip.";
+            return RedirectToAction(nameof(Index));
+        }
+        if (answers.Profession.Length > 0) agent.Profession = answers.Profession;
+
+        var draft = new FirstPagesDraft { AgentUserId = AgentId, Status = FirstPagesStatus.Writing };
+        draft.Set(answers);
+        _db.FirstPagesDrafts.Add(draft);
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            // A double-pressed button: the other request made the account's one draft.
+            return RedirectToAction(nameof(Index));
+        }
+        _jobs?.Enqueue<IPRO.Scheduler.FirstPagesJob>(job => job.WriteAsync(draft.Id));
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Skip()
+    {
+        if (!await _db.FirstPagesDrafts.AnyAsync(d => d.AgentUserId == AgentId))
+        {
+            _db.FirstPagesDrafts.Add(new FirstPagesDraft { AgentUserId = AgentId, Status = FirstPagesStatus.Skipped });
+            try { await _db.SaveChangesAsync(); } catch (DbUpdateException) { }
+        }
+        return Redirect("/portal/Dashboard");
+    }
+
+    // Use this: the page's blocks take the proposed wording. Only blocks that are still on that page of this adviser's
+    // own site are written; a block removed since the draft was made is passed over.
+    [HttpPost, ValidateAntiForgeryToken]
+    public Task<IActionResult> Use(int pageId) => DecideAsync(pageId, FirstPagesProposedPage.Used);
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public Task<IActionResult> Keep(int pageId) => DecideAsync(pageId, FirstPagesProposedPage.Kept);
+
+    private async Task<IActionResult> DecideAsync(int pageId, string decision)
+    {
+        var draft = await _db.FirstPagesDrafts.FirstOrDefaultAsync(d => d.AgentUserId == AgentId && d.Status == FirstPagesStatus.Ready);
+        if (draft == null) return RedirectToAction(nameof(Index));
+        var proposal = draft.Proposal();
+        var page = proposal.FirstOrDefault(p => p.PageId == pageId && p.Decision.Length == 0);
+        if (page == null) return RedirectToAction(nameof(Index));
+
+        if (decision == FirstPagesProposedPage.Used)
+        {
+            var ids = page.Blocks.Select(b => b.BlockId).ToList();
+            var blocks = await _db.WebsiteContentBlocks
+                .Where(b => ids.Contains(b.Id) && b.WebsitePageId == pageId
+                    && _db.WebsitePages.Any(p => p.Id == pageId && _db.AgentWebsites.Any(w => w.Id == p.AgentWebsiteId && w.AgentUserId == AgentId)))
+                .ToListAsync();
+            foreach (var block in blocks)
+            {
+                var proposed = page.Blocks.First(b => b.BlockId == block.Id);
+                block.Heading = proposed.Heading;
+                block.Subheading = proposed.Subheading;
+                block.Body = proposed.Body;
+            }
+            TempData["Success"] = $"Your {page.Title} page now uses the new wording. You can change any of it under Pages.";
+        }
+        page.Decision = decision;
+        draft.Set(proposal);
+        if (proposal.All(p => p.Decision.Length > 0)) draft.Status = FirstPagesStatus.Done;
+        draft.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return RedirectToAction(nameof(Index));
+    }
+
+    private async Task<List<ReviewPage>> ReviewAsync(FirstPagesDraft draft)
+    {
+        var proposal = draft.Proposal();
+        var ids = proposal.SelectMany(p => p.Blocks).Select(b => b.BlockId).ToList();
+        var now = await _db.WebsiteContentBlocks.AsNoTracking()
+            .Where(b => ids.Contains(b.Id)
+                && _db.WebsitePages.Any(p => p.Id == b.WebsitePageId && _db.AgentWebsites.Any(w => w.Id == p.AgentWebsiteId && w.AgentUserId == AgentId)))
+            .ToDictionaryAsync(b => b.Id);
+        return proposal.Select(p => new ReviewPage(p,
+                p.Blocks.Where(b => now.ContainsKey(b.BlockId)).Select(b => new ReviewBlock(now[b.BlockId], b)).ToList()))
+            .Where(p => p.Blocks.Count > 0).ToList();
+    }
+
+    private static string Cut(string? typed, int max, bool keepLines = false)
+    {
+        if (string.IsNullOrWhiteSpace(typed)) return string.Empty;
+        var text = typed.Replace("\r", "");
+        text = new string(text.Where(c => (keepLines && c == '\n') || !char.IsControl(c)).ToArray()).Trim();
+        return text.Length > max ? text[..max].TrimEnd() : text;
+    }
+}

@@ -41,6 +41,9 @@ public class DashboardController : Controller
         ViewBag.AgentName       = User.FindFirstValue("FullName");
         // 593: everyone without two-step sign-in (the adviser, or the team member signed in) is asked to turn it on.
         ViewBag.TwoStepOff = TwoStepGate.AccountOf(User) is { } me && await TwoStepStore.FindAsync(_db, me) == null;
+        // 730: a new account is offered its first pages; one whose draft is ready is told it waits.
+        ViewBag.FirstPagesWaiting = await FirstPagesController.WaitingAsync(_db, agentId);
+        ViewBag.FirstPagesOffered = !(bool)ViewBag.FirstPagesWaiting && await FirstPagesController.OfferedAsync(_db, agentId, DateTime.UtcNow);
         ViewBag.FeatureAccess = await LoadFeatureAccessAsync(agentId);
 
         // 523: the adviser's money at a glance, only where the package includes client invoicing;

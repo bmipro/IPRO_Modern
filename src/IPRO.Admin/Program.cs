@@ -395,6 +395,7 @@ using (var scope = app.Services.CreateScope())
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureClientInvoiceSchemaAsync", () => StartupSchemaRepair.EnsureClientInvoiceSchemaAsync(db), db, app.Logger);
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureClientPortalSchemaAsync", () => StartupSchemaRepair.EnsureClientPortalSchemaAsync(db), db, app.Logger);
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureStockPictureSchemaAsync", () => StartupSchemaRepair.EnsureStockPictureSchemaAsync(db), db, app.Logger);
+    await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureFirstPagesSchemaAsync", () => StartupSchemaRepair.EnsureFirstPagesSchemaAsync(db), db, app.Logger);
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureClientLifeEventSchemaAsync", () => StartupSchemaRepair.EnsureClientLifeEventSchemaAsync(db), db, app.Logger);
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureAgentDocumentSchemaAsync", () => StartupSchemaRepair.EnsureAgentDocumentSchemaAsync(db), db, app.Logger);
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureSocialPostSchemaAsync", () => StartupSchemaRepair.EnsureSocialPostSchemaAsync(db), db, app.Logger);

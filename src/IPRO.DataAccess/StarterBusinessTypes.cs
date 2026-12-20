@@ -25,7 +25,7 @@ public static class StarterBusinessTypes
     // marketing page again -- each used to carry its own hard-coded copy of three. The stored value is
     // the plain name; only Generic needs a label that says what it is.
     public static readonly (string Value, string Label)[] Offered =
-        Known.Select(k => (k, k == Generic ? "Generic (any other business)" : k)).ToArray();
+        Known.Select(k => (k, k == Generic ? "Another profession (plumber, lawyer, realtor, any other)" : k)).ToArray();
 
     public static async Task<List<string>> ListAsync(IPRODbContext db)
     {

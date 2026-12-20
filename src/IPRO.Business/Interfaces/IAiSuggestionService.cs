@@ -41,4 +41,8 @@ public interface IAiSuggestionService
     Task<AiActionReasonResult> DraftSocialPostAsync(string topic, string? businessType = null, CancellationToken cancellationToken = default);
     Task<AiNewsletterDraftResult> DraftNewsletterAsync(string topic, string? businessType = null, CancellationToken cancellationToken = default);
     Task<AiBlogPostDraftResult> DraftBlogPostAsync(string topic, string? businessType = null, CancellationToken cancellationToken = default);
+    // 730: the first website pages. The caller builds both texts (FirstPagesWriter) and reads the answer; Reason is the raw answer.
+    // A stand-in that does not write pages answers that it never ran.
+    Task<AiActionReasonResult> DraftFirstPagesAsync(string systemPrompt, string userMessage, CancellationToken cancellationToken = default) =>
+        Task.FromResult(AiActionReasonResult.Empty with { Failure = AiFailure.NotRun });
 }

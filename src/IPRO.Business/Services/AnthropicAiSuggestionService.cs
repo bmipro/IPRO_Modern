@@ -16,6 +16,9 @@ public class AnthropicAiSuggestionService : IAiSuggestionService
         "No preamble, no quotation marks, just the sentence.";
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
+    // 730: four pages of wording take longer than one sentence or one article; it runs in a background job, never in a request.
+    private static readonly HttpClient LongHttp = new() { Timeout = TimeSpan.FromSeconds(90) };
+    public const int FirstPagesMaxTokens = 4000;
 
     private readonly AiSettings _settings;
     private readonly ILogger<AnthropicAiSuggestionService> _logger;
@@ -141,7 +144,10 @@ public class AnthropicAiSuggestionService : IAiSuggestionService
     // 529 overloaded, 5xx unavailable, 4xx refused). May have been billed: the 15-second wait ran out or the
     // connection broke after the request was on its way (Anthropic may still finish it), or a good answer came
     // back that could not be read.
-    private async Task<AiActionReasonResult> CallAnthropicAsync(string systemPrompt, string userMessage, int maxTokens, CancellationToken cancellationToken)
+    public Task<AiActionReasonResult> DraftFirstPagesAsync(string systemPrompt, string userMessage, CancellationToken cancellationToken = default) =>
+        CallAnthropicAsync(systemPrompt, userMessage, FirstPagesMaxTokens, cancellationToken, LongHttp);
+
+    private async Task<AiActionReasonResult> CallAnthropicAsync(string systemPrompt, string userMessage, int maxTokens, CancellationToken cancellationToken, HttpClient? client = null)
     {
         if (!IsConfigured())
         {
@@ -164,7 +170,7 @@ public class AnthropicAiSuggestionService : IAiSuggestionService
             request.Headers.Add("anthropic-version", "2023-06-01");
             request.Content = JsonContent.Create(payload);
 
-            using var response = await Http.SendAsync(request, cancellationToken);
+            using var response = await (client ?? Http).SendAsync(request, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
                 // The status is the answer; a body that cannot be read changes nothing about it.

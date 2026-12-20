@@ -83,6 +83,21 @@
   </div>
 </div>
 
+@if (ViewBag.FirstPagesWaiting == true)
+{
+  @* 730: the AI's draft waits to be read. *@
+  <div class="alert alert-primary border-0 shadow-sm d-flex justify-content-between align-items-center gap-3 flex-wrap mb-4" role="region" aria-label="Your first pages">
+    <div><i class="fas fa-wand-magic-sparkles me-2" aria-hidden="true"></i><strong>Your pages are written.</strong> Read them and choose what to use. Nothing has changed on your website yet.</div>
+    <a href="/portal/FirstPages" class="btn btn-primary btn-sm">Review my pages</a>
+  </div>
+}
+else if (ViewBag.FirstPagesOffered == true)
+{
+  <div class="alert alert-primary border-0 shadow-sm d-flex justify-content-between align-items-center gap-3 flex-wrap mb-4" role="region" aria-label="Your first pages">
+    <div><i class="fas fa-wand-magic-sparkles me-2" aria-hidden="true"></i><strong>We can write your first pages.</strong> Answer a few questions about your business and read the draft before anything changes on your website.</div>
+    <a href="/portal/FirstPages" class="btn btn-primary btn-sm">Write my first pages</a>
+  </div>
+}
 @if (newWebsiteLeadCount > 0)
 {
   <div class="alert alert-primary border-0 shadow-sm d-flex justify-content-between align-items-center gap-3 flex-wrap mb-4">

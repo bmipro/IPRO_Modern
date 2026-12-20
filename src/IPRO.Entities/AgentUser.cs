@@ -24,6 +24,8 @@ public class AgentUser
     public string BusinessFax { get; set; } = string.Empty;
     public string CellPhone { get; set; } = string.Empty;
     public string BusinessType { get; set; } = string.Empty;
+    // 730: what the person calls their own work ("Plumber"); BusinessType stays the edition. See Professions.
+    public string Profession { get; set; } = string.Empty;
     public string? DefaultPaymentLink { get; set; } = string.Empty;
     public string? PortalAccentColor { get; set; }
     public string? PhotoUrl { get; set; }
