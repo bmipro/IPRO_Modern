@@ -58,7 +58,8 @@ public class PortalScreens637Tests : IClassFixture<EdgeFixture>
     private static readonly string[] ScreenNames =
     {
         "WebsitePages/Navigation", "WebsitePages/Edit", "Website/Index", "WebsiteLeads/Index", "PortalRequests/Index",
-        "Clients/Create", "Account/Profile", "ClientPortalProfile/Index", "ClientInvoices/Edit"
+        "Clients/Create", "Account/Profile", "ClientPortalProfile/Index", "ClientInvoices/Edit",
+        "FirstPages/Questions", "FirstPages/Review"   // 730
     };
 
     [Theory]
@@ -295,6 +296,9 @@ public class PortalScreens637Tests : IClassFixture<EdgeFixture>
             "ClientPortalProfile/Index" => MainRegion(await RenderAsync("~/Views/ClientPortalProfile/Index.cshtml", "/ClientPortalProfile", PortalProfileModel(), new(),
                 user: new ClaimsPrincipal(new ClaimsIdentity()))),
             "ClientInvoices/Edit" => await RenderAsync("~/Views/ClientInvoices/Edit.cshtml", "/portal/ClientInvoices/Edit/12", InvoiceModel(), InvoiceViewData()),
+            "FirstPages/Questions" => await RenderAsync("~/Views/FirstPages/Index.cshtml", "/portal/FirstPages", new IPRO.Web.Controllers.FirstPagesController.ScreenModel
+                { Edition = "Generic", Form = new() { Profession = "Plumber" } }, new()),
+            "FirstPages/Review" => await RenderAsync("~/Views/FirstPages/Index.cshtml", "/portal/FirstPages", FirstPagesReviewModel(), new()),
             _ => throw new ArgumentOutOfRangeException(nameof(screen), screen, "not a screen these checks render")
         };
         var page = Page(fragment, screen, clientPortal);
@@ -302,6 +306,36 @@ public class PortalScreens637Tests : IClassFixture<EdgeFixture>
         var folder = Environment.GetEnvironmentVariable("PORTAL_SCREENS_OUT");
         if (!string.IsNullOrEmpty(folder)) File.WriteAllText(Path.Combine(folder, Slug(screen) + ".html"), page);
         return page;
+    }
+
+    // 730: a draft that waits, one page with two blocks and one with a services list.
+    private static IPRO.Web.Controllers.FirstPagesController.ScreenModel FirstPagesReviewModel()
+    {
+        static IPRO.Web.Controllers.FirstPagesController.ReviewBlock Pair(int id, string heading, string sub, string body, string newHeading, string newSub, string newBody) =>
+            new(new WebsiteContentBlock { Id = id, Heading = heading, Subheading = sub, Body = body },
+                new FirstPagesProposedBlock { BlockId = id, Heading = newHeading, Subheading = newSub, Body = newBody });
+        var home = new FirstPagesProposedPage { PageId = 1, Title = "Home" };
+        var services = new FirstPagesProposedPage { PageId = 3, Title = "Services" };
+        return new()
+        {
+            Edition = "Generic",
+            Draft = new FirstPagesDraft { Id = 1, AgentUserId = 7, Status = FirstPagesStatus.Ready },
+            Pages =
+            {
+                new(home, new()
+                {
+                    Pair(11, "Good work starts with a conversation.", "Tell us what you need. We will listen and give you a straight answer.", "",
+                        "Plumbing help across Halifax and Dartmouth", "For homeowners and small landlords, with same-day call-backs.", ""),
+                    Pair(12, "How we work", "Simple, and the same every time.", "First we listen, so we understand what you need and why it matters. Then we tell you plainly what we recommend.",
+                        "How a job with us goes", "Plain answers before any work starts.", "Tell us what is wrong and we call you back the same day. We say what the repair involves before we begin, then we do the work and tidy up after ourselves.")
+                }),
+                new(services, new()
+                {
+                    Pair(31, "How we can help", "Practical help, shaped around what you actually need.", "Clear advice you can act on\nWork delivered when we said it would be",
+                        "What we do", "The plumbing work we take on.", "Leak repair\nWater heaters\nDrain cleaning")
+                })
+            }
+        };
     }
 
     private static string MainRegion(string html)

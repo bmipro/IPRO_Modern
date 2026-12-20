@@ -60,7 +60,7 @@ else if (draft == null)
   </form>
   <form method="post" action="/portal/FirstPages/Skip" class="mt-3">
     @Html.AntiForgeryToken()
-    <button type="submit" class="btn btn-link px-0">Skip: I will write my own pages</button>
+    <button type="submit" class="btn btn-outline-secondary btn-sm">Skip: I will write my own pages</button>
   </form>
 }
 else if (status == FirstPagesStatus.Writing)
@@ -99,18 +99,18 @@ else if (status == FirstPagesStatus.Ready)
       <div class="card-body">
         @foreach (var block in sitePage.Blocks)
         {
-          <div class="row g-3 mb-3 first-pages-pair">
-            <div class="col-md-6">
+          <div class="row g-3 mb-4 first-pages-pair">
+            <div class="col-md-6 d-flex flex-column">
               <div class="small text-uppercase text-muted fw-semibold mb-1">The page now</div>
-              <div class="border rounded p-3 bg-light h-100">
+              <div class="border rounded p-3 bg-light flex-grow-1">
                 <div class="fw-bold">@block.Now.Heading</div>
                 @if (!string.IsNullOrWhiteSpace(block.Now.Subheading)) { <div class="text-muted">@block.Now.Subheading</div> }
                 <div class="mt-2 first-pages-body">@block.Now.Body</div>
               </div>
             </div>
-            <div class="col-md-6">
+            <div class="col-md-6 d-flex flex-column">
               <div class="small text-uppercase text-primary fw-semibold mb-1">New wording</div>
-              <div class="border border-primary rounded p-3 h-100">
+              <div class="border border-primary rounded p-3 flex-grow-1">
                 <div class="fw-bold">@block.Proposed.Heading</div>
                 @if (!string.IsNullOrWhiteSpace(block.Proposed.Subheading)) { <div class="text-muted">@block.Proposed.Subheading</div> }
                 <div class="mt-2 first-pages-body">@block.Proposed.Body</div>
