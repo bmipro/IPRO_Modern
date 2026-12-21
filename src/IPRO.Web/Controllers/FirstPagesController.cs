@@ -79,6 +79,17 @@ public class FirstPagesController : Controller
             AiOff = agent.AiDisabled,
             Form = new AnswersForm { Profession = agent.Profession },
         };
+        if (draft != null)
+        {
+            // Start again (the owner, 2026-12-20): the questions come back with what was answered before.
+            var earlier = draft.Answers();
+            model.Form = new AnswersForm
+            {
+                Profession = earlier.Profession.Length > 0 ? earlier.Profession : agent.Profession,
+                Services = earlier.Services, Area = earlier.Area, YearsInBusiness = earlier.YearsInBusiness,
+                WhoYouHelp = earlier.WhoYouHelp, SetsYouApart = earlier.SetsYouApart,
+            };
+        }
         if (draft?.Status == FirstPagesStatus.Ready) model.Pages = await ReviewAsync(draft);
         return View(model);
     }
@@ -86,7 +97,9 @@ public class FirstPagesController : Controller
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Answers(AnswersForm form)
     {
-        if (await _db.FirstPagesDrafts.AnyAsync(d => d.AgentUserId == AgentId)) return RedirectToAction(nameof(Index));
+        // One draft an account at a time: a first one, or one the adviser asked to start again.
+        var draft = await _db.FirstPagesDrafts.FirstOrDefaultAsync(d => d.AgentUserId == AgentId);
+        if (draft != null && draft.Status != FirstPagesStatus.Asking) return RedirectToAction(nameof(Index));
         var agent = await _db.AgentUsers.FirstAsync(a => a.Id == AgentId);
         if (agent.AiDisabled)
         {
@@ -109,9 +122,11 @@ public class FirstPagesController : Controller
         }
         if (answers.Profession.Length > 0) agent.Profession = answers.Profession;
 
-        var draft = new FirstPagesDraft { AgentUserId = AgentId, Status = FirstPagesStatus.Writing };
+        if (draft == null) _db.FirstPagesDrafts.Add(draft = new FirstPagesDraft { AgentUserId = AgentId });
+        draft.Status = FirstPagesStatus.Writing;
         draft.Set(answers);
-        _db.FirstPagesDrafts.Add(draft);
+        draft.Set(new List<FirstPagesProposedPage>());   // an earlier draft's wording is not offered again
+        draft.UpdatedAt = DateTime.UtcNow;
         try
         {
             await _db.SaveChangesAsync();
@@ -128,12 +143,28 @@ public class FirstPagesController : Controller
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Skip()
     {
-        if (!await _db.FirstPagesDrafts.AnyAsync(d => d.AgentUserId == AgentId))
-        {
-            _db.FirstPagesDrafts.Add(new FirstPagesDraft { AgentUserId = AgentId, Status = FirstPagesStatus.Skipped });
-            try { await _db.SaveChangesAsync(); } catch (DbUpdateException) { }
-        }
+        var draft = await _db.FirstPagesDrafts.FirstOrDefaultAsync(d => d.AgentUserId == AgentId);
+        if (draft == null) _db.FirstPagesDrafts.Add(new FirstPagesDraft { AgentUserId = AgentId, Status = FirstPagesStatus.Skipped });
+        else if (draft.Status == FirstPagesStatus.Asking) { draft.Status = FirstPagesStatus.Skipped; draft.UpdatedAt = DateTime.UtcNow; }
+        try { await _db.SaveChangesAsync(); } catch (DbUpdateException) { }
         return Redirect("/portal/Dashboard");
+    }
+
+    // Start again (the owner, 2026-12-20: "is there a redo button ... what happens if I opted out the first day and
+    // want to revisit"): from a skipped, finished, failed or waiting draft back to the questions, earlier answers
+    // filled in. Nothing on the site changes; pages already taken with Use this stay as they are. Each new draft
+    // counts against the day's AI allowance like any other.
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> StartAgain()
+    {
+        var draft = await _db.FirstPagesDrafts.FirstOrDefaultAsync(d => d.AgentUserId == AgentId);
+        if (draft != null && draft.Status != FirstPagesStatus.Writing && draft.Status != FirstPagesStatus.Asking)
+        {
+            draft.Status = FirstPagesStatus.Asking;
+            draft.UpdatedAt = DateTime.UtcNow;
+            await _db.SaveChangesAsync();
+        }
+        return RedirectToAction(nameof(Index));
     }
 
     // Use this: the page's blocks take the proposed wording. Only blocks that are still on that page of this adviser's

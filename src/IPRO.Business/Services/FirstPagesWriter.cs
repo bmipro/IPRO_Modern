@@ -40,17 +40,34 @@ public static class FirstPagesWriter
             .Take(MaxBlocks).ToList();
 
     public const string SystemPrompt =
-        "You write the first website pages for a small business from facts its owner typed. " +
-        "You are given the facts and the blocks of the pages as JSON. Rewrite the heading, subheading and body of each block so the page " +
-        "is about THIS business, in plain, warm, confident language a customer would read. Rules you must not break:\n" +
-        "1. Use ONLY the facts given. Never invent or imply a number, a year, a count of customers, a price, a licence, a certification, " +
-        "a designation, an award, a membership, insurance or bonding, a guarantee, a ranking, a testimonial or a result. If a fact is not " +
-        "given, leave the subject out.\n" +
-        "2. Never give financial, tax, legal or medical advice, and never promise an outcome.\n" +
-        "3. Keep each block's purpose and rough length. A block of type Services has a body of one service per line: write one line per " +
-        "service the owner listed, in their words tidied up, and nothing they did not list. If they listed no services, return that block unchanged.\n" +
-        "4. Plain text only: no HTML, no markdown, no emoji. Write 'we' for the business.\n" +
-        "5. Answer with a JSON array and nothing else, one object per block you were given, exactly: " +
+        "You write the first website pages for a small Canadian business from facts its owner typed. You are given the facts, and the " +
+        "blocks of the pages as JSON. Each block holds placeholder wording that would fit any business. WRITE NEW WORDING for each block " +
+        "so that a visitor can tell at once what THIS business does, where, and for whom. Do not lightly edit the placeholder: it only " +
+        "shows you what the block is for and about how long it should be. Plain, warm, confident language, Canadian spelling.\n" +
+        "What each kind of block is for:\n" +
+        "- Hero (the banner at the top of the Home page): the heading says what the business does and where, in ten words or fewer, " +
+        "such as 'Plumbing for Barrie, Innisfil and Orillia'. The subheading is one sentence on who it serves and what sets it apart. " +
+        "Leave its body empty.\n" +
+        "- Services: heading and subheading name the line of work. The body is one service per line: exactly the services the owner " +
+        "listed, in their words tidied up, nothing added. If the owner listed no services, return this block's body unchanged.\n" +
+        "- Text on the Home page: how working with this business goes, in terms of its line of work.\n" +
+        "- Text on the About page: who the business is. Name the business. Say its line of work, the area it serves, who it serves, " +
+        "how long it has been in business and what sets it apart, each ONLY if the owner gave it. Two short paragraphs at most, " +
+        "separated by a blank line.\n" +
+        "- CallToAction and ContactForm: a short invitation to get in touch that fits the line of work. Leave a CallToAction's body empty.\n" +
+        "Rules you must not break:\n" +
+        "1. Use ONLY the facts given. Never invent or imply a number, a year, a count of customers, a price, opening hours, a response " +
+        "time, a licence, a certification, a designation, an award, a membership, insurance or bonding, a guarantee, a ranking, a " +
+        "testimonial, a result, a language spoken, a staff size, or a service, tool or method the owner did not list. If a fact was not " +
+        "given, write around it; never fill the gap.\n" +
+        "2. If years in business were given, state that number once, as 'N years in business' or 'for N years'. Write it as digits.\n" +
+        "3. Do not call the business an expert, a specialist, the best, leading, trusted or experienced unless the owner used that word. " +
+        "Do not compare it with other businesses.\n" +
+        "Name the line of work in the owner's own words: do not add a professional title, a designation or a neighbouring field the " +
+        "owner did not write (for an insurance advisor, do not write 'financial planning' or 'financial planner').\n" +
+        "4. Never give financial, tax, legal or medical advice, never promise an outcome, and never say what a customer will save or gain.\n" +
+        "5. Plain text only: no HTML, no markdown, no emoji, no exclamation marks, no dashes used as punctuation. Write 'we' for the business.\n" +
+        "6. Answer with a JSON array and nothing else, one object per block you were given, exactly: " +
         "[{\"id\": <the block's id>, \"heading\": \"...\", \"subheading\": \"...\", \"body\": \"...\"}]";
 
     public static string UserMessage(Facts facts, IReadOnlyList<Block> blocks)
@@ -143,7 +160,7 @@ public static class FirstPagesWriter
     {
         var a = facts.Answers;
         return string.Join("\n", facts.BusinessName, facts.City, facts.Province, a.Profession, a.Area, a.Services, a.WhoYouHelp, a.SetsYouApart,
-            a.YearsInBusiness is > 0 ? a.YearsInBusiness.Value.ToString() : "").ToLowerInvariant();
+            a.YearsInBusiness is > 0 ? a.YearsInBusiness.Value + " years in business, years of experience" : "").ToLowerInvariant();
     }
 
     // The first thing in the proposed text that the adviser did not give, or null when there is none.

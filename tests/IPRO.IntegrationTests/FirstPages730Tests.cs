@@ -70,6 +70,11 @@ public class FirstPages730Tests
         Assert.Contains("Use ONLY the facts given", FirstPagesWriter.SystemPrompt);
         Assert.Contains("Never invent or imply a number", FirstPagesWriter.SystemPrompt);
         Assert.Contains("no HTML", FirstPagesWriter.SystemPrompt);
+        // Found on the first real drafts (staging, 2026-12-20): told to keep each block's length, the AI edited the
+        // starter text by a word or two. It is told to write, block kind by block kind.
+        Assert.Contains("WRITE NEW WORDING", FirstPagesWriter.SystemPrompt);
+        Assert.Contains("Do not lightly edit the placeholder", FirstPagesWriter.SystemPrompt);
+        Assert.Contains("a service, tool or method the owner did not list", FirstPagesWriter.SystemPrompt);
     }
 
     [Fact]
@@ -100,6 +105,11 @@ public class FirstPages730Tests
         // A claim word the block already carried is not a new claim.
         var carried = Block(8, body: "Our work is guaranteed.");
         Assert.Single(FirstPagesWriter.Keep("[{\"id\":8,\"heading\":\"Our promise\",\"subheading\":\"\",\"body\":\"Our plumbing work is guaranteed.\"}]", PlumberFacts, new[] { carried }));
+        // The years the adviser gave may be stated as years in business or of experience; with no years given, neither may.
+        const string years = "[{\"id\":1,\"heading\":\"Plumbing in Halifax\",\"subheading\":\"12 years of experience, 12 years in business\",\"body\":\"\"}]";
+        Assert.Single(FirstPagesWriter.Keep(years, PlumberFacts, blocks));
+        var noYears = PlumberFacts with { Answers = new FirstPagesAnswers { Profession = "Plumber" } };
+        Assert.Empty(FirstPagesWriter.Keep("[{\"id\":1,\"heading\":\"Plumbing in Halifax\",\"subheading\":\"Many years of experience\",\"body\":\"\"}]", noYears, blocks));
     }
 
     [Fact]
@@ -202,6 +212,45 @@ public class FirstPages730Tests
             await Controller(db, agentId).Use(aboutId);
             Assert.Equal("About us", (await db.WebsiteContentBlocks.AsNoTracking().SingleAsync(b => b.Id == aboutBlockId)).Heading);
             Assert.False(await FirstPagesController.WaitingAsync(db, agentId));
+        }
+
+        // Start again (the owner, 2026-12-20): from a finished draft back to the questions with the earlier answers
+        // filled in; the same row is written again, the earlier wording is not offered a second time, and a page
+        // taken with Use this keeps what it took.
+        await using (var db = testDb.CreateContext())
+        {
+            var heroNow = (await db.WebsiteContentBlocks.AsNoTracking().SingleAsync(b => b.Id == heroId)).Heading;
+            await Controller(db, agentId).StartAgain();
+            Assert.Equal(FirstPagesStatus.Asking, (await db.FirstPagesDrafts.AsNoTracking().SingleAsync()).Status);
+            var screen = Assert.IsType<FirstPagesController.ScreenModel>(Assert.IsType<ViewResult>(await Controller(db, agentId).Index()).Model);
+            Assert.Equal("Plumber", screen.Form.Profession);
+            Assert.False(string.IsNullOrWhiteSpace(screen.Form.Services));
+
+            await Controller(db, agentId).Answers(new FirstPagesController.AnswersForm { Profession = "Plumber", Services = "Drain cleaning" });
+            var again = await db.FirstPagesDrafts.AsNoTracking().SingleAsync();
+            Assert.Equal(draftId, again.Id);
+            Assert.Equal(FirstPagesStatus.Writing, again.Status);
+            Assert.Empty(again.Proposal());
+            Assert.Equal("Drain cleaning", again.Answers().Services);
+            Assert.Equal(heroNow, (await db.WebsiteContentBlocks.AsNoTracking().SingleAsync(b => b.Id == heroId)).Heading);
+            // While it is being written, Start again does nothing.
+            await Controller(db, agentId).StartAgain();
+            Assert.Equal(FirstPagesStatus.Writing, (await db.FirstPagesDrafts.AsNoTracking().SingleAsync()).Status);
+        }
+        await using (var db = testDb.CreateContext())
+        {
+            await new FirstPagesJob(db, ai, NullLogger<FirstPagesJob>.Instance).WriteAsync(draftId);
+            Assert.Equal(2, ai.Calls);
+            Assert.Equal(2, (await db.AiAdviserDailyUsages.AsNoTracking().SingleAsync(u => u.AgentUserId == agentId)).CallCount);   // each draft counts
+        }
+        // Skipped is not final either: Skip from the questions, then back to them.
+        await using (var db = testDb.CreateContext())
+        {
+            await Controller(db, agentId).StartAgain();
+            await Controller(db, agentId).Skip();
+            Assert.Equal(FirstPagesStatus.Skipped, (await db.FirstPagesDrafts.AsNoTracking().SingleAsync()).Status);
+            await Controller(db, agentId).StartAgain();
+            Assert.Equal(FirstPagesStatus.Asking, (await db.FirstPagesDrafts.AsNoTracking().SingleAsync()).Status);
         }
     }
 

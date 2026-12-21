@@ -119,7 +119,7 @@ If you signed up keeping your own website, your sign-up left out the one-time we
 
 ## Write My First Pages
 
-A new account is offered this on the Dashboard for its first 30 days: **We can write your first pages**. You can also open it at any time at `/portal/FirstPages` until you have answered or skipped.
+A new account is offered this on the Dashboard for its first 30 days: **We can write your first pages**. You can also open it at any time from **Pages**, with **Write my pages with AI**.
 
 1. Open **Write my first pages** from the Dashboard.
 2. Answer what you like: your line of work (pick from the list or type your own), your services (one a line), the area you cover, your years in business, who your customers are and what sets you apart. Every question is optional.
@@ -133,7 +133,8 @@ What to know:
 - Only the wording of the blocks your pages already have is drafted. The layout, pictures, buttons and forms stay as they are.
 - The draft uses only what you typed. A licence, an award, a guarantee or a number is mentioned only if you wrote it yourself; a passage that states one you did not give is left out and that part of the page keeps its present wording.
 - It is a first draft, not advice. Read it before you use it.
-- There is one draft for each account. **Skip** leaves your pages as they are.
+- **Skip** leaves your pages as they are, and it is not final: open **Write my pages with AI** on the Pages screen and choose **Have them drafted after all**.
+- **Start again** is on every screen after the questions. Your earlier answers come back filled in, so you change only what you want, and a new draft is written. Pages you have already taken with **Use this** stay as they are until you take a new one. Each draft counts against the day's AI allowance.
 - If AI features are switched off for your account, nothing is sent and your pages stay as they are.
 
 ## Create a Page

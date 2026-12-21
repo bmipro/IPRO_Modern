@@ -42,6 +42,7 @@ public static class FirstPagesStatus
     public const string Failed = "Failed";     // the AI did not give usable text; the adviser keeps the starter pages
     public const string Skipped = "Skipped";   // the adviser chose not to answer
     public const string Done = "Done";         // every proposed page was used or kept
+    public const string Asking = "Asking";     // the adviser chose Start again: the questions show, with the earlier answers
     public const int MaxLength = 20;
 }
 
