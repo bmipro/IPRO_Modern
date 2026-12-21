@@ -108,6 +108,10 @@ public class FirstPages730Tests
         // The years the adviser gave may be stated as years in business or of experience; with no years given, neither may.
         const string years = "[{\"id\":1,\"heading\":\"Plumbing in Halifax\",\"subheading\":\"12 years of experience, 12 years in business\",\"body\":\"\"}]";
         Assert.Single(FirstPagesWriter.Keep(years, PlumberFacts, blocks));
+        // A word of the same family as the adviser's own is theirs ("Licensed" allows "licence"), and "designation" beside
+        // a name they gave is not a new claim; a family they never used still is.
+        Assert.Single(FirstPagesWriter.Keep("[{\"id\":1,\"heading\":\"Plumbing in Halifax\",\"subheading\":\"We hold a plumbing licence and bring that designation to every job\",\"body\":\"\"}]", PlumberFacts, blocks));
+        Assert.Empty(FirstPagesWriter.Keep("[{\"id\":1,\"heading\":\"Plumbing in Halifax\",\"subheading\":\"Certified and bonded\",\"body\":\"\"}]", PlumberFacts, blocks));
         var noYears = PlumberFacts with { Answers = new FirstPagesAnswers { Profession = "Plumber" } };
         Assert.Empty(FirstPagesWriter.Keep("[{\"id\":1,\"heading\":\"Plumbing in Halifax\",\"subheading\":\"Many years of experience\",\"body\":\"\"}]", noYears, blocks));
     }

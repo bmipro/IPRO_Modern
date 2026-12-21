@@ -145,13 +145,28 @@ public static class FirstPagesWriter
         return text.Length > max ? text[..max].TrimEnd() : text;
     }
 
-    // Words that state a credential, a standing or a promise. One is allowed only when the adviser used it themselves
-    // or the block already said it.
-    internal static readonly string[] ClaimWords =
+    // Words that state a credential, a standing or a promise, in families: one is allowed only when the adviser used a
+    // word of the same family themselves ("Licensed master plumber" allows "holds a master plumber licence") or the
+    // block already said it. "Designation" is not in the list: found on a real draft (2026-12-20), "bringing a CPA
+    // designation" lost an accountant's whole About page although CPA was the owner's own word; the word names a kind
+    // of thing, and the designation itself (CPA, CFP) is a name this list could never hold.
+    internal static readonly string[][] ClaimFamilies =
     {
-        "licensed", "licence", "license", "certified", "certification", "accredited", "designation", "chartered", "registered",
-        "award", "insured", "bonded", "guarantee", "guaranteed", "warranty", "leading", "top-rated", "top rated", "number one",
-        "#1", "trusted by", "years of experience", "decades", "since 19", "since 20", "member of",
+        new[] { "licensed", "licence", "license" },
+        new[] { "certified", "certification", "certificate" },
+        new[] { "accredited", "accreditation" },
+        new[] { "chartered" },
+        new[] { "registered" },
+        new[] { "award" },
+        new[] { "insured", "insurance coverage", "liability insurance" },
+        new[] { "bonded" },
+        new[] { "guarantee", "guaranteed", "warranty" },
+        new[] { "leading" },
+        new[] { "top-rated", "top rated", "number one", "#1" },
+        new[] { "trusted by" },
+        new[] { "years of experience", "decades" },
+        new[] { "since 19", "since 20" },
+        new[] { "member of" },
     };
 
     private static readonly Regex Digits = new(@"\d+", RegexOptions.Compiled);
@@ -171,8 +186,12 @@ public static class FirstPagesWriter
         foreach (Match number in Digits.Matches(proposed))
             if (!knownNumbers.Contains(number.Value)) return number.Value;
         var lower = proposed.ToLowerInvariant();
-        foreach (var word in ClaimWords)
-            if (lower.Contains(word) && !known.Contains(word)) return word;
+        foreach (var family in ClaimFamilies)
+        {
+            if (family.Any(known.Contains)) continue;
+            var word = family.FirstOrDefault(lower.Contains);
+            if (word != null) return word;
+        }
         return null;
     }
 }
