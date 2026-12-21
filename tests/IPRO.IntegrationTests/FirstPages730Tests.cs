@@ -74,6 +74,7 @@ public class FirstPages730Tests
         // starter text by a word or two. It is told to write, block kind by block kind.
         Assert.Contains("WRITE NEW WORDING", FirstPagesWriter.SystemPrompt);
         Assert.Contains("Do not lightly edit the placeholder", FirstPagesWriter.SystemPrompt);
+        Assert.Contains("Do not keep the placeholder's subheading", FirstPagesWriter.SystemPrompt);   // "Experienced, ..." stayed on staging
         Assert.Contains("a service, tool or method the owner did not list", FirstPagesWriter.SystemPrompt);
     }
 

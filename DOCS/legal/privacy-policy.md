@@ -1,7 +1,7 @@
 # Privacy Policy
 
 **iPro Advisers Inc.**
-Effective date: **15 February 2012** · Last updated: 19 November 2026
+Effective date: **15 February 2012** · Last updated: 21 December 2026
 
 > **Working copy for maintainers.** This is the text published at `/privacy`; what the site shows is
 > `src/IPRO.Web/Views/Shared/_LegalPrivacy.cshtml`, and the two are kept in step.
@@ -67,7 +67,8 @@ to fix a fault, prevent abuse, or comply with the law.
 When someone fills in one of your website forms — an enquiry, a meeting request, a newsletter
 signup, a testimonial, a "Did You Know" unlock — we record what they submitted and pass it to
 you as a lead. We also record their IP address and the time, to rate-limit and to block
-automated abuse. Your website sets no advertising or tracking cookies.
+automated abuse. iPro sets no advertising or tracking cookies on your website. If you add a
+Google map or a YouTube video, Google may set its own cookies in your visitors’ browsers.
 
 Three small cookies only remember a visitor's own choice, and hold no personal information. If you
 let visitors close your announcement bar, closing it sets `ipro_bar_closed`, which keeps the bar
@@ -125,8 +126,15 @@ asked for a newsletter draft on — is sent to **Anthropic PBC** (United States)
 using the Claude API. The generated text comes back to your portal for you to review, edit or
 discard.
 
-- These features run **only when your package includes them and you use them.** They are not
-  applied to your data in the background.
+When you create your account, you can optionally answer a few questions about your business.
+We’ll use your answers and business name to draft your first website pages (this
+information is sent to Anthropic solely for that purpose). Nothing goes live until you approve
+it, and you can skip the questions entirely if you prefer.
+
+- The AI drafting tools run **only when you use them.** If your package includes the AI daily
+  assistant, it prepares your daily suggestions overnight; what it sends for that purpose
+  contains no client names or client details. You can ask us to switch AI features off for
+  your account.
 - Content sent to the API is processed to produce your result. Under our API terms with
   Anthropic, it is not used to train their models.
 - We record token counts per day for billing and capacity, not the content of your prompts.
@@ -147,9 +155,10 @@ of them may use it for their own purposes.
 | **PayPal** | Subscription payments and card details | Canada / United States |
 | **Microsoft Azure Communication Services** | Delivering iPro's own email and email that advisers send to their clients, and reporting on delivery | Canada |
 | **Amazon Web Services (Amazon SES)** | Delivering email that advisers send to their clients, and reporting on delivery | Canada |
-| **Anthropic PBC** | AI drafting and daily-assistant content, when you use those features | United States |
-| **Google** | Calendar synchronisation — only if you connect your Google Calendar (section 2 says exactly what) | United States |
-| **Let's Encrypt** | Issuing SSL certificates for custom domains (domain name only) | International |
+| **Anthropic PBC** | AI drafting and daily-assistant content, when you use those features; and your answers to the sign-up questions, if you ask us to draft your first website pages | United States |
+| **Google** | Calendar synchronisation — only if you connect your Google Calendar (section 2 says exactly what). Also, when you place a map or a YouTube video on your website, a visitor’s browser loads it from Google, which receives the visitor’s internet address. | United States |
+| **DigiCert (through Microsoft Azure)** | Issuing the security certificate for an adviser’s own domain name (domain name only) | United States |
+| **Let's Encrypt** | Issuing the security certificate for the free website addresses we provide (our own domain name only) | United States |
 
 Some of these are outside Canada. While information is held in another country it is subject
 to that country's laws, and may be accessible to its courts and law enforcement. We keep the

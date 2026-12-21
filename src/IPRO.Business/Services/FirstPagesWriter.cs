@@ -53,7 +53,8 @@ public static class FirstPagesWriter
         "- Text on the Home page: how working with this business goes, in terms of its line of work.\n" +
         "- Text on the About page: who the business is. Name the business. Say its line of work, the area it serves, who it serves, " +
         "how long it has been in business and what sets it apart, each ONLY if the owner gave it. Two short paragraphs at most, " +
-        "separated by a blank line.\n" +
+        "separated by a blank line. Write its subheading anew as well: one short line from the owner's facts, such as the line " +
+        "of work and the area. Do not keep the placeholder's subheading.\n" +
         "- CallToAction and ContactForm: a short invitation to get in touch that fits the line of work. Leave a CallToAction's body empty.\n" +
         "Rules you must not break:\n" +
         "1. Use ONLY the facts given. Never invent or imply a number, a year, a count of customers, a price, opening hours, a response " +

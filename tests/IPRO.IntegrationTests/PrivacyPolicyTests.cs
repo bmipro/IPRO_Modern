@@ -71,7 +71,8 @@ public class PrivacyPolicyTests
     public void Both_copies_carry_the_same_last_updated_date(string file)
     {
         var text = Read(file);
-        Assert.Contains("Last updated: 19 November 2026", text);   // 529: the pop-up's cookie named
+        Assert.Contains("Last updated: 21 December 2026", text);   // 730: the lawyer's wording of 21 December
+        Assert.DoesNotContain("Last updated: 19 November 2026", text);   // 529: the pop-up's cookie named
         Assert.Contains("ipro_popup_seen", text);
         Assert.DoesNotContain("Last updated: 18 November 2026", text);   // 528: the two visitor cookies named
         Assert.Contains("ipro_bar_closed", text);
@@ -79,6 +80,37 @@ public class PrivacyPolicyTests
         Assert.DoesNotContain("Last updated: 26 October 2026", text);
         Assert.DoesNotContain("Last updated: 17 September 2026", text);
         Assert.DoesNotContain("Last updated: 15 August 2026", text);
+    }
+
+    /// <summary>730 and the corrections of 7 December, as the lawyer approved them on 21 December 2026. The first-pages
+    /// paragraph is the lawyer's own wording: it changes only with the lawyer.</summary>
+    [Theory]
+    [InlineData(Partial)]
+    [InlineData(Markdown)]
+    public void The_wording_the_lawyer_approved_in_December_is_on_both_copies(string file)
+    {
+        var text = Flat(Read(file));
+        Assert.Contains("When you create your account, you can optionally answer a few questions about your business.", text);
+        Assert.Contains("to draft your first website pages (this information is sent to Anthropic solely for that purpose)", text);
+        Assert.Contains("Nothing goes live until you approve it, and you can skip the questions entirely if you prefer.", text);
+        Assert.Contains("and your answers to the sign-up questions, if you ask us to draft your first website pages", text);
+        Assert.Contains("DigiCert (through Microsoft Azure)", text);
+        Assert.Contains("for the free website addresses we provide (our own domain name only)", text);
+        Assert.DoesNotContain("Issuing SSL certificates for custom domains", text);
+        Assert.Contains("iPro sets no advertising or tracking cookies on your website.", text);
+        Assert.Contains("If you add a Google map or a YouTube video, Google may set its own cookies", text);
+        Assert.Contains("loads it from Google, which receives the visitor", text);
+        Assert.Contains("it prepares your daily suggestions overnight; what it sends for that purpose contains no client names or client details", text);
+        Assert.Contains("You can ask us to switch AI features off for your account.", text);
+        Assert.DoesNotContain("They are not applied to your data in the background", text);
+    }
+
+    /// <summary>One line of plain text: line breaks, indents, bold marks and tags do not split a sentence.</summary>
+    private static string Flat(string text)
+    {
+        text = System.Text.RegularExpressions.Regex.Replace(text, "<[^>]+>", "").Replace("**", "");
+        text = text.Replace("&rsquo;", "'").Replace(((char)0x2019).ToString(), "'");
+        return System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ");
     }
 
     private static string Read(string relative)
