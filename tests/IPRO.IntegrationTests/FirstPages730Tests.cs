@@ -76,6 +76,11 @@ public class FirstPages730Tests
         Assert.Contains("Do not lightly edit the placeholder", FirstPagesWriter.SystemPrompt);
         Assert.Contains("Do not keep the placeholder's subheading", FirstPagesWriter.SystemPrompt);   // "Experienced, ..." stayed on staging
         Assert.Contains("a service, tool or method the owner did not list", FirstPagesWriter.SystemPrompt);
+        // The owner's own try on staging (2026-12-21, snow removal): a slogan sat in the list of services, the About
+        // page's two paragraphs ran together, and its second block kept the placeholder about confidentiality.
+        Assert.Contains("a slogan or a promise", FirstPagesWriter.SystemPrompt);
+        Assert.Contains("ONE paragraph of three to five", FirstPagesWriter.SystemPrompt);
+        Assert.Contains("A second Text block on the About page", FirstPagesWriter.SystemPrompt);
     }
 
     [Fact]

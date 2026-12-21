@@ -49,12 +49,16 @@ public static class FirstPagesWriter
         "such as 'Plumbing for Barrie, Innisfil and Orillia'. The subheading is one sentence on who it serves and what sets it apart. " +
         "Leave its body empty.\n" +
         "- Services: heading and subheading name the line of work. The body is one service per line: exactly the services the owner " +
-        "listed, in their words tidied up, nothing added. If the owner listed no services, return this block's body unchanged.\n" +
+        "listed, in their words tidied up, nothing added. Every line names a service: a slogan or a promise ('On time, every time') " +
+        "is not a service and never goes in this list. If the owner listed no services, return this block's body unchanged.\n" +
         "- Text on the Home page: how working with this business goes, in terms of its line of work.\n" +
         "- Text on the About page: who the business is. Name the business. Say its line of work, the area it serves, who it serves, " +
-        "how long it has been in business and what sets it apart, each ONLY if the owner gave it. Two short paragraphs at most, " +
-        "separated by a blank line. Write its subheading anew as well: one short line from the owner's facts, such as the line " +
-        "of work and the area. Do not keep the placeholder's subheading.\n" +
+        "how long it has been in business and what sets it apart, each ONLY if the owner gave it. ONE paragraph of three to five " +
+        "sentences: the page shows a block's body as a single paragraph, so do not use line breaks. Write its subheading anew " +
+        "as well: one short line from the owner's facts, such as the line of work and the area. Do not keep the placeholder's " +
+        "subheading. A second Text block on the About page (what a customer can expect) is written anew too, in the terms of " +
+        "this line of work: do not keep a placeholder sentence that fits another kind of business, such as one about " +
+        "keeping information confidential for a trade that handles none.\n" +
         "- CallToAction and ContactForm: a short invitation to get in touch that fits the line of work. Leave a CallToAction's body empty.\n" +
         "Rules you must not break:\n" +
         "1. Use ONLY the facts given. Never invent or imply a number, a year, a count of customers, a price, opening hours, a response " +

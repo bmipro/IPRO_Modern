@@ -38,6 +38,8 @@ public class DashboardController : Controller
         // opening the Dashboard must not start one; the hourly billing job does it.
         ViewBag.Subscription    = await _db.Billings.AsNoTracking()
             .FirstOrDefaultAsync(b => b.AgentUserId == agentId && b.Status == BillingStatus.Active);
+        // 791: the Status box says how long a free trial has left, where it used to say only "No active subscription".
+        ViewBag.Trial = ViewBag.Subscription == null ? await TrialCountdown.ForAsync(_db, agentId, DateTime.UtcNow) : null;
         ViewBag.AgentName       = User.FindFirstValue("FullName");
         // 593: everyone without two-step sign-in (the adviser, or the team member signed in) is asked to turn it on.
         ViewBag.TwoStepOff = TwoStepGate.AccountOf(User) is { } me && await TwoStepStore.FindAsync(_db, me) == null;

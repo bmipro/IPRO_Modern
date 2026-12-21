@@ -335,6 +335,7 @@
     @if (User.Identity?.IsAuthenticated == true)
     {
         @await Component.InvokeAsync("BillingIssue")
+        @await Component.InvokeAsync("TrialCountdown")
     }
     @RenderBody()
 </main>

@@ -313,6 +313,10 @@ else if (ViewBag.FirstPagesOffered == true)
           {
             <li class="mb-2"><i class="fas fa-check-circle text-success me-2"></i>Subscription active</li>
           }
+          else if (ViewBag.Trial is IPRO.Web.Infrastructure.TrialCountdown.Notice trial)
+          {
+            <li class="mb-2"><i class="fas fa-hourglass-half text-warning me-2" aria-hidden="true"></i><a href="/Billing">@trial.Short</a></li>
+          }
           else
           {
             <li class="mb-2"><i class="fas fa-times-circle text-danger me-2"></i>No active subscription</li>

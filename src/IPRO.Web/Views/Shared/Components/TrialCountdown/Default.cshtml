@@ -1,0 +1,17 @@
+@model IPRO.Web.Infrastructure.TrialCountdown.Notice
+@* 791: how long the free trial has left, on every screen. Stronger in the last days, and after the end. *@
+@{
+    var tone = Model.Ended ? "alert-danger" : Model.Soon ? "alert-warning" : "alert-info";
+    var next = Model.Ended ? "Choose a package to keep your portal and your website."
+        : Model.DaysLeft <= 0 ? "Choose a package today to keep your portal and your website."
+        : "Choose a package any time before then to keep your portal and your website.";
+}
+@* The words share the row with the icon and the button (flex-basis 0); on a phone the button drops under them. *@
+<div class="alert @tone border-0 shadow-sm d-flex flex-wrap align-items-center gap-3 mb-3" role="status" data-trial-countdown>
+    <i class="fas fa-hourglass-half fa-lg" aria-hidden="true"></i>
+    <div style="flex:1 1 0;min-width:220px">
+        <span class="fw-bold">@Model.Sentence</span>
+        <span>@next</span>
+    </div>
+    <a class="btn btn-dark btn-sm fw-semibold" href="/Billing">Choose a package</a>
+</div>
