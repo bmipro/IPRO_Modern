@@ -207,12 +207,16 @@ else if (subscription == null && trialEndsAt.HasValue && trialEndsAt.Value > Dat
   </div>
 }
 @* 518: not under the cancelled-but-paid-through banner (TODO 504 items 3 and 4). *@
-else if (subscription == null && paidThrough == null && !(trialEndsAt.HasValue && trialEndsAt.Value > DateTime.UtcNow))
+else if (subscription == null && paidThrough == null)
 {
+  @* 792: while a trial runs, the trial line above already says it; one box, not two. *@
+  @if (!(trialEndsAt.HasValue && trialEndsAt.Value > DateTime.UtcNow))
+  {
   <div class="alert alert-warning border-0 shadow-sm mb-4">
     <i class="fas fa-exclamation-triangle me-2"></i>
     <strong>No active subscription.</strong> Choose a package below to activate your website.
   </div>
+  }
 }
 @* 683 (audit 2026-11-26, W04-06): only for a subscription whose package is gone. Without the first half it was
    also true for everyone with no subscription, so an adviser who had cancelled read "you keep Gold until
