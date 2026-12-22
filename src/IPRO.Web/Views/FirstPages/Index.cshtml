@@ -5,9 +5,18 @@
     var draft = Model.Draft;
     var status = draft?.Status ?? "";
     var asking = draft == null || status == FirstPagesStatus.Asking;
+    // 792: name the pages this site has (a site without a Services page was promised one).
+    var titles = Model.PageTitles;
+    var pageNames = titles.Count == 0 ? "Home, About and Contact"
+        : titles.Count == 1 ? titles[0]
+        : string.Join(", ", titles.Take(titles.Count - 1)) + " and " + titles[^1];
 }
 
 <h2 class="fw-bold mb-1"><i class="fas fa-wand-magic-sparkles me-2 text-primary" aria-hidden="true"></i>Write my first pages</h2>
+@if (Model.BuilderDraft && !Model.AiOff)
+{
+  <div class="alert alert-warning border-0 shadow-sm my-3" data-first-pages-builder-note><i class="fas fa-triangle-exclamation me-2" aria-hidden="true"></i>You have a draft of your website in the new builder (Beta). When that draft is published, it replaces the wording of the sections it has, including wording you take here.</div>
+}
 
 @if (asking && Model.AiOff)
 {
@@ -15,7 +24,7 @@
 }
 else if (asking)
 {
-  <p class="text-muted">Tell us a little about your business and we will draft the wording of your Home, About, Services and Contact pages from it. Every question is optional. You read each page before anything changes on your website.</p>
+  <p class="text-muted">Tell us a little about your business and we will draft the wording of your @pageNames @(titles.Count == 1 ? "page" : "pages") from it. Every question is optional. You read each page before anything changes on your website.</p>
 
   <form method="post" action="/portal/FirstPages/Answers" class="card border-0 shadow-sm" id="firstPagesForm">
     @Html.AntiForgeryToken()
@@ -78,7 +87,12 @@ else if (status == FirstPagesStatus.Writing)
 else if (status == FirstPagesStatus.Ready)
 {
   var waiting = Model.Pages.Where(p => p.Proposed.Decision.Length == 0).ToList();
-  <p class="text-muted">We wrote these from your answers. For each page, read the new wording beside what the page says now, then choose. Nothing has changed on your website yet, and you can edit any page afterwards under <a href="/portal/WebsitePages">Pages</a>.</p>
+  var taken = Model.Pages.Any(p => p.Proposed.Decision == FirstPagesProposedPage.Used);
+  <p class="text-muted">We wrote these from your answers. For each page, read the new wording beside what the page says now, then choose. @(taken ? "The pages you have taken are on your website now; the ones below change nothing until you choose," : "Nothing has changed on your website yet,") and you can edit any page afterwards under <a href="/portal/WebsitePages">Pages</a>.</p>
+  @if (taken && Model.BannerWithoutPicturePageId is int bannerPage)
+  {
+    <p class="small" data-first-pages-banner-hint><i class="fas fa-image me-1 text-primary" aria-hidden="true"></i>The banner at the top of your Home page has no picture yet. <a href="/portal/WebsitePages/Edit/@bannerPage">Choose one from the stock pictures</a>.</p>
+  }
   @foreach (var sitePage in waiting)
   {
     <section class="card border-0 shadow-sm mb-4" aria-label="@sitePage.Proposed.Title page">
@@ -140,7 +154,7 @@ else if (status == FirstPagesStatus.Failed)
 }
 else if (status == FirstPagesStatus.Done)
 {
-  <div class="alert alert-light border">You have been through every page we drafted. To change any wording, open <a href="/portal/WebsitePages">Pages</a>.</div>
+  <div class="alert alert-light border">You have been through every page we drafted. To change any wording, open <a href="/portal/WebsitePages">Pages</a>.@if (Model.BannerWithoutPicturePageId is int bannerPageDone) {<text> The banner at the top of your Home page has no picture yet: <a href="/portal/WebsitePages/Edit/@bannerPageDone" data-first-pages-banner-hint>choose one from the stock pictures</a>.</text>}</div>
   <form method="post" action="/portal/FirstPages/StartAgain" class="mt-3">
     @Html.AntiForgeryToken()
     <button type="submit" class="btn btn-outline-primary btn-sm"><i class="fas fa-rotate-right me-1" aria-hidden="true"></i>Write them again</button>

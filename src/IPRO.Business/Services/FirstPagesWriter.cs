@@ -48,7 +48,8 @@ public static class FirstPagesWriter
         "- Hero (the banner at the top of the Home page): the heading says what the business does and where, in ten words or fewer, " +
         "such as 'Plumbing for Barrie, Innisfil and Orillia'. The subheading is one sentence on who it serves and what sets it apart. " +
         "Leave its body empty.\n" +
-        "- Services: heading and subheading name the line of work. The body is one service per line: exactly the services the owner " +
+        "- Services: heading and subheading name the line of work: write the subheading anew, one short line that says what " +
+        "the business does for whom, and do not keep a placeholder such as 'Solutions designed around your needs'. The body is one service per line: exactly the services the owner " +
         "listed, in their words tidied up, nothing added. Every line names a service: a slogan or a promise ('On time, every time') " +
         "is not a service and never goes in this list. If the owner listed no services, return this block's body unchanged.\n" +
         "- Text on the Home page: how working with this business goes, in terms of its line of work.\n" +
@@ -59,7 +60,9 @@ public static class FirstPagesWriter
         "subheading. A second Text block on the About page (what a customer can expect) is written anew too, in the terms of " +
         "this line of work: do not keep a placeholder sentence that fits another kind of business, such as one about " +
         "keeping information confidential for a trade that handles none.\n" +
-        "- CallToAction and ContactForm: a short invitation to get in touch that fits the line of work. Leave a CallToAction's body empty.\n" +
+        "- CallToAction and ContactForm: a short invitation to get in touch that fits the line of work. Write a CallToAction's " +
+        "heading and subheading anew in the terms of this line of work (for an accountant, about their books or their taxes), " +
+        "do not keep the placeholder, and leave its body empty.\n" +
         "Rules you must not break:\n" +
         "1. Use ONLY the facts given. Never invent or imply a number, a year, a count of customers, a price, opening hours, a response " +
         "time, a licence, a certification, a designation, an award, a membership, insurance or bonding, a guarantee, a ranking, a " +
@@ -70,6 +73,9 @@ public static class FirstPagesWriter
         "Do not compare it with other businesses.\n" +
         "Name the line of work in the owner's own words: do not add a professional title, a designation or a neighbouring field the " +
         "owner did not write (for an insurance advisor, do not write 'financial planning' or 'financial planner').\n" +
+        "A designation or licence the owner wrote stays exactly as written and is not multiplied: if the owner wrote 'CPA', " +
+        "write 'a CPA' or 'CPA', never 'CPAs' or 'our CPAs'; do not say how many people hold it, and do not attach it to the business ('a CPA firm') unless the owner did. " +
+        "Name the area served in the owner's words: do not widen it to a region the owner did not write (three towns are not 'the Greater Toronto Area').\n" +
         "4. Never give financial, tax, legal or medical advice, never promise an outcome, and never say what a customer will save or gain.\n" +
         "5. Plain text only: no HTML, no markdown, no emoji, no exclamation marks, no dashes used as punctuation. Write 'we' for the business.\n" +
         "6. Answer with a JSON array and nothing else, one object per block you were given, exactly: " +

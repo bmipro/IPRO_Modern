@@ -206,7 +206,16 @@ public class Batch18MoneyTests
         var trial = Data();
         trial["TrialEndsAt"] = new DateTime(2030, 3, 1, 3, 0, 0, DateTimeKind.Utc);
         var trialPage = await DrawAsync(trial);
-        Assert.Contains("Trial active until February 28, 2030", trialPage);
+        // 792 (the owner, 2026-12-22): the line takes the countdown's sentence and colour, and is the one box about the trial.
+        Assert.Contains(", on February 28.", trialPage);
+        Assert.Contains("alert-info border-0 shadow-sm mb-4 d-flex align-items-center gap-3\" data-trial-line", trialPage);
+        Assert.DoesNotContain("No active subscription", trialPage);
+        var lastDays = Data();
+        lastDays["TrialEndsAt"] = DateTime.UtcNow.AddHours(40);
+        var lastDaysPage = await DrawAsync(lastDays);
+        Assert.Contains("alert-warning border-0 shadow-sm mb-4 d-flex align-items-center gap-3\" data-trial-line", lastDaysPage);
+        Assert.Contains("Your free trial ends ", lastDaysPage);
+        Assert.DoesNotContain("No active subscription", lastDaysPage);
         Assert.DoesNotContain("March 1, 2030", trialPage);
 
         // An active plan billed next at 03:00 UTC on January 1, with a downgrade taking effect then.

@@ -49,6 +49,11 @@ public class FirstPagesController : Controller
         public string Edition { get; set; } = string.Empty;
         public bool AiOff { get; set; }
         public List<ReviewPage> Pages { get; set; } = new();
+        // 792: the pages this site has that a draft covers, a builder draft that would replace them, and the Home
+        // page when its banner has no picture yet.
+        public List<string> PageTitles { get; set; } = new();
+        public bool BuilderDraft { get; set; }
+        public int? BannerWithoutPicturePageId { get; set; }
     }
 
     public sealed record ReviewPage(FirstPagesProposedPage Proposed, List<ReviewBlock> Blocks);
@@ -91,6 +96,17 @@ public class FirstPagesController : Controller
             };
         }
         if (draft?.Status == FirstPagesStatus.Ready) model.Pages = await ReviewAsync(draft);
+        var website = await _db.AgentWebsites.AsNoTracking().FirstOrDefaultAsync(w => w.AgentUserId == AgentId);
+        if (website != null)
+        {
+            var sitePages = await _db.WebsitePages.AsNoTracking().Where(p => p.AgentWebsiteId == website.Id).Include(p => p.Blocks).OrderBy(p => p.SortOrder).ToListAsync();
+            var covered = FirstPagesWriter.BlocksOf(sitePages);
+            model.PageTitles = sitePages.Where(p => covered.Any(b => b.PageId == p.Id)).Select(p => p.Title).ToList();
+            model.BuilderDraft = (await IPRO.Business.SiteImport.BuilderBeta.StateAsync(_db, website, DateTime.UtcNow)).OpenDraft != null;
+            var home = sitePages.FirstOrDefault(p => p.IsHomePage);
+            var banner = home?.Blocks.Where(b => b.IsVisible && b.BlockType == WebsiteBlockTypes.Hero).OrderBy(b => b.SortOrder).FirstOrDefault();
+            if (banner != null && string.IsNullOrWhiteSpace(banner.ImageUrl)) model.BannerWithoutPicturePageId = home!.Id;
+        }
         return View(model);
     }
 

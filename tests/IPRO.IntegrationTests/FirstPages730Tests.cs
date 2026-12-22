@@ -81,6 +81,11 @@ public class FirstPages730Tests
         Assert.Contains("a slogan or a promise", FirstPagesWriter.SystemPrompt);
         Assert.Contains("ONE paragraph of three to five", FirstPagesWriter.SystemPrompt);
         Assert.Contains("A second Text block on the About page", FirstPagesWriter.SystemPrompt);
+        // The live walk with the owner (2026-12-22, an accountant): 'CPA' came back as 'We are CPAs', and the services
+        // line and the call to action kept their placeholders.
+        Assert.Contains("never 'CPAs' or 'our CPAs'", FirstPagesWriter.SystemPrompt);
+        Assert.Contains("do not keep a placeholder such as 'Solutions designed around your needs'", FirstPagesWriter.SystemPrompt);
+        Assert.Contains("Write a CallToAction's", FirstPagesWriter.SystemPrompt);
     }
 
     [Fact]

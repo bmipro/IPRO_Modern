@@ -108,13 +108,16 @@ else if (paidThrough != null && subscription == null)
     </div>
   </div>
 }
-else if (subscription == null && trialEndsAt.HasValue && trialEndsAt.Value > DateTime.UtcNow)
+else if (subscription == null && trialEndsAt.HasValue && trialEndsAt.Value > DateTime.UtcNow
+         && IPRO.Web.Infrastructure.TrialCountdown.Describe(trialEndsAt, agentZone, DateTime.UtcNow) is { } trialNotice)
 {
-  <div class="alert alert-info border-0 shadow-sm mb-4 d-flex align-items-center gap-3">
-    <i class="fas fa-hourglass-half fa-2x"></i>
+  @* 792 (the owner, 2026-12-22): this line was always blue while the countdown on every other screen turns yellow in
+     the last days. It takes the countdown's colour and sentence, and it is the one box about the trial here. *@
+  <div class="alert @(trialNotice.Soon ? "alert-warning" : "alert-info") border-0 shadow-sm mb-4 d-flex align-items-center gap-3" data-trial-line>
+    <i class="fas fa-hourglass-half fa-2x" aria-hidden="true"></i>
     <div>
-      <div class="fw-bold">Trial active until @LocalDay(trialEndsAt.Value)</div>
-      <small>Subscribe any time before then to keep uninterrupted access.</small>
+      <div class="fw-bold">@trialNotice.Sentence</div>
+      <small>Choose a package below @(trialNotice.DaysLeft == 0 ? "today" : "any time before then") to keep your portal and your website.</small>
     </div>
   </div>
 }
@@ -204,7 +207,7 @@ else if (subscription == null && trialEndsAt.HasValue && trialEndsAt.Value > Dat
   </div>
 }
 @* 518: not under the cancelled-but-paid-through banner (TODO 504 items 3 and 4). *@
-else if (subscription == null && paidThrough == null)
+else if (subscription == null && paidThrough == null && !(trialEndsAt.HasValue && trialEndsAt.Value > DateTime.UtcNow))
 {
   <div class="alert alert-warning border-0 shadow-sm mb-4">
     <i class="fas fa-exclamation-triangle me-2"></i>
