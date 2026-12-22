@@ -22,6 +22,8 @@ namespace IPRO.Web.Infrastructure;
 public sealed class BookingDesk
 {
     public const string TimeTaken = "That time has just been taken. Please pick another one.";
+    // 779-13: with "notice: 0 hours" a time picked minutes ahead could be confirmed after it had begun.
+    public const string Started = "This time has already started. Please pick another one.";
     public const string CannotCheck = "We can't check the calendar right now, so nothing was booked. Please try again in a few minutes.";
     public const string TooLate = "This meeting is less than 24 hours away, so it can't be changed here. Please call or email instead.";
     public const string AlreadyHolding = "You already have a time waiting for you to confirm. Please check your email for the link.";
@@ -271,6 +273,7 @@ public sealed class BookingDesk
             await _db.Entry(booking).ReloadAsync();   // two presses of the button: the second finds it booked
             if (booking.Status == BookingStatus.Booked) return new(booking, null, true);
             if (booking.Status != BookingStatus.Held) return new(null, TimeTaken);
+            if (IsOver(booking, page.Adviser.TimeZone, nowUtc)) return new(null, Started);   // 779-13
             DateTime? pickedAt = booking.HeldUntil > nowUtc ? booking.CreatedAt : null;
             if (!(await FreeAsync(page, booking.Minutes, first, last, google, nowUtc, booking, pickedAt)).Contains(booking.StartsAt)) return new(null, TimeTaken);
             if (await ContactAsync(booking, nowUtc) is not { } clientId) return new(null, NotNow);

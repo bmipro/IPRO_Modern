@@ -40,6 +40,10 @@ public static class EndpointRateLimits
     public const string DomainGuide = "domain-guide";
     // 640 (582's item 5): the sign-up page says whether a trial code or a referral code works.
     public const string CodeCheck = "code-check";
+    // 779-18: the page where a person moves a meeting asks Google for the adviser's busy times on every load.
+    public const string BookingMovePage = "booking-move-page";
+    // 779-19: the calendar link is read by phones and computers by themselves, a few times an hour each.
+    public const string CalendarFeed = "calendar-feed";
 
     // How many requests in how long, per action and visitor.
     public static readonly IReadOnlyDictionary<string, (int Limit, TimeSpan Window)> Policies =
@@ -64,6 +68,10 @@ public static class EndpointRateLimits
             // 640: counted only when the address carries a code (CarriesCode), so an ordinary visit to the sign-up
             // page is never refused; one invitation link is one look.
             [CodeCheck] = (10, TimeSpan.FromMinutes(5)),
+            // 779-18: a person looking through a few weeks loads the page a handful of times; 300 a minute was open.
+            [BookingMovePage] = (20, TimeSpan.FromMinutes(1)),
+            // 779-19: generous for an office whose devices share one address; a leaked link cannot be hammered.
+            [CalendarFeed] = (60, TimeSpan.FromMinutes(5)),
         };
 
     public static IServiceCollection AddEndpointRateLimits(this IServiceCollection services) =>

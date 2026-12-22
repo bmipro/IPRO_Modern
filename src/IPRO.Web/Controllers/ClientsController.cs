@@ -332,7 +332,7 @@ public class ClientsController : Controller
         {
             ClientId = clientId,
             UploadedByClient = false,
-            FileName = Path.GetFileName(file.FileName),
+            FileName = IPRO.Web.Infrastructure.KeptFileName.Clip(Path.GetFileName(file.FileName)),   // 779-25
             BlobUrl = url,
             ContentType = validation.ContentType,
             FileSizeBytes = file.Length,

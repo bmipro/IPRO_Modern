@@ -5,6 +5,7 @@ using IPRO.Entities;
 using IPRO.Web.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace IPRO.Web.Controllers;
 
@@ -39,6 +40,7 @@ public class CalendarLinkController : Controller
     }
 
     [AllowAnonymous]
+    [EnableRateLimiting(EndpointRateLimits.CalendarFeed)]   // 779-19
     [HttpGet(CalendarLinks.Path + "/{link}/ipro.ics")]
     public async Task<IActionResult> Feed(string link)
     {

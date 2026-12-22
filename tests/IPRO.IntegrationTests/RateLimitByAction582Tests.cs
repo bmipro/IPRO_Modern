@@ -443,7 +443,9 @@ public class RateLimitByAction582Tests : IClassFixture<RateLimitByAction582Tests
             [WebLimits.DomainRetry] = (5, minutes(1)),
             [WebLimits.Preview] = (30, minutes(1)),
             [WebLimits.DomainGuide] = (60, minutes(1)),                  // 595: per address; 20 per adviser in the action
-            [WebLimits.CodeCheck] = (10, minutes(5)),                    // 640: the sign-up page with a trial or referral code
+            [WebLimits.CodeCheck] = (10, minutes(5)),                    // 640: the sign-up page with a trial or referral code
+            [WebLimits.BookingMovePage] = (20, minutes(1)),              // 779-18: the move page asks Google on every load
+            [WebLimits.CalendarFeed] = (60, minutes(5)),                 // 779-19: the calendar link's feed
         }, WebLimits.Policies.ToDictionary(p => p.Key, p => (p.Value.Limit, p.Value.Window)));
         Assert.Equal(new Dictionary<string, (int, TimeSpan)> { [AdminLimits.SignIn] = (10, minutes(5)) },
             AdminLimits.Policies.ToDictionary(p => p.Key, p => (p.Value.Limit, p.Value.Window)));
@@ -471,6 +473,8 @@ public class RateLimitByAction582Tests : IClassFixture<RateLimitByAction582Tests
             new("PublicBookingController.Confirm", WebLimits.PublicForm),
             new("PublicBookingController.Cancel", WebLimits.PublicForm),
             new("PublicBookingController.MoveTo", WebLimits.PublicForm),
+            new("PublicBookingController.Move", WebLimits.BookingMovePage),   // 779-18: the page asks Google on every load
+            new("CalendarLinkController.Feed", WebLimits.CalendarFeed),       // 779-19: the calendar link's feed
             new("PollVoteController.Vote", WebLimits.PollVote),
             new("PollVoteController.WebsiteVote", WebLimits.PollVote),
             new("PollVoteController.Open", WebLimits.PollVote),   // 685 part B: a vote through the poll's share link (the POST)
@@ -492,7 +496,8 @@ public class RateLimitByAction582Tests : IClassFixture<RateLimitByAction582Tests
         Assert.Equal(expected.OrderBy(e => e.Key).ThenBy(e => e.Value), actual.Select(a => new KeyValuePair<string, string>(a.Name, a.Policy!)).OrderBy(e => e.Key).ThenBy(e => e.Value));
         // On the page-changing half only: the sign-in page itself is not counted. (595: I need help is a page that looks
         // at DNS for the ticket it fills in, counted like the guide's own look.)
-        Assert.All(actual.Where(a => a.Name != "PreviewController.Show" && a.Name != "PreviewController.Site" && a.Name != "WebsiteController.DomainHelp" && a.Policy != WebLimits.CodeCheck),
+        Assert.All(actual.Where(a => a.Name != "PreviewController.Show" && a.Name != "PreviewController.Site" && a.Name != "WebsiteController.DomainHelp" && a.Policy != WebLimits.CodeCheck
+                && a.Policy != WebLimits.BookingMovePage && a.Policy != WebLimits.CalendarFeed),   // 779-18, 779-19: two pages that are read, each costly
             a => Assert.Contains("POST", a.Method.GetCustomAttributes(true).OfType<IActionHttpMethodProvider>().SelectMany(p => p.HttpMethods)));
     }
 

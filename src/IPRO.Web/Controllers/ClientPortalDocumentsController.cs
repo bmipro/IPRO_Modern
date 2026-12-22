@@ -103,7 +103,7 @@ public class ClientPortalDocumentsController : Controller
         // 683 (audit 2026-11-26, W03-23): the name without any folder, cut at a '\' as well as a '/'. On Linux
         // Path.GetFileName keeps a backslash, the storage name then held one, and the file could never be
         // downloaded or removed from storage (blob addresses with a backslash are refused).
-        var fileName = BareFileName(file.FileName);
+        var fileName = IPRO.Web.Infrastructure.KeptFileName.Clip(BareFileName(file.FileName));   // 779-25
         await using var stream = file.OpenReadStream();
         var validation = await PortalDocumentValidator.ValidateAsync(fileName, stream);
         if (!validation.IsValid)

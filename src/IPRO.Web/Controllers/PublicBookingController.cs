@@ -125,6 +125,7 @@ public class PublicBookingController : Controller
         return await ManageViewAsync(booking, link, outcome.Problem, outcome.Problem == null ? "Your meeting is cancelled." : null);
     }
 
+    [EnableRateLimiting(EndpointRateLimits.BookingMovePage)]   // 779-18
     [HttpGet("/PublicWebsite/Booking/{link}/Move")]
     public async Task<IActionResult> Move(string link, string? from, string? at)
     {

@@ -80,7 +80,7 @@ public class AzureBlobStorageService : IBlobStorageService, IBlobDeleteWithOutco
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "The virus scan result of {Url} could not be read", blobUrl);
+            _logger.LogWarning(ex, "The virus scan result of {Url} could not be read", ForLog(blobUrl));
             return FileScanAnswer.None;
         }
     }
@@ -134,7 +134,7 @@ public class AzureBlobStorageService : IBlobStorageService, IBlobDeleteWithOutco
         var blob = container.GetBlobClient(safeName);
 
         await blob.UploadAsync(fileStream, new BlobHttpHeaders { ContentType = contentType });
-        _logger.LogInformation("Uploaded blob {Name} to {Container}", safeName, containerName);
+        _logger.LogInformation("Uploaded blob {Name} to {Container}", safeName[..32], containerName);   // 779-21: the id, not the name the person gave the file
         return blob.Uri.ToString();
     }
 
@@ -192,11 +192,24 @@ public class AzureBlobStorageService : IBlobStorageService, IBlobDeleteWithOutco
         }
     }
 
+    // 779-21: a stored name is "<32 hex digits>_<the name the person gave the file>". The log keeps the address up to the
+    // hex id, which finds the file, and leaves out the person's own name for it ("2026 tax return - J Smith.pdf").
+    public static string ForLog(string? blobUrl)
+    {
+        var value = blobUrl ?? string.Empty;
+        var query = value.IndexOf('?');
+        if (query >= 0) value = value[..query];
+        var slash = value.LastIndexOf('/');
+        var name = value[(slash + 1)..];
+        var mark = name.IndexOf('_');
+        return mark == 32 ? value[..(slash + 1)] + name[..32] + "_(name left out)" : value[..(slash + 1)] + "(name left out)";
+    }
+
     public async Task<bool> DeleteAsync(string blobUrl)
     {
         if (!IsOwnAddress(blobUrl))
         {
-            _logger.LogWarning("Refused to delete {Url}: it is not an address this storage gave a file", blobUrl);
+            _logger.LogWarning("Refused to delete {Url}: it is not an address this storage gave a file", ForLog(blobUrl));
             return false;
         }
 
@@ -209,7 +222,7 @@ public class AzureBlobStorageService : IBlobStorageService, IBlobDeleteWithOutco
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to delete blob {Url}", blobUrl);
+            _logger.LogError(ex, "Failed to delete blob {Url}", ForLog(blobUrl));
             return false;
         }
     }
@@ -221,7 +234,7 @@ public class AzureBlobStorageService : IBlobStorageService, IBlobDeleteWithOutco
     {
         if (!IsOwnAddress(blobUrl))
         {
-            _logger.LogWarning("Not deleting {Url}: it is not an address this storage gave a file", blobUrl);
+            _logger.LogWarning("Not deleting {Url}: it is not an address this storage gave a file", ForLog(blobUrl));
             return BlobDeleteOutcome.AlreadyGone;
         }
 
@@ -233,7 +246,7 @@ public class AzureBlobStorageService : IBlobStorageService, IBlobDeleteWithOutco
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to delete blob {Url}", blobUrl);
+            _logger.LogError(ex, "Failed to delete blob {Url}", ForLog(blobUrl));
             return BlobDeleteOutcome.Failed;
         }
     }

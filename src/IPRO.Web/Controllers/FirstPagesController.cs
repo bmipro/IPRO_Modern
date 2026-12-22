@@ -188,6 +188,11 @@ public class FirstPagesController : Controller
     [HttpPost, ValidateAntiForgeryToken]
     public Task<IActionResult> Use(int pageId) => DecideAsync(pageId, FirstPagesProposedPage.Used);
 
+    // The layout a block has once its drafted wording is taken: services become the check list unless the adviser
+    // picked a layout other than the cards; every other block keeps its own.
+    public static string LayoutAfterUse(string blockType, string? layout) =>
+        blockType == WebsiteBlockTypes.Services && (string.IsNullOrEmpty(layout) || layout == "cards") ? "list" : layout ?? string.Empty;
+
     [HttpPost, ValidateAntiForgeryToken]
     public Task<IActionResult> Keep(int pageId) => DecideAsync(pageId, FirstPagesProposedPage.Kept);
 
@@ -212,6 +217,10 @@ public class FirstPagesController : Controller
                 block.Heading = proposed.Heading;
                 block.Subheading = proposed.Subheading;
                 block.Body = proposed.Body;
+                // 792 (the owner's choice, 2026-12-22: "Compact check list"): the drafted services are names only, and as
+                // cards each name sat alone in a tall empty box. The check list is a layout the page editor already has;
+                // a layout the adviser picked there other than the cards is left alone.
+                block.LayoutVariant = LayoutAfterUse(block.BlockType, block.LayoutVariant);
             }
             TempData["Success"] = $"Your {page.Title} page now uses the new wording. You can change any of it under Pages.";
         }
