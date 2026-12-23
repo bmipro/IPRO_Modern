@@ -22,6 +22,14 @@
   </form>
 </div>
 
+@* 764: a copy of a ready-made series arrives switched off. *@
+@if (!string.IsNullOrEmpty(Model.Campaign.LibraryKey) && !Model.Campaign.IsActive)
+{
+  <div class="alert alert-info mb-4" role="status">
+    <i class="fas fa-book-open me-1" aria-hidden="true"></i>This is your own copy of a ready-made series, and it is <strong>switched off</strong>. Read each email below and change what you like. When it says what you want, press <strong>Activate</strong>; nothing is sent before that.
+  </div>
+}
+
 @* 683 (audit 2026-11-26, W05-08): Enroll Group enrols the group's subscribers and leaves the others out. When
    it left some out, the page says how many, here at the top beside the result of the enrolment, and offers the
    one way to enrol them too. The words are GroupSendAudience's (one place: they may go to the owner's lawyer). *@
@@ -48,6 +56,8 @@
       <div class="card-header bg-white border-0 p-4 pb-0">
         <h5 class="fw-bold mb-1"><i class="fas fa-list-ol me-2 text-primary"></i>Email Steps</h5>
         <div class="text-muted small">Step 1 can go immediately. Later steps wait the number of days you set.</div>
+        @* 764: the placeholders a step may hold. *@
+        <div class="text-muted small mt-1">In a subject or a body you can write <code>[First name]</code>, <code>[Your name]</code>, <code>[Your business]</code> and <code>[Date]</code>: iPro fills them in for each client when the email goes. With no first name on file, &ldquo;Hello [First name],&rdquo; reads &ldquo;Hello,&rdquo;.</div>
       </div>
       <div class="card-body p-4">
         @if (!Model.Steps.Any())
@@ -344,6 +354,91 @@
   </div>
 
   <div class="col-lg-5">
+    @* 784 (decision 76): this campaign can add a client to itself some days before that client's date. *@
+    @{
+      var autoKind = Model.Campaign.AutoStartEventType;
+      var autoKindName = autoKind == IPRO.Entities.ClientLifeEventType.Anniversary ? "Anniversary" : Model.Words.RenewalName;
+    }
+    <div class="card border-0 shadow-sm mb-4" id="auto-start">
+      <div class="card-header bg-white border-0 p-4 pb-0">
+        <h5 class="fw-bold mb-1"><i class="fas fa-calendar-day me-2 text-primary" aria-hidden="true"></i>Start by itself from a client's date</h5>
+        <div class="text-muted small">iPro can add a client to this campaign a number of days before a date you keep on that client's page, with no step from you.</div>
+      </div>
+      <div class="card-body p-4">
+        @if (!Model.DatesIncluded)
+        {
+          <div class="alert alert-secondary mb-0">@Model.DatesUpgradeMessage</div>
+        }
+        else
+        {
+          <form asp-action="SetAutoStart" asp-route-id="@Model.Campaign.Id" method="post" class="row g-2 align-items-end">
+            @Html.AntiForgeryToken()
+            <div class="col-sm-6">
+              <label for="f-autoEventType" class="form-label small fw-semibold">Which date</label>
+              <select id="f-autoEventType" name="eventType" class="form-select">
+                <option value="">None: only clients I add</option>
+                <option value="@((int)IPRO.Entities.ClientLifeEventType.PolicyRenewal)" selected="@(autoKind == IPRO.Entities.ClientLifeEventType.PolicyRenewal)">@Model.Words.RenewalName</option>
+                <option value="@((int)IPRO.Entities.ClientLifeEventType.Anniversary)" selected="@(autoKind == IPRO.Entities.ClientLifeEventType.Anniversary)">Anniversary</option>
+              </select>
+            </div>
+            <div class="col-sm-6">
+              <label for="f-autoDaysBefore" class="form-label small fw-semibold">Days before the date</label>
+              <input id="f-autoDaysBefore" type="number" name="daysBefore" class="form-control" min="0" max="@IPRO.Entities.DripCampaign.MaxAutoStartDaysBefore" value="@Model.Campaign.AutoStartDaysBefore" />
+            </div>
+            <div class="col-12">
+              <div class="form-check form-switch">
+                <input id="f-autoOn" class="form-check-input" type="checkbox" role="switch" name="on" value="true" checked="@Model.Campaign.AutoStartOn" />
+                <label class="form-check-label" for="f-autoOn">Start this campaign by itself</label>
+              </div>
+            </div>
+            <div class="col-12">
+              <button class="btn btn-primary btn-sm" type="submit">Save</button>
+            </div>
+          </form>
+
+          @if (autoKind != null)
+          {
+            <hr />
+            @if (Model.Campaign.AutoStartOn && Model.Campaign.IsActive)
+            {
+              <div class="small text-success fw-semibold mb-2"><i class="fas fa-circle-check me-1" aria-hidden="true"></i>On. Each morning iPro adds the clients whose @autoKindName date is @(Model.Campaign.AutoStartDaysBefore == 0 ? "that day" : Model.Campaign.AutoStartDaysBefore + " days away").</div>
+            }
+            else if (Model.Campaign.AutoStartOn)
+            {
+              <div class="small text-warning-emphasis fw-semibold mb-2"><i class="fas fa-pause me-1" aria-hidden="true"></i>The switch is on, but the campaign is paused, so nobody is added. Press Activate at the top.</div>
+            }
+            else
+            {
+              <div class="small text-muted mb-2">Off. Nobody is added by itself.</div>
+            }
+            @if (Model.ComingStartCount == 0)
+            {
+              <div class="small text-muted">No client has a @autoKindName date that starts this campaign in the next @IPRO.Web.Controllers.CampaignsController.ComingStartsDays days. Dates are kept on each client's page.</div>
+            }
+            else
+            {
+              <div class="small fw-semibold">@(Model.Campaign.AutoStartOn && Model.Campaign.IsActive ? "Coming up" : "Would be added, if this were on")</div>
+              <ul class="small mb-1 ps-3">
+                @foreach (var coming in Model.ComingStarts)
+                {
+                  <li><a href="/portal/Clients/Details/@coming.ClientId">@coming.ClientName</a>: added @coming.StartDay.ToString("MMM d"), for @coming.Occurrence.ToString("MMM d, yyyy")</li>
+                }
+              </ul>
+              @if (Model.ComingStartCount > Model.ComingStarts.Count)
+              {
+                <div class="small text-muted">and @(Model.ComingStartCount - Model.ComingStarts.Count) more in the next @IPRO.Web.Controllers.CampaignsController.ComingStartsDays days.</div>
+              }
+            }
+            @if (Model.TooCloseCount > 0)
+            {
+              <div class="small text-muted mt-2">@Model.TooCloseCount client@(Model.TooCloseCount == 1 ? " has" : "s have") this date closer than @Model.Campaign.AutoStartDaysBefore days away, so @(Model.TooCloseCount == 1 ? "is" : "are") not added by itself this time (the first email would arrive late). You can add them yourself under Enroll Audience.</div>
+            }
+            <div class="small text-muted mt-2">Someone who has unsubscribed from your email is never added.</div>
+          }
+        }
+      </div>
+    </div>
+
     <div class="card border-0 shadow-sm mb-4">
       <div class="card-header bg-white border-0 p-4 pb-0">
         <h5 class="fw-bold mb-1"><i class="fas fa-user-plus me-2 text-success"></i>Enroll Audience</h5>

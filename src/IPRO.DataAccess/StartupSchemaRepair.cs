@@ -372,6 +372,14 @@ public static class StartupSchemaRepair
             await EnsureTableColumnAsync(db, "DripCampaignEnrollments", "SendAttempts", "ALTER TABLE `DripCampaignEnrollments` ADD COLUMN `SendAttempts` int NOT NULL DEFAULT 0");
             await EnsureTableColumnAsync(db, "DripCampaignEnrollments", "ClaimedAt", "ALTER TABLE `DripCampaignEnrollments` ADD COLUMN `ClaimedAt` datetime(6) NULL");
             await EnsureTableColumnAsync(db, "DripCampaignEnrollments", "ClaimAttempts", "ALTER TABLE `DripCampaignEnrollments` ADD COLUMN `ClaimAttempts` int NOT NULL DEFAULT 0");
+            // 764 + 784: the ready-made series a campaign came from, its start from a client's date, and the date an
+            // enrolment started from.
+            await EnsureTableColumnAsync(db, "DripCampaigns", "LibraryKey", "ALTER TABLE `DripCampaigns` ADD COLUMN `LibraryKey` varchar(60) CHARACTER SET utf8mb4 NOT NULL DEFAULT ''");
+            await EnsureTableColumnAsync(db, "DripCampaigns", "AutoStartEventType", "ALTER TABLE `DripCampaigns` ADD COLUMN `AutoStartEventType` int NULL");
+            await EnsureTableColumnAsync(db, "DripCampaigns", "AutoStartDaysBefore", "ALTER TABLE `DripCampaigns` ADD COLUMN `AutoStartDaysBefore` int NOT NULL DEFAULT 0");
+            await EnsureTableColumnAsync(db, "DripCampaigns", "AutoStartOn", "ALTER TABLE `DripCampaigns` ADD COLUMN `AutoStartOn` tinyint(1) NOT NULL DEFAULT FALSE");
+            await EnsureTableColumnAsync(db, "DripCampaignEnrollments", "ClientLifeEventId", "ALTER TABLE `DripCampaignEnrollments` ADD COLUMN `ClientLifeEventId` int NULL");
+            await EnsureTableColumnAsync(db, "DripCampaignEnrollments", "EventDate", "ALTER TABLE `DripCampaignEnrollments` ADD COLUMN `EventDate` datetime(6) NULL");
             // 683 (audit 2026-11-26, W05-20): an unsubscribe token that is not a newsletter recipient's is looked up here.
             await EnsureUniqueIndexAsync(db, "DripCampaignEnrollments", "IX_DripCampaignEnrollments_UnsubscribeToken",
                 "ALTER TABLE `DripCampaignEnrollments` ADD INDEX `IX_DripCampaignEnrollments_UnsubscribeToken` (`UnsubscribeToken`)");
@@ -1214,6 +1222,8 @@ public static class StartupSchemaRepair
             await EnsureTableColumnAsync(db, "Clients", "LastBirthdayReminderYear", "ALTER TABLE `Clients` ADD COLUMN `LastBirthdayReminderYear` int NULL");
             await EnsureTableColumnAsync(db, "ClientLifeEvents", "LastCheckedAt", "ALTER TABLE `ClientLifeEvents` ADD COLUMN `LastCheckedAt` datetime(6) NULL");
             await EnsureTableColumnAsync(db, "Clients", "BirthdayReminderLastCheckedAt", "ALTER TABLE `Clients` ADD COLUMN `BirthdayReminderLastCheckedAt` datetime(6) NULL");
+            // 784: a date that comes once, or every year as before.
+            await EnsureTableColumnAsync(db, "ClientLifeEvents", "ComesOnce", "ALTER TABLE `ClientLifeEvents` ADD COLUMN `ComesOnce` tinyint(1) NOT NULL DEFAULT FALSE");
             // 652: a client's page reads its life events by client.
             await EnsureUniqueIndexAsync(db, "ClientLifeEvents", "IX_ClientLifeEvents_ClientId",
                 "ALTER TABLE `ClientLifeEvents` ADD INDEX `IX_ClientLifeEvents_ClientId` (`ClientId`)");

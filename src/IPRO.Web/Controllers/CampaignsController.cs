@@ -44,8 +44,12 @@ public class CampaignsController : Controller
             .OrderByDescending(c => c.CreatedAt)
             .ToListAsync();
         var campaignIds = campaigns.Select(c => c.Id).ToList();
+        var businessType = await AdviserBusinessTypeAsync();
         return View(new CampaignIndexViewModel
         {
+            Library = CampaignLibrary.For(businessType),
+            Words = BusinessWords.For(businessType),
+            DatesIncluded = (await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.LifeEventReminders)).IsIncluded,
             Groups = await LoadGroupsAsync(),
             Campaigns = campaigns,
             StepCounts = await _db.DripCampaignSteps
@@ -86,6 +90,120 @@ public class CampaignsController : Controller
         await _db.SaveChangesAsync();
         TempData["Success"] = "Campaign created. Add the email steps next.";
         return RedirectToAction(nameof(Details), new { id = campaign.Id });
+    }
+
+    // 764 (decision 76): a ready-made series becomes a campaign of the adviser's own. It arrives switched OFF, so
+    // taking one sends nothing; the adviser reads it, changes what they like and activates it. The copy is
+    // theirs: CampaignLibrary is not read again for it. Only a series offered to their own profession can be taken.
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> StartFromLibrary(string key)
+    {
+        var gate = await RequireCampaignAccessAsync();
+        if (gate != null) return gate;
+
+        var series = CampaignLibrary.For(await AdviserBusinessTypeAsync())
+            .FirstOrDefault(s => string.Equals(s.Key, key?.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (series == null)
+        {
+            TempData["Error"] = "That ready-made series was not found.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        var campaign = new DripCampaign
+        {
+            AgentUserId = AgentId,
+            Name = series.Name,
+            Description = series.Description,
+            IsActive = false,
+            CreatedAt = DateTime.UtcNow,
+            LibraryKey = series.Key,
+            AutoStartEventType = series.StartsFrom,
+            AutoStartDaysBefore = series.StartsFrom == null ? 0 : Math.Clamp(series.DaysBefore, 0, DripCampaign.MaxAutoStartDaysBefore),
+            AutoStartOn = false
+        };
+        var order = 0;
+        foreach (var step in series.Steps)
+        {
+            order += 10;
+            campaign.Steps.Add(new DripCampaignStep
+            {
+                Subject = step.Subject,
+                HtmlBody = HtmlContentSanitizer.Sanitize(step.Html),
+                DelayDays = Math.Max(0, step.DelayDays),
+                SortOrder = order
+            });
+        }
+
+        _db.DripCampaigns.Add(campaign);
+        await _db.SaveChangesAsync();
+        TempData["Success"] = "The series is now one of your campaigns, switched off. Read each email, change what you like, then press Activate.";
+        return RedirectToAction(nameof(Details), new { id = campaign.Id });
+    }
+
+    // 784 (decision 76): the adviser's switch for a campaign that starts by itself from a client's date: which kind
+    // of date, how many days before it, and on or off. CampaignAutoStartJob does the adding, each morning.
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> SetAutoStart(int id, int? eventType, int daysBefore, bool on = false)
+    {
+        var gate = await RequireCampaignAccessAsync();
+        if (gate != null) return gate;
+
+        var campaign = await _db.DripCampaigns.FirstOrDefaultAsync(c => c.Id == id && c.AgentUserId == AgentId);
+        if (campaign == null) return NotFound();
+
+        var dates = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.LifeEventReminders);
+        if (!dates.IsIncluded)
+        {
+            TempData["Error"] = dates.UpgradeMessage;
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        ClientLifeEventType? kind = eventType switch
+        {
+            (int)ClientLifeEventType.PolicyRenewal => ClientLifeEventType.PolicyRenewal,
+            (int)ClientLifeEventType.Anniversary => ClientLifeEventType.Anniversary,
+            _ => null
+        };
+        campaign.AutoStartEventType = kind;
+        campaign.AutoStartDaysBefore = kind == null ? 0 : Math.Clamp(daysBefore, 0, DripCampaign.MaxAutoStartDaysBefore);
+        campaign.AutoStartOn = kind != null && on;
+        await _db.SaveChangesAsync();
+
+        TempData["Success"] = campaign.AutoStartOn
+            ? (campaign.IsActive
+                ? "Saved. This campaign now starts by itself from your clients' dates."
+                : "Saved. The campaign is still paused: press Activate and it will start by itself from your clients' dates.")
+            : "Saved. This campaign starts only for the clients you add.";
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    private async Task<string?> AdviserBusinessTypeAsync() =>
+        await _db.AgentUsers.AsNoTracking().Where(a => a.Id == AgentId).Select(a => a.BusinessType).FirstOrDefaultAsync();
+
+    // 784: who a campaign with a start date will add in the coming weeks, for the campaign's page.
+    public const int ComingStartsDays = 60;
+    public const int ComingStartsShown = 8;
+
+    private async Task FillComingStartsAsync(CampaignDetailsViewModel model)
+    {
+        var campaign = model.Campaign;
+        if (campaign.AutoStartEventType is not { } kind || !model.DatesIncluded) return;
+        var today = DateTime.UtcNow.Date;
+        var dates = await _db.ClientLifeEvents.AsNoTracking()
+            .Where(e => e.IsActive && e.EventType == kind && e.Client != null && e.Client.AgentUserId == AgentId && e.Client.Email != null && e.Client.Email != "")
+            .Select(e => new { e.ClientId, e.Client.FirstName, e.Client.LastName, e.EventDate, RepeatsYearly = !e.ComesOnce })
+            .ToListAsync();
+        var coming = new List<CampaignComingStart>();
+        foreach (var date in dates)
+        {
+            if (ClientLifeEvent.ComingOccurrence(date.EventDate, date.RepeatsYearly, today) is not { } occurrence) continue;
+            var startDay = occurrence.AddDays(-campaign.AutoStartDaysBefore);
+            if (startDay < today && !IPRO.Scheduler.CampaignAutoStartJob.StartsNow(occurrence, campaign.AutoStartDaysBefore, today)) model.TooCloseCount++;
+            else if (startDay <= today.AddDays(ComingStartsDays))
+                coming.Add(new CampaignComingStart(date.ClientId, $"{date.FirstName} {date.LastName}".Trim(), startDay, occurrence));
+        }
+        model.ComingStartCount = coming.Count;
+        model.ComingStarts = coming.OrderBy(c => c.StartDay).ThenBy(c => c.ClientName).Take(ComingStartsShown).ToList();
     }
 
     public async Task<IActionResult> Details(int id, int enrollmentPage = 1)
@@ -135,8 +253,12 @@ public class CampaignsController : Controller
         ViewBag.EnrollmentPages = enrollmentPages;
         ViewBag.EnrollmentCount = enrollmentCount;
 
-        return View(new CampaignDetailsViewModel
+        var datesAccess = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.LifeEventReminders);
+        var model = new CampaignDetailsViewModel
         {
+            Words = BusinessWords.For(await AdviserBusinessTypeAsync()),
+            DatesIncluded = datesAccess.IsIncluded,
+            DatesUpgradeMessage = datesAccess.IsIncluded ? string.Empty : datesAccess.UpgradeMessage,
             Campaign = campaign,
             Steps = steps,
             StepPerformance = stepPerformance,
@@ -167,7 +289,9 @@ public class CampaignsController : Controller
                 .Where(a => a.AgentUserId == AgentId)
                 .OrderByDescending(a => a.UpdatedAt)
                 .ToListAsync()
-        });
+        };
+        await FillComingStartsAsync(model);
+        return View(model);
     }
 
     [HttpPost, ValidateAntiForgeryToken]

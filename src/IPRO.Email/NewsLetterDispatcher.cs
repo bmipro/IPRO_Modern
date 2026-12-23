@@ -490,7 +490,17 @@ public class NewsLetterDispatcher
             ["enrollment_id"] = enrollmentId.ToString()
         });
 
-        var sanitizedHtmlBody = IPRO.Business.Services.HtmlContentSanitizer.Sanitize(step.HtmlBody);
+        // 764: a step may hold placeholders ([First name], [Your name], [Your business], [Date]); they are filled
+        // here, for this client. The body is filled AFTER it is sanitised (each value goes in encoded), the subject
+        // as plain text. A send with no enrolment (none is made today) fills as for a client with no name on file.
+        var placeholderSource = enrollmentId > 0 && (CampaignPlaceholders.HasAny(step.Subject) || CampaignPlaceholders.HasAny(step.HtmlBody))
+            ? await _db.DripCampaignEnrollments.AsNoTracking()
+                .Where(e => e.Id == enrollmentId && e.DripCampaignId == campaignId)
+                .Select(e => new { e.Client.FirstName, e.EventDate })
+                .FirstOrDefaultAsync()
+            : null;
+        var stepSubject = CampaignPlaceholders.Fill(step.Subject, placeholderSource?.FirstName, sendingAgent, placeholderSource?.EventDate, html: false);
+        var sanitizedHtmlBody = CampaignPlaceholders.Fill(IPRO.Business.Services.HtmlContentSanitizer.Sanitize(step.HtmlBody), placeholderSource?.FirstName, sendingAgent, placeholderSource?.EventDate, html: true);
         // 488: instrumented AFTER sanitising and after the footer, so nothing re-processes the redirect links.
         string Track(string body) => EmailTrackingLinks.IsEnabled(_configuration)
             ? EmailTrackingLinks.Instrument(body, "drip", stepSend.TrackingToken, GetBaseUrl(), EmailTrackingLinks.SigningKey(_configuration))
@@ -504,12 +514,12 @@ public class NewsLetterDispatcher
         EmailSendResult result;
         if (string.IsNullOrWhiteSpace(unsubscribeToken))
         {
-            result = await _email.SendDetailedAsync(toEmail, toName, AdviserSender.Subject(sendingAgent, step.Subject), Track(sanitizedHtmlBody), plainText, customArgs: customArgs, replyToEmail: AdviserSender.ReplyToEmail(sendingAgent), replyToName: AdviserSender.ReplyToName(sendingAgent));
+            result = await _email.SendDetailedAsync(toEmail, toName, AdviserSender.Subject(sendingAgent, stepSubject), Track(sanitizedHtmlBody), plainText, customArgs: customArgs, replyToEmail: AdviserSender.ReplyToEmail(sendingAgent), replyToName: AdviserSender.ReplyToName(sendingAgent));
         }
         else
         {
             var unsubscribeUrl = BuildUnsubscribeUrl(unsubscribeToken);
-            result = await _email.SendDetailedAsync(toEmail, toName, AdviserSender.Subject(sendingAgent, step.Subject), Track(AppendUnsubscribeHtml(sanitizedHtmlBody, unsubscribeUrl, sendingAgent)), AppendUnsubscribeText(plainText, unsubscribeUrl, sendingAgent), customArgs: customArgs, replyToEmail: AdviserSender.ReplyToEmail(sendingAgent), replyToName: AdviserSender.ReplyToName(sendingAgent), listUnsubscribeUrl: unsubscribeUrl);
+            result = await _email.SendDetailedAsync(toEmail, toName, AdviserSender.Subject(sendingAgent, stepSubject), Track(AppendUnsubscribeHtml(sanitizedHtmlBody, unsubscribeUrl, sendingAgent)), AppendUnsubscribeText(plainText, unsubscribeUrl, sendingAgent), customArgs: customArgs, replyToEmail: AdviserSender.ReplyToEmail(sendingAgent), replyToName: AdviserSender.ReplyToName(sendingAgent), listUnsubscribeUrl: unsubscribeUrl);
         }
 
         if (result.IsDeferred)

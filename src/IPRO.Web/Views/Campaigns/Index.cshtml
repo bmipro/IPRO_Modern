@@ -72,6 +72,72 @@
   </div>
 </div>
 
+@* 764 (decision 76): the ready-made series for this adviser's profession. Taking one makes a campaign of their
+   own, switched off; nothing is sent by taking it. The texts are CampaignLibrary's. *@
+@if (Model.Library.Count > 0)
+{
+<div class="card border-0 shadow-sm mt-4" id="ready-made">
+  <div class="card-header bg-white border-0 p-4 pb-0">
+    <h5 class="fw-bold mb-1"><i class="fas fa-book-open me-2 text-success" aria-hidden="true"></i>Start from a ready-made series</h5>
+    <div class="text-muted small">Written emails you can use as they are or change. Taking one adds it to your campaigns <strong>switched off</strong>: nothing is sent until you have read it and pressed Activate.</div>
+  </div>
+  <div class="card-body p-4">
+    <div class="row g-3">
+    @foreach (var series in Model.Library)
+    {
+      var days = series.Days;
+      var startsFrom = series.StartsFrom == IPRO.Entities.ClientLifeEventType.Anniversary ? "Anniversary" : Model.Words.RenewalName;
+      <div class="col-md-6">
+        <div class="border rounded-3 p-3 h-100 d-flex flex-column">
+          <h6 class="fw-bold mb-1">@series.Name</h6>
+          <div class="small text-muted mb-2">@series.Description</div>
+          <div class="small mb-2">
+            <span class="badge bg-primary-subtle text-primary">@series.EmailCount email@(series.EmailCount == 1 ? "" : "s")</span>
+            @if (series.StartsFrom == null)
+            {
+              <span class="text-muted ms-1">Starts when you add a client</span>
+            }
+            else
+            {
+              <span class="text-muted ms-1">Can start by itself @(series.DaysBefore == 0 ? "on" : series.DaysBefore + " days before") a client's @startsFrom date</span>
+            }
+          </div>
+          <details class="small mb-3">
+            <summary class="fw-semibold">Read the emails</summary>
+            @for (var i = 0; i < series.Steps.Count; i++)
+            {
+              <div class="border rounded-2 bg-light p-2 mt-2">
+                <div class="text-uppercase text-muted fw-bold library-step-when">Email @(i + 1), @(days[i] == 0 ? "the day it starts" : "day " + days[i])</div>
+                <div class="fw-bold">@series.Steps[i].Subject</div>
+                <div class="library-step-body">@Html.Raw(IPRO.Business.Services.HtmlContentSanitizer.Sanitize(series.Steps[i].Html))</div>
+              </div>
+            }
+          </details>
+          <form asp-action="StartFromLibrary" method="post" class="mt-auto">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="key" value="@series.Key" />
+            <button class="btn btn-outline-success btn-sm" type="submit"><i class="fas fa-plus me-1" aria-hidden="true"></i>Use this series</button>
+          </form>
+        </div>
+      </div>
+    }
+    </div>
+    <div class="small text-muted mt-3">
+      The words in square brackets are filled in for each client when an email goes:
+      @for (var i = 0; i < IPRO.Entities.CampaignPlaceholders.All.Count; i++)
+      {
+        var placeholder = IPRO.Entities.CampaignPlaceholders.All[i];
+        <span><code>@placeholder.Token</code> is @placeholder.Meaning@(i < IPRO.Entities.CampaignPlaceholders.All.Count - 1 ? ";" : ".")</span>
+      }
+      @if (!Model.DatesIncluded)
+      {
+        <span>A series that starts by itself from a client's date needs client dates, which your package does not include; you can still take it and add clients yourself.</span>
+      }
+    </div>
+  </div>
+</div>
+}
+
 <div class="card border-0 shadow-sm mt-4">
   <div class="card-header bg-white border-0 p-4 pb-0">
     <h5 class="fw-bold mb-1"><i class="fas fa-stream me-2 text-info"></i>Drip Campaigns</h5>

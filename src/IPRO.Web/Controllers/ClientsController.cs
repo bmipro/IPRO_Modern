@@ -976,7 +976,7 @@ public class ClientsController : Controller
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> AddLifeEvent(int clientId, ClientLifeEventType eventType, string label, DateTime eventDate, int reminderDaysBefore)
+    public async Task<IActionResult> AddLifeEvent(int clientId, ClientLifeEventType eventType, string label, DateTime eventDate, int reminderDaysBefore, bool repeatsYearly = true)
     {
         var access = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.LifeEventReminders);
         if (!access.IsIncluded)
@@ -1009,7 +1009,9 @@ public class ClientsController : Controller
             EventType = eventType,
             Label = label,
             EventDate = eventDate,
-            ReminderDaysBefore = ClientLifeEvent.ReminderDays(reminderDaysBefore)
+            ReminderDaysBefore = ClientLifeEvent.ReminderDays(reminderDaysBefore),
+            // 784: a date that comes once, or every year as before.
+            RepeatsYearly = repeatsYearly
         });
         await _db.SaveChangesAsync();
 

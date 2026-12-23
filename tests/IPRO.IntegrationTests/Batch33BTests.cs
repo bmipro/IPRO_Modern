@@ -142,6 +142,7 @@ public static class Batch33BJobs
         typeof(IPRO.Scheduler.RecurringClientInvoiceJob),
         typeof(IPRO.Scheduler.GoogleCalendarSyncJob),
         typeof(IPRO.Scheduler.ClientLifeEventReminderJob),
+        typeof(IPRO.Scheduler.CampaignAutoStartJob),
         typeof(IPRO.Scheduler.OverdueInvoiceReminderJob),
         typeof(IPRO.Scheduler.FollowUpReminderJob),
         typeof(IPRO.Scheduler.ReferralJob),

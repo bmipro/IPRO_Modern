@@ -1188,8 +1188,12 @@ public class IPRODbContext : DbContext
         });
 
         // DripCampaign → Steps
+        // 784: rows written without the column (a hand-made INSERT, an older writer) are dates that repeat.
+        modelBuilder.Entity<ClientLifeEvent>(e => e.Property(l => l.ComesOnce).HasDefaultValue(false));
+
         modelBuilder.Entity<DripCampaign>(e =>
         {
+            e.Property(d => d.LibraryKey).HasMaxLength(60);   // 764: as StartupSchemaRepair makes it
             e.HasMany(d => d.Steps)
              .WithOne(s => s.DripCampaign)
              .HasForeignKey(s => s.DripCampaignId)

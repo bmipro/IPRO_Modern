@@ -30,6 +30,10 @@ public class DripCampaignEnrollment
     public DateTime? ClaimedAt { get; set; }
     public int ClaimAttempts { get; set; }
     public string UnsubscribeToken { get; set; } = string.Empty;
+    // 784: set when the campaign started by itself from a client's date: which date, and the day it falls on
+    // this time (the [Date] placeholder reads it, and the pair stops a second start for the same occurrence).
+    public int? ClientLifeEventId { get; set; }
+    public DateTime? EventDate { get; set; }
 
     public AgentUser AgentUser { get; set; } = null!;
     public DripCampaign DripCampaign { get; set; } = null!;

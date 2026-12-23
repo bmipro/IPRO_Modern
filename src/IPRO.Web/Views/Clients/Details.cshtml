@@ -1,6 +1,8 @@
 @model IPRO.Entities.Client
 @{
     var words = ViewBag.Words as IPRO.Entities.BusinessWords ?? IPRO.Entities.BusinessWords.For(null);   // 626
+    // 784: a mortgage renewal is the end of one term, so that edition's date form starts on "Once".
+    var onceByDefault = words == IPRO.Entities.BusinessWords.For(IPRO.Entities.Professions.Mortgage);
     var today = ViewBag.Today as DateTime? ?? DateTime.UtcNow.Date;   // 518: the agent's day, from the controller
     var agentTimeZone = ViewBag.AgentTimeZone as string;
     DateTime Local(DateTime utc) => IPRO.Web.Infrastructure.AgentTimeZoneHelper.FromUtc(utc, agentTimeZone);   // 588: every stamp on this page, in the adviser's zone
@@ -544,13 +546,21 @@
                 <option value="@((int)IPRO.Entities.ClientLifeEventType.Other)">Other</option>
               </select>
             </div>
-            <div class="col-lg-4">
+            <div class="col-lg-3">
               <label for="f-label" class="form-label small fw-semibold text-muted">Label</label>
               <input id="f-label" type="text" name="label" class="form-control" maxlength="200" placeholder="@words.RenewalExample" required/>
             </div>
-            <div class="col-lg-3">
+            <div class="col-lg-2">
               <label for="f-eventDate" class="form-label small fw-semibold text-muted">Date</label>
               <input id="f-eventDate" type="date" name="eventDate" class="form-control" required/>
+            </div>
+            @* 784: a date that comes once (a mortgage term that ends) or every year. *@
+            <div class="col-lg-2">
+              <label for="f-repeatsYearly" class="form-label small fw-semibold text-muted">Comes</label>
+              <select id="f-repeatsYearly" name="repeatsYearly" class="form-select">
+                <option value="true" selected="@(!onceByDefault)">Every year</option>
+                <option value="false" selected="@onceByDefault">Once</option>
+              </select>
             </div>
             <div class="col-lg-1">
               <label for="f-reminderDaysBefore" class="form-label small fw-semibold text-muted">Remind</label>
@@ -569,7 +579,7 @@
                 <div class="d-flex justify-content-between align-items-center gap-3 border rounded-3 p-3">
                   <div>
                     <strong>@lifeEvent.Label</strong>
-                    <span class="text-muted small ms-2">@lifeEvent.EventDate.ToString("MMM d") &middot; reminder @lifeEvent.ReminderDaysBefore day(s) before</span>
+                    <span class="text-muted small ms-2">@(lifeEvent.RepeatsYearly ? lifeEvent.EventDate.ToString("MMM d") + ", every year" : lifeEvent.EventDate.ToString("MMM d, yyyy") + ", once") &middot; reminder @lifeEvent.ReminderDaysBefore day(s) before</span>
                   </div>
                   <form asp-action="DeleteLifeEvent" asp-route-id="@lifeEvent.Id" method="post">
                     @Html.AntiForgeryToken()

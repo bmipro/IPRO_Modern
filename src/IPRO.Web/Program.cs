@@ -572,7 +572,7 @@ if (recurringJobsDisabled)
 }
 else
 {
-app.Logger.LogInformation("This instance owns the recurring schedule: Hangfire server active, {Count} recurring jobs registered.", 35);
+app.Logger.LogInformation("This instance owns the recurring schedule: Hangfire server active, {Count} recurring jobs registered.", 36);
 RecurringJob.AddOrUpdate<NewsLetterDispatchJob>("dispatch-newsletters", job => job.RunAsync(), Cron.Minutely);
 RecurringJob.AddOrUpdate<PollDispatchJob>("dispatch-polls", job => job.RunAsync(), Cron.Minutely);
 RecurringJob.AddOrUpdate<DidYouKnowEmailDispatchJob>("dispatch-did-you-know-emails", job => job.RunAsync(), Cron.Minutely);
@@ -587,6 +587,9 @@ RecurringJob.AddOrUpdate<DomainAutomationJob>("domain-automation", job => job.Ru
 RecurringJob.AddOrUpdate<RecurringClientInvoiceJob>("recurring-client-invoices", job => job.RunAsync(), Cron.Hourly);
 RecurringJob.AddOrUpdate<GoogleCalendarSyncJob>("google-calendar-sync", job => job.RunAsync(), "*/15 * * * *");
 RecurringJob.AddOrUpdate<ClientLifeEventReminderJob>("client-life-event-reminders", job => job.RunAsync(), Cron.Daily);
+// 784: campaigns that start by themselves from a client's date. 13:20 UTC is 8:20 a.m. Eastern: the client is
+// added in the morning and the hourly campaign run at 9:00 sends the first email.
+RecurringJob.AddOrUpdate<CampaignAutoStartJob>("campaign-auto-start", job => job.RunAsync(), "20 13 * * *");
 // 523 (slice 3): 13:00 UTC is 9:00 a.m. Eastern. The adviser's schedule has "due today" and "N days
 // before" stages, and those are morning words, not midnight-UTC (8 p.m. Eastern) ones.
 RecurringJob.AddOrUpdate<OverdueInvoiceReminderJob>("overdue-invoice-reminders", job => job.RunAsync(), "0 13 * * *");

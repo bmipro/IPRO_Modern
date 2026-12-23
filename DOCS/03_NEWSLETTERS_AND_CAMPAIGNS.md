@@ -140,6 +140,30 @@ Steps go out in the order you added them, and they cannot be moved. To change th
 
 Each campaign's **Performance** section shows sent, delivered, opened, and clicked counts plus open/click rate percentages per step, based on the same delivery reports from the mail service used for newsletters.
 
+### Start from a ready-made series
+
+Under **Start from a ready-made series** on the Campaigns page you find written series for your profession: a welcome for a new client, a note to someone you have not spoken to in a while, a thank-you with a request for a few words, and series for renewals, year-ends or seasonal visits. Click **Read the emails** to read a series before you take it.
+
+**Use this series** adds it to your campaigns as your own copy, **switched off**. Nothing is sent by taking one. Read each email, change any wording under **Edit**, and press **Activate** when it says what you want. Your copy is yours: you can take the same series again later and get a fresh one.
+
+### Names and dates in a campaign email
+
+In a step's subject or body you can write these words in square brackets, and iPro fills them in for each client when the email goes:
+
+- `[First name]`: the client's first name. With no first name on file, "Hello [First name]," reads "Hello,".
+- `[Your name]`: your first and last name.
+- `[Your business]`: your company name (your own name when you have none).
+- `[Date]`: the client's date, for a campaign that started from one, written like "March 14, 2027". For a client you added yourself it reads "coming up".
+
+### A campaign that starts by itself from a client's date
+
+If your package includes client life events, each campaign's page has a card **Start by itself from a client's date**. Choose the kind of date (your renewal date or **Anniversary**), how many days before it the campaign should begin, switch on **Start this campaign by itself** and click **Save**. Each morning iPro then adds every client whose date is that many days away, and the campaign's emails go to them like any other enrollment. The card lists who is coming up in the next 60 days.
+
+- The campaign must be active; while it is paused nobody is added.
+- A client is added once for each time their date comes round, and never while they are already running in the campaign.
+- A client whose date is already closer than the days you chose is not added by itself, because the first email would arrive late. The card says how many there are; add them yourself under **Enroll Audience** if you want them to get it.
+- Someone who unsubscribed from your email is never added.
+
 ## Enroll Recipients in a Campaign
 
 1. Open the campaign.

@@ -45,12 +45,12 @@ public class ClientLifeEventReminderJob
             var batch = await _db.ClientLifeEvents.AsNoTracking()
                 .Where(e => e.Id > lastId && e.IsActive && e.Client != null)
                 .OrderBy(e => e.Id)
-                .Select(e => new { e.Id, e.EventDate, e.ReminderDaysBefore, e.LastReminderYear })
+                .Select(e => new { e.Id, e.EventDate, e.ReminderDaysBefore, e.LastReminderYear, RepeatsYearly = !e.ComesOnce })
                 .Take(BatchSize)
                 .ToListAsync();
             if (batch.Count == 0) break;
             lastId = batch[^1].Id;
-            dueEvents.AddRange(batch.Where(e => DueOrSkipped("life event", e.Id, e.EventDate, e.ReminderDaysBefore, e.LastReminderYear, today)).Select(e => e.Id));
+            dueEvents.AddRange(batch.Where(e => DueOrSkipped("life event", e.Id, e.EventDate, e.ReminderDaysBefore, e.LastReminderYear, today, e.RepeatsYearly)).Select(e => e.Id));
         }
 
         var dueBirthdays = new List<int>();
@@ -135,8 +135,8 @@ public class ClientLifeEventReminderJob
         {
             try
             {
-                var nextOccurrence = NextOccurrence(lifeEvent.EventDate, today);
-                if (!IsDue(lifeEvent.EventDate, lifeEvent.ReminderDaysBefore, lifeEvent.LastReminderYear, today)) continue;
+                var nextOccurrence = NextOccurrence(lifeEvent.EventDate, today, lifeEvent.RepeatsYearly);
+                if (!IsDue(lifeEvent.EventDate, lifeEvent.ReminderDaysBefore, lifeEvent.LastReminderYear, today, lifeEvent.RepeatsYearly)) continue;
                 // Not entitled: nothing is written, so the reminder is still due tomorrow, as before.
                 if (!access.GetValueOrDefault(lifeEvent.Client.AgentUserId)) continue;
 
@@ -205,11 +205,11 @@ public class ClientLifeEventReminderJob
     }
 
     // The scan's question for one row, never an error: a row whose dates cannot be worked out is logged and skipped.
-    private bool DueOrSkipped(string what, int id, DateTime date, int reminderDaysBefore, int? lastReminderYear, DateTime today)
+    private bool DueOrSkipped(string what, int id, DateTime date, int reminderDaysBefore, int? lastReminderYear, DateTime today, bool repeatsYearly = true)
     {
         try
         {
-            return IsDue(date, reminderDaysBefore, lastReminderYear, today);
+            return IsDue(date, reminderDaysBefore, lastReminderYear, today, repeatsYearly);
         }
         catch (Exception ex)
         {
@@ -228,6 +228,18 @@ public class ClientLifeEventReminderJob
         // W02-02: never more than a year ahead, whatever the row holds (a stored two billion made AddDays throw).
         return today >= next.AddDays(-Math.Clamp(reminderDaysBefore, 0, 366));
     }
+
+    // 784: a date that comes once (ClientLifeEvent.RepeatsYearly false) is itself its only occurrence. It is due
+    // inside its window and up to the day itself; once the day has passed nothing is made for it again.
+    public static bool IsDue(DateTime date, int reminderDaysBefore, int? lastReminderYear, DateTime today, bool repeatsYearly)
+    {
+        if (repeatsYearly) return IsDue(date, reminderDaysBefore, lastReminderYear, today);
+        if (lastReminderYear == date.Year || today > date.Date) return false;
+        return today >= date.Date.AddDays(-Math.Clamp(reminderDaysBefore, 0, 366));
+    }
+
+    public static DateTime NextOccurrence(DateTime sourceDate, DateTime today, bool repeatsYearly) =>
+        repeatsYearly ? NextOccurrence(sourceDate, today) : sourceDate.Date;
 
     public static DateTime NextOccurrence(DateTime sourceDate, DateTime today)
     {
