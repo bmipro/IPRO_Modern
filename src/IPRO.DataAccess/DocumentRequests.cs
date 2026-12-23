@@ -18,6 +18,16 @@ public static class DocumentRequestSchedule
     public const int FirstAfterDays = 3;
     public const int ThenEveryDays = 7;
     public const int FollowUpAfterDays = 3;   // after the last reminder, the adviser is asked to phone
+    public const int AskedAgainEmailAfterMinutes = 15;   // 770: long enough to ask again for three items and send one email
+    public const int AskedAgainEmailForHours = 24;       // after that the morning's run has had its turn
+
+    // 770 (the owner, 2026-12-22): asked again, so one email goes by itself, a quarter of an hour after the last
+    // "ask again". Null when none is owed, when reminders are paused, or when nothing waits any more.
+    public static DateTime? AskedAgainEmailAt(ClientDocumentRequest request) =>
+        request.Status == DocumentRequestStatus.Open && !request.RemindersPaused && request.EmailOwed
+            && request.AskedAgainAt is { } asked
+            ? asked.AddMinutes(AskedAgainEmailAfterMinutes)
+            : null;
 
     public static DocumentReminder? Due(ClientDocumentRequest request, DateTime today, DateTime? lastEmailedDay)
     {
@@ -56,7 +66,8 @@ public static class DocumentRequests
         }
     }
 
-    // The adviser needs an item again: the client reads why, and the reminders start over with the next morning's run.
+    // The adviser needs an item again: the client reads why, the reminders start over, and one email goes by itself
+    // a quarter of an hour after the last "ask again" (770; DocumentRequestReminderJob.RunAskedAgainAsync).
     public static void AskAgain(ClientDocumentRequest request, ClientDocumentRequestItem item, string? reason, DateTime nowUtc)
     {
         var words = reason?.Trim() ?? string.Empty;
@@ -65,6 +76,7 @@ public static class DocumentRequests
         item.ClientNote = string.Empty;
         request.RemindersSent = 0;
         request.EmailOwed = true;
+        request.AskedAgainAt = nowUtc;
         request.FollowUpAdded = false;
         Settle(request, nowUtc);
     }

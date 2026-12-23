@@ -572,7 +572,7 @@ if (recurringJobsDisabled)
 }
 else
 {
-app.Logger.LogInformation("This instance owns the recurring schedule: Hangfire server active, {Count} recurring jobs registered.", 34);
+app.Logger.LogInformation("This instance owns the recurring schedule: Hangfire server active, {Count} recurring jobs registered.", 35);
 RecurringJob.AddOrUpdate<NewsLetterDispatchJob>("dispatch-newsletters", job => job.RunAsync(), Cron.Minutely);
 RecurringJob.AddOrUpdate<PollDispatchJob>("dispatch-polls", job => job.RunAsync(), Cron.Minutely);
 RecurringJob.AddOrUpdate<DidYouKnowEmailDispatchJob>("dispatch-did-you-know-emails", job => job.RunAsync(), Cron.Minutely);
@@ -592,6 +592,8 @@ RecurringJob.AddOrUpdate<ClientLifeEventReminderJob>("client-life-event-reminder
 RecurringJob.AddOrUpdate<OverdueInvoiceReminderJob>("overdue-invoice-reminders", job => job.RunAsync(), "0 13 * * *");
 // 660: reminders for documents a client still owes; in the morning for the same reason, clear of the invoice reminders.
 RecurringJob.AddOrUpdate<IPRO.Web.Infrastructure.DocumentRequestReminderJob>("document-request-reminders", job => job.RunAsync(), "15 14 * * *");
+// 770: the email an "ask again" owes, a quarter of an hour after the last one. Every five minutes.
+RecurringJob.AddOrUpdate<IPRO.Web.Infrastructure.DocumentRequestReminderJob>("document-request-asked-again", job => job.RunAskedAgainAsync(), "3-58/5 * * * *");
 // 658: the day-before reminder of a booked meeting. Every quarter of an hour, clear of the Google sync.
 RecurringJob.AddOrUpdate<IPRO.Web.Infrastructure.BookingReminderJob>("booking-reminders", job => job.RunAsync(), "7,22,37,52 * * * *");
 // 767: the virus scanner's answers for files just uploaded; does nothing while FileScanning:Enabled is off.

@@ -38,6 +38,13 @@
   }
 </div>
 
+@if (open && waiting > 0 && IPRO.DataAccess.DocumentRequestSchedule.AskedAgainEmailAt(request) is { } askedAgainEmailAt)
+{
+  <div class="alert alert-info" role="status"><i class="fas fa-clock me-1" aria-hidden="true"></i>You asked again, so iPro emails @client.FirstName
+    @(askedAgainEmailAt > DateTime.UtcNow ? $"at about {Local(askedAgainEmailAt):h:mm tt}" : "within a few minutes"), with everything still missing in one email.
+    <strong>Send reminder now</strong> sends it right away.</div>
+}
+
 @if (request.EmailError.Length > 0)
 {
   <div class="alert alert-danger">The last email could not be sent: @request.EmailError</div>

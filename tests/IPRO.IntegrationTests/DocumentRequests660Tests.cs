@@ -22,7 +22,7 @@ namespace IPRO.IntegrationTests;
 
 // TODO 660 (decision 69): an adviser asks a client for documents as a checklist; the client signs in to the portal and
 // uploads each one, or says they don't have it; iPro reminds them until everything is in.
-public class DocumentRequests660Tests
+public partial class DocumentRequests660Tests
 {
     private static readonly DateTime Today = new(2027, 2, 10);
 

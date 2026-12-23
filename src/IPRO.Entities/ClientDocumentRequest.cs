@@ -34,7 +34,8 @@ public class ClientDocumentRequest
     public int RemindersSent { get; set; }          // the automatic ones; "ask again" starts them over
     public DateTime? DueReminderSentAt { get; set; }
     public DateTime? LastEmailedAt { get; set; }    // the last email that went; never cleared, the limits read it
-    public bool EmailOwed { get; set; }             // asked again: the next morning's run emails, whatever the gap
+    public bool EmailOwed { get; set; }             // asked again: an email is owed, whatever the gap
+    public DateTime? AskedAgainAt { get; set; }     // 770: the last "ask again"; its own email goes a quarter of an hour later
     public string EmailError { get; set; } = string.Empty;
     public bool FollowUpAdded { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

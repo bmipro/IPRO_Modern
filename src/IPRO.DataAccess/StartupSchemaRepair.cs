@@ -957,6 +957,7 @@ public static class StartupSchemaRepair
         `DueReminderSentAt` datetime(6) NULL,
         `LastEmailedAt` datetime(6) NULL,
         `EmailOwed` tinyint(1) NOT NULL DEFAULT FALSE,
+        `AskedAgainAt` datetime(6) NULL,
         `EmailError` varchar(500) CHARACTER SET utf8mb4 NOT NULL,
         `FollowUpAdded` tinyint(1) NOT NULL DEFAULT FALSE,
         `CreatedAt` datetime(6) NOT NULL,
@@ -990,6 +991,10 @@ public static class StartupSchemaRepair
         PRIMARY KEY (`Id`),
         KEY `IX_DocumentRequestTemplates_AgentUserId` (`AgentUserId`)
     ) CHARACTER SET=utf8mb4;");
+
+        // 770: when an item was last asked for again; its own email goes a quarter of an hour later.
+        await EnsureTableColumnAsync(db, "ClientDocumentRequests", "AskedAgainAt",
+            "ALTER TABLE `ClientDocumentRequests` ADD COLUMN `AskedAgainAt` datetime(6) NULL");
 
         // 658: online self-booking.
         await db.Database.ExecuteSqlRawAsync(@"

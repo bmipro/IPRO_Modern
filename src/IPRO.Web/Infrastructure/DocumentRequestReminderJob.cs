@@ -34,14 +34,21 @@ public class DocumentRequestReminderJob
     [Hangfire.DisableConcurrentExecution(timeoutInSeconds: 10 * 60)]
     public Task RunAsync() => RunAsync(DateTime.UtcNow);
 
-    internal async Task RunAsync(DateTime nowUtc)
+    // 770: the email an "ask again" owes, a quarter of an hour after the last one, whatever went earlier that day.
+    [Hangfire.DisableConcurrentExecution(timeoutInSeconds: 10 * 60)]
+    public Task RunAskedAgainAsync() => RunAsync(DateTime.UtcNow, askedAgain: true);
+
+    internal async Task RunAsync(DateTime nowUtc, bool askedAgain = false)
     {
+        var askedBy = nowUtc.AddMinutes(-DocumentRequestSchedule.AskedAgainEmailAfterMinutes);
+        var askedSince = nowUtc.AddHours(-DocumentRequestSchedule.AskedAgainEmailForHours);
         var lastId = 0;
         while (true)
         {
             var ids = await _db.ClientDocumentRequests.AsNoTracking()
                 .Where(r => r.Id > lastId && r.Status == DocumentRequestStatus.Open && !r.RemindersPaused
                     && r.Client.AgentUser.IsActive
+                    && (!askedAgain || (r.EmailOwed && r.AskedAgainAt != null && r.AskedAgainAt <= askedBy && r.AskedAgainAt > askedSince))
                     && r.Items.Any(i => i.Status == DocumentRequestItemStatus.Waiting))
                 .OrderBy(r => r.Id)
                 .Select(r => new { r.Id, r.Client.AgentUserId })
@@ -57,7 +64,7 @@ public class DocumentRequestReminderJob
                 _db.ChangeTracker.Clear();   // each request from a clean slate: one that failed is never saved with the next
                 try
                 {
-                    await RemindAsync(row.Id, nowUtc);
+                    await RemindAsync(row.Id, nowUtc, askedAgain);
                 }
                 catch (Exception ex)
                 {
@@ -69,7 +76,7 @@ public class DocumentRequestReminderJob
         }
     }
 
-    private async Task RemindAsync(int requestId, DateTime nowUtc)
+    private async Task RemindAsync(int requestId, DateTime nowUtc, bool askedAgain)
     {
         var request = await _db.ClientDocumentRequests.Include(r => r.Items)
             .Include(r => r.Client).ThenInclude(c => c.AgentUser)
@@ -82,7 +89,18 @@ public class DocumentRequestReminderJob
         var zone = client.AgentUser.TimeZone;
         var today = AgentLocalTime.FromUtc(nowUtc, zone).Date;
         DateTime? lastDay = request.LastEmailedAt is { } last ? AgentLocalTime.FromUtc(last, zone).Date : null;
-        if (DocumentRequestSchedule.Due(request, today, lastDay) is not { } due) return;
+        DocumentReminder due;
+        if (askedAgain)
+        {
+            // Read again on the row itself: a second "ask again" a minute ago moves the email on.
+            if (DocumentRequestSchedule.AskedAgainEmailAt(request) is not { } at || at > nowUtc) return;
+            if (request.Items.All(i => i.Status != DocumentRequestItemStatus.Waiting)) return;
+            var lastToClient = await _db.ClientDocumentRequests.AsNoTracking().Where(r => r.ClientId == client.Id).MaxAsync(r => r.LastEmailedAt);
+            if (AdviserSendAllowances.TooSoonForSameRecipient(lastToClient, nowUtc)) return;   // the next run, five minutes on
+            due = DocumentReminder.Regular;
+        }
+        else if (DocumentRequestSchedule.Due(request, today, lastDay) is { } scheduled) due = scheduled;
+        else return;
 
         // Taken before the email goes, by one conditional statement: a second run at the same moment finds the count
         // moved (or the due-date mark set) and sends nothing.

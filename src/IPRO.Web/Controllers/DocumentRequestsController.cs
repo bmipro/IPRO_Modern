@@ -192,7 +192,7 @@ public class DocumentRequestsController : Controller
         await _db.SaveChangesAsync();
         return Back(request.Id, request.RemindersPaused
             ? "Marked as needed again. Reminders are paused, so press Send reminder now to tell the client."
-            : "Marked as needed again. iPro emails the client the next morning, or press Send reminder now.");
+            : $"Marked as needed again. iPro emails the client in about {DocumentRequestSchedule.AskedAgainEmailAfterMinutes} minutes, or press Send reminder now to send it right away.");
     }
 
     [HttpPost, ValidateAntiForgeryToken]

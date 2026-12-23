@@ -106,7 +106,7 @@ Ask a client for the documents you need and let iPro remind them until everythin
 
 The client signs in to your portal and uploads each item beside its name, from a computer or a phone, or answers **I don't have this**. Their files also appear under **Portal Documents** on the client's page.
 
-On the client's page, under **Document Requests**, click **Open** beside the request to see what is in. A label such as **1 to check** means a document is in and waits for you. For each item click **Accept**, or **Ask again** and say what is wrong ("page 2 is missing"). The client reads your reason, and is emailed the next morning; click **Send reminder now** to email them today.
+On the client's page, under **Document Requests**, click **Open** beside the request to see what is in. A label such as **1 to check** means a document is in and waits for you. For each item click **Accept**, or **Ask again** and say what is wrong ("page 2 is missing"). The client reads your reason, and is emailed about 15 minutes after your last **Ask again**, with everything still missing in one email; click **Send reminder now** to send it right away.
 
 **Reminders.** The first goes 3 days after the request, then one a week, four at most, and one more the day before the due date. Each lists only what is still missing. They stop when nothing is missing. After the fourth, iPro adds a follow-up for you to phone the client. **Pause reminders** stops them, and **Close request** ends the request; the files stay.
 
