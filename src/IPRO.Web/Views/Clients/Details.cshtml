@@ -538,7 +538,7 @@
           <form asp-action="AddLifeEvent" method="post" class="row g-2 align-items-end mb-3">
             @Html.AntiForgeryToken()
             <input type="hidden" name="clientId" value="@Model.Id"/>
-            <div class="col-lg-3">
+            <div class="col-sm-4">
               <label for="f-eventType" class="form-label small fw-semibold text-muted">Type</label>
               <select id="f-eventType" name="eventType" class="form-select">
                 <option value="@((int)IPRO.Entities.ClientLifeEventType.PolicyRenewal)">@words.RenewalName</option>
@@ -546,27 +546,27 @@
                 <option value="@((int)IPRO.Entities.ClientLifeEventType.Other)">Other</option>
               </select>
             </div>
-            <div class="col-lg-3">
+            <div class="col-sm-8">
               <label for="f-label" class="form-label small fw-semibold text-muted">Label</label>
               <input id="f-label" type="text" name="label" class="form-control" maxlength="200" placeholder="@words.RenewalExample" required/>
             </div>
-            <div class="col-lg-2">
+            <div class="col-sm-4">
               <label for="f-eventDate" class="form-label small fw-semibold text-muted">Date</label>
               <input id="f-eventDate" type="date" name="eventDate" class="form-control" required/>
             </div>
             @* 784: a date that comes once (a mortgage term that ends) or every year. *@
-            <div class="col-lg-2">
+            <div class="col-sm-4">
               <label for="f-repeatsYearly" class="form-label small fw-semibold text-muted">Comes</label>
               <select id="f-repeatsYearly" name="repeatsYearly" class="form-select">
                 <option value="true" selected="@(!onceByDefault)">Every year</option>
                 <option value="false" selected="@onceByDefault">Once</option>
               </select>
             </div>
-            <div class="col-lg-1">
+            <div class="col-sm-2">
               <label for="f-reminderDaysBefore" class="form-label small fw-semibold text-muted">Remind</label>
               <input id="f-reminderDaysBefore" type="number" name="reminderDaysBefore" class="form-control" value="7" min="1" max="90" title="Days before"/>
             </div>
-            <div class="col-lg-1 d-grid">
+            <div class="col-sm-2 d-grid">
               <button type="submit" class="btn btn-primary" title="Add life event"><i class="fas fa-plus"></i></button>
             </div>
           </form>

@@ -77,6 +77,8 @@ public class CampaignLibrary764Tests
         Assert.Equal(new[] { 0, 3, 14 }, welcome.Days);
         Assert.Equal(new[] { 0, 30, 60, 90 }, CampaignLibrary.Find("mortgage-renewal")!.Days);   // 120, 90, 60 and 30 days before
         Assert.Equal((ClientLifeEventType.PolicyRenewal, 120), (CampaignLibrary.Find("mortgage-renewal")!.StartsFrom!.Value, CampaignLibrary.Find("mortgage-renewal")!.DaysBefore));
+        // An accountant's series speaks of a year-end, so the date kind carries that name on their screens.
+        Assert.Equal("Year-end", BusinessWords.For(Professions.Accountants).RenewalName);
         Assert.Null(CampaignLibrary.Find("no-such-series"));
     }
 

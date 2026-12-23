@@ -18,7 +18,7 @@ public sealed record BusinessWords(
         "a financial/insurance advisor");
 
     private static readonly BusinessWords Accountants = new(
-        "Call about year-end documents", "Renewal", "Year-End Filing", "year-end filings",
+        "Call about year-end documents", "Year-end", "Year-End Filing", "year-end filings",
         "seminar attendees, small-business clients, or mailing groups", "John Smith Accounting",
         "an accountant");
 
