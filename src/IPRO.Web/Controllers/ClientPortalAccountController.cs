@@ -23,11 +23,13 @@ public class ClientPortalAccountController : Controller
     private readonly ISignInLockNotices _lockNotices;
     private readonly ILogger<ClientPortalAccountController> _logger;
     private readonly IConfiguration _configuration;
+    private readonly IPRO.Email.IEmailService? _email;
 
     // 586: the configuration names iPro's own addresses (ClientPortalSignInScope); none given = none known.
     public ClientPortalAccountController(IPRODbContext db, IPasswordHasher<Client> hasher, ISignInLockNotices lockNotices, ILogger<ClientPortalAccountController> logger,
-        IConfiguration? configuration = null)
+        IConfiguration? configuration = null, IPRO.Email.IEmailService? email = null)
     {
+        _email = email;
         _db = db;
         _hasher = hasher;
         _lockNotices = lockNotices;
@@ -128,13 +130,64 @@ public class ClientPortalAccountController : Controller
         return RedirectToAction("Index", "ClientPortal");
     }
 
+    // TODO 798 (decision 77): "Forgot your password?" on the sign-in page. The answer is the same sentence whether
+    // or not the email is a client's, and it comes back no sooner than a refused sign-in does (PadAsync), so the
+    // page does not tell which emails have an account. A client who has a password is emailed a link to choose a
+    // new one (ClientPortalPasswordReset); nothing changes until they use it. The limits are the invitation's own:
+    // one portal email to a client in two minutes, and the adviser's invitations for the hour.
+    [HttpGet]
+    public IActionResult ForgotPassword()
+    {
+        ViewData["Adviser"] = ClientPortalSignInScope.AdviserFromLink(HttpContext?.Request.Query[ClientPortalSignInScope.AdviserParameter].ToString());
+        return View();
+    }
+
+    public const int ForgotPasswordMostAccounts = 3;
+
+    [EnableRateLimiting(EndpointRateLimits.SignIn)]
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> ForgotPassword(string email, string? adviser = null)
+    {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        var normalizedEmail = (email?.Trim() ?? string.Empty).ToLowerInvariant();
+        var scope = await ClientPortalSignInScope.ForRequestAsync(_db, _configuration, Request.Host.Host, adviser, _logger);
+        var clients = normalizedEmail.Length == 0 || _email == null ? new List<Client>() : (await _db.Clients
+            .Include(c => c.AgentUser)
+            .Where(c => c.Email == normalizedEmail && c.PortalPasswordHash != null)
+            .Where(c => scope == null || c.AgentUserId == scope)
+            .OrderBy(c => c.Id)
+            .ToListAsync())
+            .Where(c => SignInLockout.SameName(c.Email, normalizedEmail) && ClientPortalPasswordReset.Applies(c))
+            .Take(ForgotPasswordMostAccounts)
+            .ToList();
+        foreach (var client in clients)
+        {
+            var now = DateTime.UtcNow;
+            if (AdviserSendAllowances.TooSoonForSameRecipient(client.PortalInviteEmailedAt, now)) continue;
+            if (!await AdviserSendAllowances.TryTakeHourlyAsync(_db, client.AgentUserId, AdviserSendAllowances.PortalInvite,
+                    AdviserSendAllowances.PortalInvitesAnHour, now)) continue;
+            try
+            {
+                await ClientPortalPasswordReset.SendAsync(_db, _email!, _configuration, client, now);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Client portal password link could not be sent for client {ClientId}", client.Id);
+            }
+        }
+        await SignInLockout.PadAsync(started);
+        ViewData["Adviser"] = ClientPortalSignInScope.AdviserFromLink(adviser);
+        ViewData["Sent"] = true;
+        return View();
+    }
+
     [HttpGet]
     public async Task<IActionResult> Activate(string token)
     {
         var client = await FindByInviteTokenAsync(token);
         if (client == null) return NotFound();
 
-        return View(new PortalActivateViewModel { Token = token, CompanyName = client.AgentUser?.CompanyName ?? string.Empty });
+        return View(new PortalActivateViewModel { Token = token, CompanyName = client.AgentUser?.CompanyName ?? string.Empty, IsReset = ClientPortalPasswordReset.IsReset(client) });
     }
 
     [HttpPost, ValidateAntiForgeryToken]
@@ -153,11 +206,14 @@ public class ClientPortalAccountController : Controller
         }
         if (!ModelState.IsValid)
         {
-            return View(new PortalActivateViewModel { Token = token, CompanyName = client.AgentUser?.CompanyName ?? string.Empty });
+            return View(new PortalActivateViewModel { Token = token, CompanyName = client.AgentUser?.CompanyName ?? string.Empty, IsReset = ClientPortalPasswordReset.IsReset(client) });
         }
 
+        // 798: a reset keeps the day the portal was first activated; a first invitation sets it. Either way the
+        // sessions signed in under the old password end (ClientPortalCookieRevalidator reads the password's mark).
+        var wasReset = ClientPortalPasswordReset.IsReset(client);
         client.PortalPasswordHash = _hasher.HashPassword(client, password);
-        client.PortalActivatedAt = DateTime.UtcNow;
+        if (!wasReset) client.PortalActivatedAt = DateTime.UtcNow;
         client.PortalInviteToken = null;
         client.PortalInviteTokenExpiresAt = null;
         await _db.SaveChangesAsync();
@@ -242,4 +298,6 @@ public class PortalActivateViewModel
 {
     public string Token { get; set; } = string.Empty;
     public string CompanyName { get; set; } = string.Empty;
+    // 798: the link is a password reset for a client who already has the portal, not a first invitation.
+    public bool IsReset { get; set; }
 }

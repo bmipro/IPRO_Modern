@@ -34,6 +34,18 @@ Since 2026-10-17 a client's portal sign-in reaches your clients only: the sign-i
 
 An invitation link opens on your own address or on the shared one, not on another adviser's. If a client says their right password is refused, give them the sign-in address shown on their profile.
 
+## When a Client Forgets Their Password
+
+A client whose portal is already set up can get a new password three ways. None of them ends their access, and their documents, invoices and messages stay as they are.
+
+1. **You reset it.** Open the client's profile. On the **Client Portal** card click **Reset Password**. The client is emailed a link to choose a new password; it works for 24 hours. Their current password keeps working until they choose the new one, so a link nobody opens changes nothing.
+2. **The client asks for it.** On the portal's sign-in page the client clicks **Forgot your password?**, enters their email and gets the same link. The page reads the same whether or not the email has an account.
+3. **The client changes it while signed in.** Under **My Information** there is **Change your password**: the current password, then the new one twice (at least 8 characters). They are asked to sign in again with the new password.
+
+Whichever way, anyone still signed in under the old password is signed out. One portal email goes to a client in two minutes; a second press sooner is refused.
+
+**Reset Password** is for a forgotten password. To end a client's access, use **Revoke Access** (next section).
+
 ## Revoke Portal Access
 
 A client can change their own details under **My Information** in the portal. Changing the email they sign in with takes their current password; the old address is told by email, and every session signed in under the old address ends, so they sign in again with the new one. The same happens when you correct a client's email on their profile. The fields have the same lengths as on your own client form (a name 80 characters, a phone number 40, and so on); a longer value is refused with a sentence naming the field.

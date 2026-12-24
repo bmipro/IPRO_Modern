@@ -210,10 +210,19 @@
             Sign-in address for @Model.FirstName:
             <a href="@ViewBag.ClientPortalLoginUrl" target="_blank" rel="noopener">@ViewBag.ClientPortalLoginUrl</a>
           </div>
-          <form asp-action="RevokePortal" asp-route-id="@Model.Id" method="post">
-            @Html.AntiForgeryToken()
-            <button type="submit" class="btn btn-sm btn-outline-danger js-confirm-submit" data-confirm-message="Revoke portal access for @Model.FirstName?">Revoke Access</button>
-          </form>
+          @* 798 (decision 77): a forgotten password is reset without ending the client's access; Revoke Access
+             stays for the day the adviser wants to end it. *@
+          <div class="d-flex flex-wrap gap-2">
+            <form asp-action="ResetPortalPassword" asp-route-id="@Model.Id" method="post">
+              @Html.AntiForgeryToken()
+              <button type="submit" class="btn btn-sm btn-outline-success" title="Emails @Model.FirstName a link to choose a new password. Their access stays as it is."><i class="fas fa-key me-1" aria-hidden="true"></i>Reset Password</button>
+            </form>
+            <form asp-action="RevokePortal" asp-route-id="@Model.Id" method="post">
+              @Html.AntiForgeryToken()
+              <button type="submit" class="btn btn-sm btn-outline-danger js-confirm-submit" data-confirm-message="Revoke portal access for @Model.FirstName?">Revoke Access</button>
+            </form>
+          </div>
+          <div class="form-text">Reset Password emails @Model.FirstName a link to choose a new one; nothing else changes. Revoke Access ends their sign-in until you invite them again.</div>
           @* 583: 5 wrong passwords in a row lock the client's portal sign-in for 15 minutes; a new invitation
              lets them choose a new password, which unlocks it. *@
           @if (IPRO.DataAccess.SignInLockout.IsLocked(Model.SignInLockedUntil, DateTime.UtcNow))

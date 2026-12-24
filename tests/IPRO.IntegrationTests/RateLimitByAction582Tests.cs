@@ -443,7 +443,7 @@ public class RateLimitByAction582Tests : IClassFixture<RateLimitByAction582Tests
             [WebLimits.DomainRetry] = (5, minutes(1)),
             [WebLimits.Preview] = (30, minutes(1)),
             [WebLimits.DomainGuide] = (60, minutes(1)),                  // 595: per address; 20 per adviser in the action
-            [WebLimits.CodeCheck] = (10, minutes(5)),                    // 640: the sign-up page with a trial or referral code
+            [WebLimits.CodeCheck] = (10, minutes(5)),                    // 640: the sign-up page with a trial or referral code
             [WebLimits.BookingMovePage] = (20, minutes(1)),              // 779-18: the move page asks Google on every load
             [WebLimits.CalendarFeed] = (60, minutes(5)),                 // 779-19: the calendar link's feed
         }, WebLimits.Policies.ToDictionary(p => p.Key, p => (p.Value.Limit, p.Value.Window)));
@@ -453,6 +453,7 @@ public class RateLimitByAction582Tests : IClassFixture<RateLimitByAction582Tests
         var expected = new List<KeyValuePair<string, string>>
         {
             new("AccountController.Login", WebLimits.SignIn),
+            new("ClientPortalAccountController.ForgotPassword", WebLimits.SignIn),
             new("ClientPortalAccountController.Login", WebLimits.SignIn),
             new("AccountController.Register", WebLimits.Registration),
             new("AccountController.Register", WebLimits.CodeCheck),     // 640: the GET, only when a code is in the address

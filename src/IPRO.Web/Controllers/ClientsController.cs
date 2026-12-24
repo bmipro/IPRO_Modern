@@ -381,6 +381,42 @@ public class ClientsController : Controller
         return RedirectToAction(nameof(Details), new { id = clientId });
     }
 
+    // TODO 798 (decision 77): a client who already has a portal password is emailed a link to choose a new one.
+    // Nothing is ended: their password and their access stay as they are until they use the link
+    // (ClientPortalPasswordReset). Offered on every plan, as Revoke is: a client given access before a plan change
+    // still signs in (598), so they can still forget a password. The same two limits as an invitation.
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> ResetPortalPassword(int id)
+    {
+        var client = await _db.Clients.Include(c => c.AgentUser).FirstOrDefaultAsync(c => c.Id == id && c.AgentUserId == AgentId);
+        if (client == null) return NotFound();
+        if (!ClientPortalPasswordReset.Applies(client))
+        {
+            TempData["Error"] = $"{client.FirstName} has no portal password to reset. Send an invitation instead.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+        if (AdviserSendAllowances.TooSoonForSameRecipient(client.PortalInviteEmailedAt, DateTime.UtcNow))
+        {
+            TempData["Error"] = PortalEmailAMomentAgo;
+            return RedirectToAction(nameof(Details), new { id });
+        }
+        if (!await AdviserSendAllowances.TryTakeHourlyAsync(_db, AgentId, AdviserSendAllowances.PortalInvite,
+                AdviserSendAllowances.PortalInvitesAnHour, DateTime.UtcNow))
+        {
+            TempData["Error"] = AdviserSendAllowances.HourlyRefusal(AdviserSendAllowances.PortalInvitesAnHour, "portal invitations");
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        var outcome = await ClientPortalPasswordReset.SendAsync(_db, _email, _configuration, client, DateTime.UtcNow);
+        if (outcome.Emailed)
+            TempData["Success"] = $"A link to choose a new password was emailed to {client.Email}. It works for {ClientPortalPasswordReset.LinkHours} hours; {client.FirstName}'s current password keeps working until then.";
+        else
+            TempData["Error"] = $"The link could not be emailed to {client.Email}: {outcome.Problem} Check the address and try again.";
+        return RedirectToAction(nameof(Details), new { id });
+    }
+
+    internal const string PortalEmailAMomentAgo = "A portal email went to this client a moment ago. Please wait two minutes before sending another.";
+
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> RevokePortal(int id)
     {

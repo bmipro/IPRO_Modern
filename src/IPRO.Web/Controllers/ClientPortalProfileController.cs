@@ -172,6 +172,39 @@ public class ClientPortalProfileController : Controller
         return RedirectToAction(nameof(Index));
     }
 
+    // TODO 798 (decision 77): a signed-in client changes their own password. The current one is asked (through the
+    // sign-in lock, as every password check is), the new one follows the invitation's rule (8 characters). Every
+    // session under the old password ends, this one included (ClientPortalCookieRevalidator), so they are sent to
+    // the sign-in page with a line saying why.
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> ChangePassword(string? currentPassword, string? newPassword, string? confirmPassword)
+    {
+        var client = await _db.Clients.FirstOrDefaultAsync(c => c.Id == ClientId);
+        if (client == null) return NotFound();
+
+        string? problem = null;
+        if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < 8) problem = "Your new password must be at least 8 characters.";
+        else if (newPassword != confirmPassword) problem = "The two new passwords do not match.";
+        else if (!await CurrentPasswordProvenAsync(client, currentPassword)) problem = "Enter your current password to change it.";
+        if (problem != null)
+        {
+            TempData["Error"] = problem;
+            return RedirectToAction(nameof(Index));
+        }
+
+        client.PortalPasswordHash = _hasher.HashPassword(client, newPassword!);
+        client.PortalInviteToken = null;            // a reset link asked for earlier is not needed any more
+        client.PortalInviteTokenExpiresAt = null;
+        client.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+
+        await Microsoft.AspNetCore.Authentication.AuthenticationHttpContextExtensions.SignOutAsync(HttpContext, "ClientPortal");
+        TempData["PortalSignInNote"] = PasswordChanged;
+        return RedirectToAction("Login", "ClientPortalAccount");
+    }
+
+    public const string PasswordChanged = "Your password is changed. Sign in with the new one.";
+
     // TODO 748 (X02-03): what a client reads when their email was changed three times in the hour already.
     public const string TooManyEmailChanges =
         "Your email was changed a few times in the last hour, so it was not changed this time. Please try again in an hour, or ask your adviser.";

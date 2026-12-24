@@ -1,8 +1,8 @@
 @model IPRO.Web.Controllers.PortalActivateViewModel
-@{ ViewData["Title"] = "Activate Your Portal Account"; Layout = null; }
+@{ ViewData["Title"] = Model.IsReset ? "Choose a New Password" : "Activate Your Portal Account"; Layout = null; }
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Activate Your Portal Account</title>
+<title>@ViewData["Title"]</title>
 <link href="@IPRO.Utility.LocalLibraries.BootstrapCss" rel="stylesheet"/>
 <style>
 body{background:linear-gradient(135deg,#0f3d2e 0%,#0f7a52 100%);min-height:100vh;display:flex;align-items:center;}
@@ -16,22 +16,30 @@ body{background:linear-gradient(135deg,#0f3d2e 0%,#0f7a52 100%);min-height:100vh
 <div class="card-body p-5">
   <div class="text-center mb-4">
     <i class="fas fa-user-shield" style="font-size:3rem;color:#0f7a52;"></i>
-    <h3 class="fw-bold mt-2">Activate Your Portal</h3>
-    <p class="text-muted">@Model.CompanyName has invited you to their client portal. Set a password to get started.</p>
+    @if (Model.IsReset)
+    {
+      <h3 class="fw-bold mt-2">Choose a New Password</h3>
+      <p class="text-muted">For your client portal with @Model.CompanyName. Your documents and messages stay as they are.</p>
+    }
+    else
+    {
+      <h3 class="fw-bold mt-2">Activate Your Portal</h3>
+      <p class="text-muted">@Model.CompanyName has invited you to their client portal. Set a password to get started.</p>
+    }
   </div>
   @if (!ViewData.ModelState.IsValid)
   { <div class="alert alert-danger">@Html.ValidationSummary()</div> }
   <form asp-action="Activate" method="post">
     <input type="hidden" name="token" value="@Model.Token" />
     <div class="mb-3">
-      <label for="f-password" class="form-label fw-semibold">Password</label>
+      <label for="f-password" class="form-label fw-semibold">@(Model.IsReset ? "New Password" : "Password")</label>
       <input id="f-password" type="password" name="password" autocomplete="new-password" class="form-control form-control-lg" placeholder="At least 8 characters" required minlength="8"/>
     </div>
     <div class="mb-4">
       <label for="f-confirmPassword" class="form-label fw-semibold">Confirm Password</label>
       <input id="f-confirmPassword" type="password" name="confirmPassword" autocomplete="new-password" class="form-control form-control-lg" required minlength="8"/>
     </div>
-    <button type="submit" class="btn btn-success btn-lg w-100">Activate My Account</button>
+    <button type="submit" class="btn btn-success btn-lg w-100">@(Model.IsReset ? "Save New Password" : "Activate My Account")</button>
   </form>
 </div></div></div></div></div>
 <link href="@IPRO.Utility.LocalLibraries.FontAwesomeCss" rel="stylesheet"/>

@@ -161,6 +161,7 @@ public class PortalMarkup637Tests
     [InlineData(@"Account\ChangePassword.cshtml")]
     [InlineData(@"ClientPortalAccount\Login.cshtml")]
     [InlineData(@"ClientPortalAccount\Activate.cshtml")]
+    [InlineData(@"ClientPortalAccount\ForgotPassword.cshtml")]
     [InlineData(@"ClientPortalAccount\ChooseAccount.cshtml")]
     [InlineData(@"ClientPortalAccount\AccessDenied.cshtml")]
     public void Every_sign_in_page_says_it_is_in_English(string view)

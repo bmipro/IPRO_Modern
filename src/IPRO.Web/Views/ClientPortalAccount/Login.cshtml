@@ -21,6 +21,9 @@ body{background:linear-gradient(135deg,#0f3d2e 0%,#0f7a52 100%);min-height:100vh
   </div>
   @if (!ViewData.ModelState.IsValid)
   { <div class="alert alert-danger">@Html.ValidationSummary()</div> }
+  @* 798: a password just changed in My Information brings the client here to sign in with it. *@
+  @if (TempData["PortalSignInNote"] is string signInNote)
+  { <div class="alert alert-success" role="status">@signInNote</div> }
   <form asp-action="Login" method="post">
     <input type="hidden" name="returnUrl" value="@ViewData["ReturnUrl"]" />
     <input type="hidden" name="adviser" value="@ViewData["Adviser"]" />
@@ -34,6 +37,9 @@ body{background:linear-gradient(135deg,#0f3d2e 0%,#0f7a52 100%);min-height:100vh
     </div>
     <button type="submit" class="btn btn-success btn-lg w-100">Sign In</button>
   </form>
+  <div class="text-center mt-3">
+    <a asp-action="ForgotPassword" asp-route-adviser="@ViewData["Adviser"]">Forgot your password?</a>
+  </div>
 </div></div></div></div></div>
 <link href="@IPRO.Utility.LocalLibraries.FontAwesomeCss" rel="stylesheet"/>
 <script src="@IPRO.Utility.LocalLibraries.BootstrapJs"></script>
