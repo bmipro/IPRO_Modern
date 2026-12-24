@@ -23,6 +23,8 @@ public class CampaignIndexViewModel
     public BusinessWords Words { get; set; } = BusinessWords.For(null);
     // 784: whether the adviser's package has client dates, which a series that starts by itself needs.
     public bool DatesIncluded { get; set; }
+    // Whether the package has the client portal: an email that asks for papers names it as the safe way to send them.
+    public bool ClientPortalIncluded { get; set; }
 }
 
 public class CampaignDetailsViewModel

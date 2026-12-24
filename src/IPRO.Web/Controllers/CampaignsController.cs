@@ -50,6 +50,7 @@ public class CampaignsController : Controller
             Library = CampaignLibrary.For(businessType),
             Words = BusinessWords.For(businessType),
             DatesIncluded = (await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.LifeEventReminders)).IsIncluded,
+            ClientPortalIncluded = (await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.ClientPortal)).IsIncluded,
             Groups = await LoadGroupsAsync(),
             Campaigns = campaigns,
             StepCounts = await _db.DripCampaignSteps
@@ -121,6 +122,9 @@ public class CampaignsController : Controller
             AutoStartDaysBefore = series.StartsFrom == null ? 0 : Math.Clamp(series.DaysBefore, 0, DripCampaign.MaxAutoStartDaysBefore),
             AutoStartOn = false
         };
+        // An email that asks for papers is copied in the wording for this adviser's package: the client portal
+        // where they have it, the office where they do not. Never ordinary email.
+        var clientPortal = (await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.ClientPortal)).IsIncluded;
         var order = 0;
         foreach (var step in series.Steps)
         {
@@ -128,7 +132,7 @@ public class CampaignsController : Controller
             campaign.Steps.Add(new DripCampaignStep
             {
                 Subject = step.Subject,
-                HtmlBody = HtmlContentSanitizer.Sanitize(step.Html),
+                HtmlBody = HtmlContentSanitizer.Sanitize(step.HtmlFor(clientPortal)),
                 DelayDays = Math.Max(0, step.DelayDays),
                 SortOrder = order
             });

@@ -109,7 +109,7 @@
               <div class="border rounded-2 bg-light p-2 mt-2">
                 <div class="text-uppercase text-muted fw-bold library-step-when">Email @(i + 1), @(days[i] == 0 ? "the day it starts" : "day " + days[i])</div>
                 <div class="fw-bold">@series.Steps[i].Subject</div>
-                <div class="library-step-body">@Html.Raw(IPRO.Business.Services.HtmlContentSanitizer.Sanitize(series.Steps[i].Html))</div>
+                <div class="library-step-body">@Html.Raw(IPRO.Business.Services.HtmlContentSanitizer.Sanitize(series.Steps[i].HtmlFor(Model.ClientPortalIncluded)))</div>
               </div>
             }
           </details>

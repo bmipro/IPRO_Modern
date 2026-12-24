@@ -110,7 +110,37 @@ public class CampaignLibrary764Tests
                 Assert.EndsWith("<p>[Your name]<br>[Your business]</p>", step.Html);
                 // What the sanitiser keeps is what was written: nothing in a library email is stripped on the way out.
                 Assert.Equal(step.Html, HtmlContentSanitizer.Sanitize(step.Html));
-                foreach (var text in new[] { step.Subject, step.Html })
+                // The owner, 2026-12-23: no email invites a paper by ordinary email. Both wordings of an email that
+                // asks for papers say so; the portal is named only to an adviser whose package has it.
+                var portalHtml = step.HtmlFor(true);
+                Assert.Equal(portalHtml, HtmlContentSanitizer.Sanitize(portalHtml));
+                Assert.StartsWith("<p>Hello [First name],</p>", portalHtml);
+                Assert.EndsWith("<p>[Your name]<br>[Your business]</p>", portalHtml);
+                Assert.DoesNotContain("portal", step.Html, StringComparison.OrdinalIgnoreCase);
+                foreach (var html in new[] { step.Html, portalHtml })
+                {
+                    Assert.DoesNotMatch(@"(?i)send (it|them|what you have|whatever)[^.]*\b(by|in) (a |an )?(reply|email)|by replying to this email", html);
+                    Assert.DoesNotContain("{how}", html);
+                    Assert.DoesNotContain("{again}", html);
+                    Assert.DoesNotContain("{paper}", html);
+                }
+                // Accountants' emails that ask for papers, and the mortgage and insurance emails whose reader may
+                // want to send one: each says not by email, and the portal wording names the document request.
+                var asksOrMayGetPapers = series.Key is "tax-season-documents"
+                    || (series.Key == "year-end-incorporated" && step.DelayDays > 0)
+                    || (series.Key is "policy-renewal" or "yearly-review" && step.DelayDays == 0)
+                    || (series.Key == "mortgage-renewal" && step.Subject is "Your mortgage renewal is coming up" or "Two months to your mortgage renewal");
+                Assert.Equal(asksOrMayGetPapers, step.HtmlWithPortal != null);
+                if (asksOrMayGetPapers)
+                {
+                    const string notByEmail = "do not (send these as email attachments|attach (them|it) to an email)";
+                    Assert.Matches(notByEmail, step.Html);
+                    Assert.Matches(notByEmail, portalHtml);
+                    Assert.Contains("document request", portalHtml);
+                    Assert.Contains("client portal", portalHtml);
+                    Assert.DoesNotContain("document request", step.Html);
+                }
+                foreach (var text in new[] { step.Subject, step.Html, portalHtml })
                 {
                     Assert.False(forbidden.IsMatch(text), where + " -> " + forbidden.Match(text).Value);
                     foreach (Match token in Regex.Matches(text, @"\[[^\]]*\]")) Assert.Contains(token.Value, known);
@@ -142,8 +172,20 @@ public class CampaignLibrary764Tests
             (campaign.LibraryKey, campaign.Name, campaign.AutoStartEventType!.Value, campaign.AutoStartDaysBefore));
         var steps = campaign.Steps.OrderBy(s => s.SortOrder).ToList();
         Assert.Equal(new[] { 0, 30, 30, 30 }, steps.Select(s => s.DelayDays));
-        Assert.Equal(CampaignLibrary.Find("mortgage-renewal")!.Steps.Select(s => s.Html), steps.Select(s => s.HtmlBody));
+        // This adviser's package has the client portal, so the copy carries the wording that names the document request.
+        Assert.Equal(CampaignLibrary.Find("mortgage-renewal")!.Steps.Select(s => s.HtmlFor(true)), steps.Select(s => s.HtmlBody));
+        Assert.Contains(steps, s => s.HtmlBody.Contains("document request"));
         Assert.Empty(await db.DripCampaignEnrollments.AsNoTracking().ToListAsync());
+
+        // An adviser without the client portal gets the other wording: the office, and no portal they do not have.
+        var officeId = await SeedAdviserAsync(db, Professions.Mortgage);
+        var noPortal = new Plan();
+        noPortal.Without.Add(PackageFeatureCodes.ClientPortal);
+        await NewController(db, officeId, noPortal).StartFromLibrary("mortgage-renewal");
+        var officeSteps = (await db.DripCampaigns.AsNoTracking().Include(c => c.Steps).SingleAsync(c => c.AgentUserId == officeId)).Steps.OrderBy(s => s.SortOrder).ToList();
+        Assert.Equal(CampaignLibrary.Find("mortgage-renewal")!.Steps.Select(s => s.Html), officeSteps.Select(s => s.HtmlBody));
+        Assert.DoesNotContain(officeSteps, s => s.HtmlBody.Contains("portal", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(officeSteps, s => s.HtmlBody.Contains("do not attach it to an email"));
 
         // Another profession's series, and a key nobody has: refused, and nothing is made.
         await controller.StartFromLibrary("tax-season-documents");

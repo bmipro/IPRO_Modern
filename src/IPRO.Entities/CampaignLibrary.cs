@@ -9,7 +9,13 @@ namespace IPRO.Entities;
 // say (no "award-winning", no years, no team); each email invites a reply and nothing more. The placeholders are
 // CampaignPlaceholders'. A step's DelayDays counts from the step before it (the first: from the day the client is
 // added), which is how the campaign engine reads it.
-public sealed record CampaignLibraryStep(int DelayDays, string Subject, string Html);
+// Html is the email for an adviser without the client portal. HtmlWithPortal, where there is one, is the same email
+// for an adviser whose package has the portal: it names the portal as the safe way to send papers (the owner,
+// 2026-12-23: tax and financial papers are never invited by ordinary email).
+public sealed record CampaignLibraryStep(int DelayDays, string Subject, string Html, string? HtmlWithPortal = null)
+{
+    public string HtmlFor(bool clientPortal) => clientPortal && HtmlWithPortal != null ? HtmlWithPortal : Html;
+}
 
 public sealed record CampaignLibrarySeries(
     string Key,
@@ -50,6 +56,33 @@ public static class CampaignLibrary
 
     private static string Body(params string[] paragraphs) =>
         string.Concat(paragraphs.Select(p => p.StartsWith("<ul>", StringComparison.Ordinal) ? p : "<p>" + p + "</p>")) + Sign;
+
+    // An email that asks for papers. "{how}" and "{again}" are written twice: once for an adviser with the client
+    // portal, once for one without. Neither version invites a paper by ordinary email.
+    private const string NotByEmail =
+        "Please do not send these as email attachments. Ordinary email is not a safe place for papers that carry your personal and financial details.";
+    private const string HowWithPortal =
+        NotByEmail + " The safe way is the document request I send you through your client portal: it lists what I need, and you upload each item there after signing in. If you have not received one, or do not have a portal sign-in yet, reply to this email and I will send it. You can also bring them to my office.";
+    private const string HowWithoutPortal =
+        NotByEmail + " The safe way is to bring them to my office or drop them off in person. If that is not possible, reply to this email and we will agree on a safe way to get them to me.";
+    private const string AgainWithPortal =
+        "As before, please use the document request in your client portal or bring them in, and do not attach them to an email.";
+    private const string AgainWithoutPortal =
+        "As before, please bring them in or drop them off, and do not attach them to an email.";
+
+    // "{paper}" is for an email that does not ask for papers, but whose reader may want to send one (a lender's
+    // renewal offer, a policy): the same rule, said once.
+    private const string PaperLead =
+        "One request: if you would like me to look at a statement, an offer or any other paper, please do not attach it to an email. Ordinary email is not a safe place for papers that carry your personal and financial details.";
+    private const string PaperWithPortal =
+        PaperLead + " Tell me, and I will send you a document request through your client portal, where you upload it after signing in. You can also bring it to my office.";
+    private const string PaperWithoutPortal =
+        PaperLead + " Bring it to my office, or reply to this email and we will agree on a safe way to get it to me.";
+
+    private static CampaignLibraryStep Papers(int delayDays, string subject, params string[] paragraphs) =>
+        new(delayDays, subject,
+            Body(paragraphs.Select(p => p.Replace("{how}", HowWithoutPortal).Replace("{again}", AgainWithoutPortal).Replace("{paper}", PaperWithoutPortal)).ToArray()),
+            Body(paragraphs.Select(p => p.Replace("{how}", HowWithPortal).Replace("{again}", AgainWithPortal).Replace("{paper}", PaperWithPortal)).ToArray()));
 
     private static string List(params string[] items) =>
         "<ul>" + string.Concat(items.Select(i => "<li>" + i + "</li>")) + "</ul>";
@@ -128,11 +161,12 @@ public static class CampaignLibrary
             "Three emails before a client's policy renewal date: sixty days, thirty days and one week ahead.",
             Professions.InsuranceFinancial, ClientLifeEventType.PolicyRenewal, 60, new[]
             {
-                new CampaignLibraryStep(0, "Your policy renewal is coming up", Body(
+                Papers(0, "Your policy renewal is coming up",
                     "Hello [First name],",
                     "Your policy renewal date is [Date].",
                     "A renewal is a good moment to make sure your coverage still matches your life. If anything has changed since we last spoke (your home, your family, your work, what you own), tell me and we will go over it together before the renewal.",
-                    "Reply to this email and we will find a time to talk.")),
+                    "Reply to this email and we will find a time to talk.",
+                    "{paper}"),
                 new CampaignLibraryStep(30, "About a month to your renewal", Body(
                     "Hello [First name],",
                     "Your policy renewal date is [Date], about a month from now.",
@@ -148,10 +182,11 @@ public static class CampaignLibrary
             "An invitation to a yearly review, and one reminder.",
             Professions.InsuranceFinancial, null, 0, new[]
             {
-                new CampaignLibraryStep(0, "Time for your yearly review", Body(
+                Papers(0, "Time for your yearly review",
                     "Hello [First name],",
                     "I like to sit down with each client once a year to go over where things stand and what has changed.",
-                    "It usually takes less than an hour, in person, by phone or by video, whichever you prefer. Reply to this email with a few times that suit you and I will confirm one.")),
+                    "It usually takes less than an hour, in person, by phone or by video, whichever you prefer. Reply to this email with a few times that suit you and I will confirm one.",
+                    "{paper}"),
                 new CampaignLibraryStep(10, "Your yearly review", Body(
                     "Hello [First name],",
                     "I wrote to you recently about a yearly review. If now is not a good time, tell me when would be better and I will write again then.",
@@ -164,13 +199,14 @@ public static class CampaignLibrary
             "Four emails through tax season asking clients for their documents. Add your clients when the season starts.",
             Professions.Accountants, null, 0, new[]
             {
-                new CampaignLibraryStep(0, "Tax season is here", Body(
+                Papers(0, "Tax season is here",
                     "Hello [First name],",
                     "It is time to start on your tax return. The sooner I have your documents, the sooner your return is done.",
-                    "In a few days I will send you a list of what people most often need to gather. If you already have everything, you can send it now by replying to this email.")),
-                new CampaignLibraryStep(4, "What to gather for your tax return", Body(
+                    "In a few days I will send you a list of what people most often need to gather. If you already have everything, there is no need to wait for it.",
+                    "{how}"),
+                Papers(4, "What to gather for your tax return",
                     "Hello [First name],",
-                    "Here is what most people need to send. Not every item will apply to you.",
+                    "Here is what most people need to gather. Not every item will apply to you.",
                     List(
                         "Your income slips for the year (for example T4, T4A, T5 and T3 slips)",
                         "Receipts for anything you plan to claim: medical expenses, donations, child care, tuition",
@@ -178,15 +214,18 @@ public static class CampaignLibrary
                         "Last year's notice of assessment",
                         "If you are self-employed or have a rental property: your income and expenses for the year"),
                     "Please also tell me about anything that changed this year: a move, a marriage or separation, a new child, a home bought or sold, a new job or business.",
-                    "If you are not sure whether something matters, send it and I will tell you.")),
-                new CampaignLibraryStep(14, "Have you sent your tax documents?", Body(
+                    "If you are not sure whether something matters, include it and I will tell you.",
+                    "{how}"),
+                Papers(14, "Have I received your tax documents?",
                     "Hello [First name],",
-                    "A reminder to send your tax documents if you have not yet. If you have, thank you, and please ignore this note.",
-                    "If you are waiting for a slip that has not arrived, send what you have and tell me what is still to come.")),
-                new CampaignLibraryStep(14, "Last call for tax documents", Body(
+                    "A reminder to get your tax documents to me if you have not yet. If you have, thank you, and please ignore this note.",
+                    "If you are waiting for a slip that has not arrived, get me what you have and tell me what is still to come.",
+                    "{again}"),
+                Papers(14, "Last call for tax documents",
                     "Hello [First name],",
-                    "The filing deadline is getting close. To be sure your return is filed on time, please send whatever is still missing as soon as you can.",
-                    "If something is holding you up, reply to this email and tell me; there is usually a way to deal with it."))
+                    "The filing deadline is getting close. To be sure your return is filed on time, please get whatever is still missing to me as soon as you can.",
+                    "{again}",
+                    "If something is holding you up, reply to this email and tell me; there is usually a way to deal with it.")
             }),
 
         new CampaignLibrarySeries(
@@ -198,14 +237,16 @@ public static class CampaignLibrary
                     "Hello [First name],",
                     "Your company's year-end is [Date].",
                     "This is a good time to get your records up to date: bank and credit card statements, sales and purchase invoices, payroll records, and loan statements. If there is anything you would like to discuss before the year closes, reply to this email and we will find a time.")),
-                new CampaignLibraryStep(30, "Your year-end has arrived", Body(
+                Papers(30, "Your year-end has arrived",
                     "Hello [First name],",
                     "Your company's year has now ended, and I can start on the year-end work as soon as I have your records.",
-                    "Please send the statements and records for the full year when they are ready. If you are not sure what I need, reply to this email and I will send you a list.")),
-                new CampaignLibraryStep(30, "Year-end records still needed", Body(
+                    "Please get the statements and records for the full year to me when they are ready. If you are not sure what I need, reply to this email and I will send you a list.",
+                    "{how}"),
+                Papers(30, "Year-end records still needed",
                     "Hello [First name],",
-                    "A reminder about your company's year-end records. If you have already sent everything, thank you, and please ignore this note.",
-                    "If something is missing or hard to find, tell me and we will work out what to do."))
+                    "A reminder about your company's year-end records. If I already have everything, thank you, and please ignore this note.",
+                    "{again}",
+                    "If something is missing or hard to find, reply to this email and tell me, and we will work out what to do.")
             }),
 
         // ---------------------------------------------------------------- mortgages
@@ -214,21 +255,23 @@ public static class CampaignLibrary
             "Four emails before a client's mortgage renewal date: four, three, two and one month ahead.",
             Professions.Mortgage, ClientLifeEventType.PolicyRenewal, 120, new[]
             {
-                new CampaignLibraryStep(0, "Your mortgage renewal is coming up", Body(
+                Papers(0, "Your mortgage renewal is coming up",
                     "Hello [First name],",
                     "Your mortgage renewal date is [Date].",
                     "That may feel far away, but it is the right time to start looking at your choices. Before the renewal, your lender will normally send you an offer. You do not have to decide anything today; I only want you to know I am here to go through your options with you when the time comes.",
-                    "If you would like to start that conversation now, reply to this email.")),
+                    "If you would like to start that conversation now, reply to this email.",
+                    "{paper}"),
                 new CampaignLibraryStep(30, "Three months to your mortgage renewal", Body(
                     "Hello [First name],",
                     "Your mortgage renewal date is [Date], about three months from now.",
                     "It helps to think about what has changed since you took out your mortgage: your income, your family, how long you plan to stay in your home, whether you would like to pay it down faster or need more room in your budget. Tell me what matters to you and I will look at what is available.",
                     "Reply to this email and we will find a time to talk.")),
-                new CampaignLibraryStep(30, "Two months to your mortgage renewal", Body(
+                Papers(30, "Two months to your mortgage renewal",
                     "Hello [First name],",
                     "Your mortgage renewal date is [Date], about two months away.",
                     "If your lender has sent you a renewal offer, I would be glad to look at it with you before you sign. If it has not arrived yet, we can still go over your options now.",
-                    "Reply to this email with a few times that suit you.")),
+                    "Reply to this email with a few times that suit you.",
+                    "{paper}"),
                 new CampaignLibraryStep(30, "One month to your mortgage renewal", Body(
                     "Hello [First name],",
                     "A reminder that your mortgage renewal date is [Date].",
