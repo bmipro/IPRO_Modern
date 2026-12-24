@@ -404,6 +404,11 @@
               </li>
             }
           </ul>
+          @* 795: a spreadsheet program may offer to run what a .csv holds. *@
+          @if (portalDocuments.Any(d => d.UploadedByClient && d.FileName.EndsWith(".csv", StringComparison.OrdinalIgnoreCase)))
+          {
+            <p class="text-muted small mb-2"><i class="fas fa-circle-info me-1" aria-hidden="true"></i>A .csv file can hold formulas. If your spreadsheet program asks whether to run or update them, answer no.</p>
+          }
         }
         @if (portalAccess?.IsIncluded == true)
         {

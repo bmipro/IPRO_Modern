@@ -29,7 +29,7 @@
     <i class="fas fa-book-open me-1" aria-hidden="true"></i>This is your own copy of a ready-made series, and it is <strong>switched off</strong>. Read each email below and change what you like. When it says what you want, press <strong>Activate</strong>; nothing is sent before that.
     @if (Model.Steps.Any(s => (s.HtmlBody ?? "").Contains("document request", StringComparison.OrdinalIgnoreCase)))
     {
-      <div class="mt-2"><i class="fas fa-shield-halved me-1" aria-hidden="true"></i>These emails ask clients not to send papers by email and tell them you will send a <strong>document request</strong>. A campaign does not send one for you: open the client's page and click <strong>Request documents</strong>.</div>
+      <div class="mt-2"><i class="fas fa-shield-halved me-1" aria-hidden="true"></i>These emails ask clients not to send papers by email and tell them you will send a <strong>document request</strong>. This campaign can send it for you: switch on <a href="#document-request">Send a document request when a client is added</a> below. Until then, open the client's page and click <strong>Request documents</strong>.</div>
     }
   </div>
 }
@@ -439,6 +439,92 @@
             }
             <div class="small text-muted mt-2">Someone who has unsubscribed from your email is never added.</div>
           }
+        }
+      </div>
+    </div>
+
+    @* 797: the campaign sends its own document request to each client added to it. *@
+    <div class="card border-0 shadow-sm mb-4" id="document-request">
+      <div class="card-header bg-white border-0 p-4 pb-0">
+        <h5 class="fw-bold mb-1"><i class="fas fa-folder-open me-2 text-primary" aria-hidden="true"></i>Send a document request when a client is added</h5>
+        <div class="text-muted small">iPro can send each client this list as a document request through your client portal, a few minutes after they are added to this campaign, whether you add them or the campaign starts by itself.</div>
+      </div>
+      <div class="card-body p-4">
+        @if (!Model.ClientPortalIncluded)
+        {
+          <div class="alert alert-secondary mb-0">@Model.ClientPortalUpgradeMessage</div>
+        }
+        else
+        {
+          @if (Model.DocumentLists.Count > 0)
+          {
+            <form asp-action="SetDocumentRequest" asp-route-id="@Model.Campaign.Id" method="post" class="row g-2 align-items-end mb-3">
+              @Html.AntiForgeryToken()
+              <input type="hidden" name="fill" value="true" />
+              <div class="col-8">
+                <label for="f-docList" class="form-label small fw-semibold">Start from a list</label>
+                <select id="f-docList" name="list" class="form-select form-select-sm">
+                  @foreach (var choice in Model.DocumentLists)
+                  {
+                    <option value="@choice.Value">@choice.Name</option>
+                  }
+                </select>
+              </div>
+              <div class="col-4">
+                <button class="btn btn-outline-secondary btn-sm w-100" type="submit">Fill in</button>
+              </div>
+              <div class="col-12 small text-muted">Fill in replaces the name and the list below with the one you chose.</div>
+            </form>
+          }
+          <form asp-action="SetDocumentRequest" asp-route-id="@Model.Campaign.Id" method="post" class="row g-2">
+            @Html.AntiForgeryToken()
+            <div class="col-12">
+              <label for="f-docTitle" class="form-label small fw-semibold">Name of the request</label>
+              <input id="f-docTitle" name="title" class="form-control" maxlength="@IPRO.Entities.ClientDocumentRequest.MaxTitle" value="@Model.Campaign.DocumentRequestTitle" placeholder="Personal tax return" />
+            </div>
+            <div class="col-12">
+              <label for="f-docItems" class="form-label small fw-semibold">Documents, one on each line</label>
+              <textarea id="f-docItems" name="itemsText" class="form-control" rows="7">@Model.Campaign.DocumentRequestItems</textarea>
+              <div class="form-text">Up to @IPRO.Entities.ClientDocumentRequest.MaxItems. The client sees exactly these lines.</div>
+            </div>
+            <div class="col-12">
+              <div class="form-check form-switch">
+                <input id="f-docOn" class="form-check-input" type="checkbox" role="switch" name="on" value="true" checked="@Model.Campaign.DocumentRequestOn" />
+                <label class="form-check-label" for="f-docOn">Send this request to each client added from now on</label>
+              </div>
+            </div>
+            <div class="col-12">
+              <button class="btn btn-primary btn-sm" type="submit">Save</button>
+            </div>
+          </form>
+          <hr />
+          @if (Model.Campaign.DocumentRequestOn && Model.Campaign.IsActive)
+          {
+            <div class="small text-success fw-semibold mb-2"><i class="fas fa-circle-check me-1" aria-hidden="true"></i>On. A client added to this campaign is sent this request about five minutes later, with an invitation to your portal if they have no sign-in yet.</div>
+          }
+          else if (Model.Campaign.DocumentRequestOn)
+          {
+            <div class="small text-warning-emphasis fw-semibold mb-2"><i class="fas fa-pause me-1" aria-hidden="true"></i>The switch is on, but the campaign is paused, so nothing is sent. Press Activate at the top.</div>
+          }
+          else
+          {
+            <div class="small text-muted mb-2">Off. No document request is sent by itself.</div>
+          }
+          @if (Model.DocumentRequestsMade > 0)
+          {
+            <div class="small">Sent so far: @Model.DocumentRequestsMade. They are listed under <a href="/portal/DocumentRequests">Document Requests</a>.</div>
+          }
+          @if (Model.DocumentRequestSkips.Count > 0)
+          {
+            <div class="small fw-semibold mt-2">Not sent, or needing a look</div>
+            <ul class="small mb-1 ps-3">
+              @foreach (var skip in Model.DocumentRequestSkips)
+              {
+                <li><a href="/portal/Clients/Details/@skip.ClientId">@skip.ClientName</a>: @skip.Note</li>
+              }
+            </ul>
+          }
+          <div class="small text-muted mt-2">Clients already in the campaign when you switch this on are not sent one. A client who already has an open request of this name is not sent another. Reminders follow as for any document request.</div>
         }
       </div>
     </div>

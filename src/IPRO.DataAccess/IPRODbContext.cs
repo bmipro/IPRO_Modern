@@ -1191,9 +1191,14 @@ public class IPRODbContext : DbContext
         // 784: rows written without the column (a hand-made INSERT, an older writer) are dates that repeat.
         modelBuilder.Entity<ClientLifeEvent>(e => e.Property(l => l.ComesOnce).HasDefaultValue(false));
 
+        modelBuilder.Entity<DripCampaignEnrollment>(e => e.Property(x => x.DocumentRequestNote).HasMaxLength(200).HasDefaultValue(string.Empty));   // 797
+
         modelBuilder.Entity<DripCampaign>(e =>
         {
             e.Property(d => d.LibraryKey).HasMaxLength(60);   // 764: as StartupSchemaRepair makes it
+            // 797: as StartupSchemaRepair makes them; a row written without them is a campaign that sends no request.
+            e.Property(d => d.DocumentRequestOn).HasDefaultValue(false);
+            e.Property(d => d.DocumentRequestTitle).HasMaxLength(160).HasDefaultValue(string.Empty);
             e.HasMany(d => d.Steps)
              .WithOne(s => s.DripCampaign)
              .HasForeignKey(s => s.DripCampaignId)

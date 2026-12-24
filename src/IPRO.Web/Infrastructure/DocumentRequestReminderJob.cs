@@ -36,7 +36,13 @@ public class DocumentRequestReminderJob
 
     // 770: the email an "ask again" owes, a quarter of an hour after the last one, whatever went earlier that day.
     [Hangfire.DisableConcurrentExecution(timeoutInSeconds: 10 * 60)]
-    public Task RunAskedAgainAsync() => RunAsync(DateTime.UtcNow, askedAgain: true);
+    public async Task RunAskedAgainAsync()
+    {
+        var now = DateTime.UtcNow;
+        await RunAsync(now, askedAgain: true);
+        // 797: the same run sends the document requests campaigns owe the clients just added to them.
+        await new CampaignDocumentRequests(_db, _entitlements, _email, _configuration, _logger).RunAsync(now);
+    }
 
     internal async Task RunAsync(DateTime nowUtc, bool askedAgain = false)
     {

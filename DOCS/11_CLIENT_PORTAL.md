@@ -103,6 +103,8 @@ You are emailed about each meeting booked, moved or cancelled by somebody else, 
 
 **Connect Google Calendar first** (see the Calendar guide). iPro then checks your main Google calendar at the moment somebody books, and offers no time you are busy. Events marked **Free** in Google do not block a time. If Google does not answer, nothing is booked and the person is asked to try again. Without Google, iPro only knows about the meetings in iPro. It does not see Outlook, Apple or a second Google calendar.
 
+Every booking screen a visitor sees, the confirmation included, ends with **Back to the website**. It leads to your iPro website, or to your own website when you keep one (see Keep Your Own Website in the Website guide), so nobody is left on a page with nowhere to go.
+
 To change a booked meeting yourself:
 
 - **Move it** under **Booked meetings** on the Online Booking page: press **Move**, pick a free time and press **Move to this time**. With Google Calendar connected you can also move it there. Either way the person is emailed the new time. The 24 hours are for them, not for you: you can move a meeting until it starts.
@@ -124,6 +126,8 @@ On the client's page, under **Document Requests**, click **Open** beside the req
 
 **Document Requests** in the menu lists every client you are waiting for.
 
+A campaign can send a request by itself to each client added to it: see **A campaign that sends its own document request** in the Newsletters and Campaigns guide.
+
 If your plan no longer includes the client portal, reminders stop and clients can't upload until it does again. Nothing is deleted.
 
 ## Documents
@@ -132,6 +136,8 @@ Both the agent and the client can upload documents into a shared folder per clie
 
 - Agents upload from the client's profile page, under **Portal Documents**.
 - Clients upload from their own **Documents** page in the portal.
+
+A **.txt** or **.csv** file must be plain text: a file of another kind saved under one of those names is refused. A .csv can hold formulas; if your spreadsheet program asks whether to run or update them when you open a client's file, answer no.
 
 Both sides can download anything uploaded by either party. Files are capped at 20 MB per upload, and a client's uploads count toward your storage just like your own; when it is full, the client is told to send the file another way.
 

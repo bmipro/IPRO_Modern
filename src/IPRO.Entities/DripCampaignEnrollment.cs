@@ -34,6 +34,11 @@ public class DripCampaignEnrollment
     // this time (the [Date] placeholder reads it, and the pair stops a second start for the same occurrence).
     public int? ClientLifeEventId { get; set; }
     public DateTime? EventDate { get; set; }
+    // 797: the campaign's own document request for this enrolment: when it was settled, the request made (or the open
+    // one that stood in its way), and why none went.
+    public DateTime? DocumentRequestCheckedAt { get; set; }
+    public int? DocumentRequestId { get; set; }
+    public string DocumentRequestNote { get; set; } = string.Empty;
 
     public AgentUser AgentUser { get; set; } = null!;
     public DripCampaign DripCampaign { get; set; } = null!;

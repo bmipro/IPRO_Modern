@@ -4,7 +4,7 @@
 
 Portal features require an active subscription, or an active trial (trials are by invitation from iPro). The Billing page itself always shows the current state:
 
-- **Trial active**: an info banner shows the trial end date. Subscribing at any point keeps access uninterrupted.
+- **Trial active**: a line at the top of every portal screen, the Dashboard included, counts the days down: "Your free trial ends in 11 days, on January 4", with a **Choose a package** button. It is blue until the last 3 days, yellow for those ("ends tomorrow", "ends today"), and red once the trial is over ("Your free trial ended on January 4"). Days are counted in the **Time Zone** on your Profile. Subscribing at any point keeps access uninterrupted and removes the line.
 - **Cancelled, still paid up**: a banner reads "Subscription cancelled — you keep (your package) until (date)". Everything keeps working until that date and you are not billed again. If you subscribe again before then, the new plan starts when that paid period ends, so you never pay twice for the same days. If the package has a setup fee, PayPal takes the fee when you approve and you get its invoice then; the invoice for the first period comes on the day the new plan starts, when PayPal takes that payment.
 - **No active subscription or trial (including a lapsed trial's grace period)**: a banner reads "Your access is currently limited to this page", and the other portal pages send you back to Billing until a package is chosen and paid for.
 

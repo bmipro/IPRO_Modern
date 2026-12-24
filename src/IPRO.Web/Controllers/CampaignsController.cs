@@ -125,6 +125,13 @@ public class CampaignsController : Controller
         // An email that asks for papers is copied in the wording for this adviser's package: the client portal
         // where they have it, the office where they do not. Never ordinary email.
         var clientPortal = (await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.ClientPortal)).IsIncluded;
+        // 797: a series whose emails promise a document request arrives with the list that fits it filled in, and
+        // the switch off: the adviser reads the list before anything is sent.
+        if (clientPortal && DocumentListForSeries(series.Key) is { } fitting)
+        {
+            campaign.DocumentRequestTitle = fitting.Name;
+            campaign.DocumentRequestItems = string.Join("\n", fitting.Items);
+        }
         var order = 0;
         foreach (var step in series.Steps)
         {
@@ -144,6 +151,88 @@ public class CampaignsController : Controller
         return RedirectToAction(nameof(Details), new { id = campaign.Id });
     }
 
+    // 797: the list a ready-made series asks for, by the series' key.
+    internal static DocumentRequestLists.ReadyList? DocumentListForSeries(string? seriesKey) => seriesKey switch
+    {
+        "tax-season-documents" => DocumentRequestLists.All.FirstOrDefault(l => l.Key == "personal-tax"),
+        "year-end-incorporated" => DocumentRequestLists.All.FirstOrDefault(l => l.Key == "corporate-year-end"),
+        _ => null
+    };
+
+    // 797 (the owner, 2026-12-24): the campaign's own document request: its name, its list and the switch. With
+    // "fill" the chosen ready-made or saved list is copied in and nothing else changes. CampaignDocumentRequests
+    // does the sending, a few minutes after a client is added; only clients added after the switch went on.
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> SetDocumentRequest(int id, string? title, string? itemsText, bool on = false, string? list = null, bool fill = false)
+    {
+        var gate = await RequireCampaignAccessAsync();
+        if (gate != null) return gate;
+
+        var campaign = await _db.DripCampaigns.FirstOrDefaultAsync(c => c.Id == id && c.AgentUserId == AgentId);
+        if (campaign == null) return NotFound();
+
+        var portal = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.ClientPortal);
+        if (!portal.IsIncluded)
+        {
+            TempData["Error"] = portal.UpgradeMessage;
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        if (fill)
+        {
+            var key = list?.Trim() ?? string.Empty;
+            string? name = null, text = null;
+            if (key.StartsWith("ready:", StringComparison.Ordinal)
+                && DocumentRequestLists.For(await AdviserBusinessTypeAsync()).FirstOrDefault(l => l.Key == key[6..]) is { } ready)
+            {
+                name = ready.Name;
+                text = string.Join("\n", ready.Items);
+            }
+            else if (key.StartsWith("own:", StringComparison.Ordinal) && int.TryParse(key[4..], out var ownId)
+                && await _db.DocumentRequestTemplates.AsNoTracking().FirstOrDefaultAsync(t => t.Id == ownId && t.AgentUserId == AgentId) is { } saved)
+            {
+                name = saved.Name;
+                text = saved.ItemsText;
+            }
+            if (name == null)
+            {
+                TempData["Error"] = "Choose a list first.";
+                return RedirectToAction(nameof(Details), new { id });
+            }
+            campaign.DocumentRequestTitle = name.Length <= ClientDocumentRequest.MaxTitle ? name : name[..ClientDocumentRequest.MaxTitle].TrimEnd();
+            campaign.DocumentRequestItems = text;
+            await _db.SaveChangesAsync();
+            TempData["Success"] = "The list is filled in. Change any line, then save.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        var name2 = title?.Trim() ?? string.Empty;
+        var items = DocumentRequestLists.ParseItems((itemsText ?? string.Empty).Replace("\r\n", "\n"));
+        string? problem = null;
+        if (name2.Length > ClientDocumentRequest.MaxTitle) problem = $"The name can be at most {ClientDocumentRequest.MaxTitle} characters.";
+        else if (items.Count > ClientDocumentRequest.MaxItems) problem = $"A request can list at most {ClientDocumentRequest.MaxItems} documents.";
+        else if (on && name2.Length == 0) problem = "Give the request a name, for example \"Personal tax return\", before switching it on.";
+        else if (on && items.Count == 0) problem = "List at least one document before switching it on.";
+        if (problem != null)
+        {
+            TempData["Error"] = problem;
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        campaign.DocumentRequestTitle = name2;
+        campaign.DocumentRequestItems = items.Count == 0 ? null : string.Join("\n", items);
+        // Only clients added from now on: the moment the switch goes on is kept, and kept again each time it does.
+        if (on && !campaign.DocumentRequestOn) campaign.DocumentRequestOnSince = DateTime.UtcNow;
+        campaign.DocumentRequestOn = on;
+        await _db.SaveChangesAsync();
+
+        TempData["Success"] = !on
+            ? "Saved. This campaign sends no document request by itself."
+            : campaign.IsActive
+                ? "Saved. Each client added to this campaign from now on is sent this document request a few minutes later."
+                : "Saved. The campaign is still paused: press Activate, and each client added from then on is sent this document request.";
+        return RedirectToAction(nameof(Details), new { id });
+    }
     // 784 (decision 76): the adviser's switch for a campaign that starts by itself from a client's date: which kind
     // of date, how many days before it, and on or off. CampaignAutoStartJob does the adding, each morning.
     [HttpPost, ValidateAntiForgeryToken]
@@ -258,8 +347,31 @@ public class CampaignsController : Controller
         ViewBag.EnrollmentCount = enrollmentCount;
 
         var datesAccess = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.LifeEventReminders);
+        // 797: the campaign's own document request: the lists to start from, how many went, and who got none and why.
+        var portalAccess = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.ClientPortal);
+        var documentLists = new List<CampaignDocumentList>();
+        var documentSkips = new List<CampaignDocumentSkip>();
+        var documentRequestsMade = 0;
+        if (portalAccess.IsIncluded)
+        {
+            documentLists.AddRange(DocumentRequestLists.For(await AdviserBusinessTypeAsync()).Select(l => new CampaignDocumentList("ready:" + l.Key, l.Name)));
+            documentLists.AddRange((await _db.DocumentRequestTemplates.AsNoTracking().Where(t => t.AgentUserId == AgentId).OrderBy(t => t.Name)
+                .Select(t => new { t.Id, t.Name }).ToListAsync()).Select(t => new CampaignDocumentList("own:" + t.Id, t.Name + " (your list)")));
+            documentRequestsMade = await _db.DripCampaignEnrollments.CountAsync(e => e.DripCampaignId == id && e.AgentUserId == AgentId
+                && e.DocumentRequestId != null && e.DocumentRequestNote == "");
+            documentSkips = (await _db.DripCampaignEnrollments.AsNoTracking()
+                .Where(e => e.DripCampaignId == id && e.AgentUserId == AgentId && e.DocumentRequestNote != "")
+                .OrderByDescending(e => e.DocumentRequestCheckedAt).Take(5)
+                .Select(e => new { e.ClientId, e.Client.FirstName, e.Client.LastName, e.DocumentRequestNote }).ToListAsync())
+                .Select(e => new CampaignDocumentSkip(e.ClientId, $"{e.FirstName} {e.LastName}".Trim(), e.DocumentRequestNote)).ToList();
+        }
         var model = new CampaignDetailsViewModel
         {
+            ClientPortalIncluded = portalAccess.IsIncluded,
+            ClientPortalUpgradeMessage = portalAccess.IsIncluded ? string.Empty : portalAccess.UpgradeMessage,
+            DocumentLists = documentLists,
+            DocumentRequestsMade = documentRequestsMade,
+            DocumentRequestSkips = documentSkips,
             Words = BusinessWords.For(await AdviserBusinessTypeAsync()),
             DatesIncluded = datesAccess.IsIncluded,
             DatesUpgradeMessage = datesAccess.IsIncluded ? string.Empty : datesAccess.UpgradeMessage,

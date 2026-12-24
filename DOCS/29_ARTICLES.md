@@ -11,7 +11,7 @@ A library of reusable content you write once: a title, a short summary, the full
 3. Enter the **Title**.
 4. Enter the **Summary**, up to 300 characters. This is the teaser line shown under the title in your website's Blog listing. The Did You Know block does not use it: it shows the first lines of the article itself.
 5. Write the **Content** in the editor. For a long article, use **H2** (a heading) and **H3** (a subheading) on the toolbar to break it into sections; the paragraph button turns a line back into normal text. Headings also let someone using a screen reader jump from section to section.
-6. Optional: add an **Image** (JPG, PNG, GIF or WebP, up to 8 MB). This is the cover used by the blog listing, the Article Page block and newsletter inserts.
+6. Optional: add an **Image** (JPG, PNG, GIF or WebP, up to 8 MB). This is the cover used by the blog listing, the Article Page block and newsletter inserts. If you have no picture of your own, open **Or choose a stock picture** and pick one from iPro's library; a file you upload is used instead of a stock picture you chose.
 7. Tick **Published** to make it available publicly, then **Save Article**.
 
 Edit an article at any time from the list. On the edit page you can replace the cover, or tick **Remove this image** to drop it.

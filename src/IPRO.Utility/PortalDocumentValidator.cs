@@ -20,6 +20,8 @@ public static class PortalDocumentValidator
         [".csv"] = "text/csv",
     };
 
+    public const int TextCheckBytes = 64 * 1024;
+
     public static async Task<(bool IsValid, string ContentType, string? Error)> ValidateAsync(string fileName, Stream stream)
     {
         var extension = Path.GetExtension(fileName).ToLowerInvariant();
@@ -38,7 +40,22 @@ public static class PortalDocumentValidator
 
     private static async Task<bool> HasValidSignatureAsync(Stream stream, string extension)
     {
-        if (extension is ".txt" or ".csv") return true;
+        // 795 (audit 779-27): a .txt or .csv must be text. A file with a zero byte in its first part is something
+        // else under a text name. A file saved as "Unicode text" is two-byte text with zero bytes of its own, so one
+        // that opens with that mark passes. An empty file passes, as before.
+        if (extension is ".txt" or ".csv")
+        {
+            var start = new byte[TextCheckBytes];
+            var got = 0;
+            while (got < start.Length)
+            {
+                var n = await stream.ReadAsync(start.AsMemory(got, start.Length - got));
+                if (n == 0) break;
+                got += n;
+            }
+            if (got >= 2 && ((start[0] == 0xFF && start[1] == 0xFE) || (start[0] == 0xFE && start[1] == 0xFF))) return true;
+            return Array.IndexOf(start, (byte)0, 0, got) < 0;
+        }
 
         var header = new byte[12];
         var read = await stream.ReadAsync(header.AsMemory(0, header.Length));

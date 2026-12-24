@@ -42,7 +42,7 @@ public static class ClientPortalPasswordReset
         var html = ClientLetter.Html(client.AgentUser, client.FirstName,
             new[]
             {
-                $"Here is the link to choose a new password for your client portal with {System.Net.WebUtility.HtmlEncode(business)}.",
+                $"Here is the link to choose a new password for your client portal with {System.Net.WebUtility.HtmlEncode(business.TrimEnd('.', ' '))}.",
                 $"It works for {LinkHours} hours. Your current password keeps working until you choose a new one.",
                 "If you did not ask for this, you can ignore this email: nothing has changed."
             },

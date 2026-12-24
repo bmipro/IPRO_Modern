@@ -331,6 +331,24 @@ From an existing template's edit screen, **Preview on an agent's real site** ope
 
 A handful of starter templates (announcement, market update, thank-you note, seasonal greeting) are seeded automatically the first time the app starts, so agents never see a completely empty list.
 
+## Manage Stock Pictures
+
+The stock pictures are one library for every adviser. They are offered for a newsletter's banner and article picture, an article's cover, and the page editor's banners.
+
+To add pictures:
+
+1. Click **Stock Pictures** in the left menu (under Templates and Starter Content).
+2. Under **Add pictures**, click **Pictures** and choose up to 20 files at a time, 8 MB each. JPG, PNG, GIF or WebP.
+3. Under **Group**, pick a group from the list or type a new one (for example Business, or Family and lifestyle). Advisers filter by group.
+4. Under **Source and licence**, say where the pictures came from and what allows iPro to offer them, for example "Unsplash free licence" or "Our own photograph". It is kept with each picture; advisers do not see it. A picture without it is refused.
+5. Click **Upload**. The pictures appear for every adviser at once; there is nothing to publish. iPro also cuts a wide strip from the middle of each one for banners, so a picture whose subject is at the very top or bottom makes a poor banner.
+
+Each picture is named from its file name. In the list below, change a picture's **name**, **group** or **source** and click **Save**.
+
+To stop offering a picture, click **Hide**; **Show** brings it back. Hiding does not change a newsletter, article or page that already uses the picture. There is no delete button, on purpose.
+
+Do not add close-up portraits, or anything whose source you do not know.
+
 ## Manage Vertical Starter Content
 
 1. Open **Starter Content**.

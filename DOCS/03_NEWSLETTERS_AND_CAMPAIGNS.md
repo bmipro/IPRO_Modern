@@ -7,7 +7,7 @@
 3. Optionally choose **Start from a template** to pre-fill the subject and body from one of Super Admin's starter templates, or start blank.
 4. Optionally enter a topic and click **Draft with AI** to get a starting subject line and body written for you — review and edit before saving, it's a starting point, not a finished newsletter. This is a Platinum/Broker package feature; on Silver or Gold the button explains the upgrade needed instead of drafting.
 5. Enter the subject line.
-6. Optionally enter an **Edition** (e.g. "November 2026 Newsletter") and choose a **Banner Image** from the shared starter-banner gallery — the same stock photo library used for website Hero blocks. Leave Edition blank to default to the current month automatically.
+6. Optionally enter an **Edition** (e.g. "November 2026 Newsletter") and choose a **Banner Image** from the shared starter-banner gallery — the same stock picture library used for website Hero blocks and article covers. Pick a group to narrow the list, then click **Use this banner**; each picture is shown as the wide strip cut from its middle. iPro adds pictures to the library from time to time, and a new one is offered to every adviser at once. Leave Edition blank to default to the current month automatically.
 7. Compose the HTML newsletter body in the rich editor (formatting toolbar, or switch to raw HTML source).
 8. Add a plain-text version for email clients that do not display HTML.
 9. Click **Save and Preview**. The newsletter is saved as a draft and its preview opens, where you can test-send it and choose who receives it.
@@ -163,6 +163,20 @@ If your package includes client life events, each campaign's page has a card **S
 - A client is added once for each time their date comes round, and never while they are already running in the campaign.
 - A client whose date is already closer than the days you chose is not added by itself, because the first email would arrive late. The card says how many there are; add them yourself under **Enroll Audience** if you want them to get it.
 - Someone who unsubscribed from your email is never added.
+
+### A campaign that sends its own document request
+
+If your package includes the client portal, each campaign's page has a card **Send a document request when a client is added**. Use it when the campaign's emails tell clients you will send them a document request, as the ready-made tax season and year-end series do.
+
+1. Under **Start from a list**, choose a ready-made list for your profession or one of your own saved lists and click **Fill in**, or type the name and the documents yourself, one on each line.
+2. Switch on **Send this request to each client added from now on** and click **Save**.
+
+About five minutes after a client is added to the campaign, by you or by the campaign's own start from a date, iPro sends them this list as an ordinary document request: one email with the list and a button, with an invitation to your portal if they have no sign-in yet. It then appears under **Document Requests** like any other, with the same reminders.
+
+- The campaign must be active; while it is paused nothing is sent.
+- Clients already in the campaign when you switch it on are not sent one.
+- A client who already has an open request of the same name is not sent another, and a client with no email address gets none. The card lists who got none, and why.
+- A ready-made series that promises a document request arrives with a fitting list filled in and the switch off, so you can read the list first.
 
 ## Enroll Recipients in a Campaign
 

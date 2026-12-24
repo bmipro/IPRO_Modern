@@ -513,6 +513,8 @@ Selecting a banner saves it to the destination block immediately; there is no se
 
 The gallery is shared by every adviser and grouped: Family and lifestyle, Business, Insurance, Adviser, General, Nature and landscapes (mountains, a beach, Niagara Falls, the Grand Canyon, skies) and Cities and places (Toronto's skyline, rooftops, a harbour). Every banner is a wide strip, so it suits a hero or a page-top image more than a square photo spot.
 
+These banners come from iPro's stock picture library. The same pictures are offered for a newsletter's banner and for an article's cover. iPro adds to the library from time to time; a new picture appears for every adviser as soon as it is added, and the group list shows how many each group holds.
+
 ## Upload and Use an Image
 
 1. Edit a page.

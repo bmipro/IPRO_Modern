@@ -18,6 +18,12 @@ public class DripCampaign
     public int AutoStartDaysBefore { get; set; }
     public bool AutoStartOn { get; set; }
     public const int MaxAutoStartDaysBefore = 180;
+    // 797: the campaign sends this list as a document request to each client added to it after the switch went on
+    // (CampaignDocumentRequests). The list is the adviser's own text, one item a line; null on rows written before it.
+    public bool DocumentRequestOn { get; set; }
+    public string DocumentRequestTitle { get; set; } = string.Empty;
+    public string? DocumentRequestItems { get; set; }
+    public DateTime? DocumentRequestOnSince { get; set; }
     public AgentUser AgentUser { get; set; } = null!;
     public ICollection<DripCampaignStep> Steps { get; set; } = new List<DripCampaignStep>();
     public ICollection<DripCampaignEnrollment> Enrollments { get; set; } = new List<DripCampaignEnrollment>();

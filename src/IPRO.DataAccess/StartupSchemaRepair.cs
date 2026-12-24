@@ -380,6 +380,14 @@ public static class StartupSchemaRepair
             await EnsureTableColumnAsync(db, "DripCampaigns", "AutoStartOn", "ALTER TABLE `DripCampaigns` ADD COLUMN `AutoStartOn` tinyint(1) NOT NULL DEFAULT FALSE");
             await EnsureTableColumnAsync(db, "DripCampaignEnrollments", "ClientLifeEventId", "ALTER TABLE `DripCampaignEnrollments` ADD COLUMN `ClientLifeEventId` int NULL");
             await EnsureTableColumnAsync(db, "DripCampaignEnrollments", "EventDate", "ALTER TABLE `DripCampaignEnrollments` ADD COLUMN `EventDate` datetime(6) NULL");
+            // 797: a campaign's own document request, and what became of it for each enrolment.
+            await EnsureTableColumnAsync(db, "DripCampaigns", "DocumentRequestOn", "ALTER TABLE `DripCampaigns` ADD COLUMN `DocumentRequestOn` tinyint(1) NOT NULL DEFAULT FALSE");
+            await EnsureTableColumnAsync(db, "DripCampaigns", "DocumentRequestTitle", "ALTER TABLE `DripCampaigns` ADD COLUMN `DocumentRequestTitle` varchar(160) CHARACTER SET utf8mb4 NOT NULL DEFAULT ''");
+            await EnsureTableColumnAsync(db, "DripCampaigns", "DocumentRequestItems", "ALTER TABLE `DripCampaigns` ADD COLUMN `DocumentRequestItems` longtext CHARACTER SET utf8mb4 NULL");
+            await EnsureTableColumnAsync(db, "DripCampaigns", "DocumentRequestOnSince", "ALTER TABLE `DripCampaigns` ADD COLUMN `DocumentRequestOnSince` datetime(6) NULL");
+            await EnsureTableColumnAsync(db, "DripCampaignEnrollments", "DocumentRequestCheckedAt", "ALTER TABLE `DripCampaignEnrollments` ADD COLUMN `DocumentRequestCheckedAt` datetime(6) NULL");
+            await EnsureTableColumnAsync(db, "DripCampaignEnrollments", "DocumentRequestId", "ALTER TABLE `DripCampaignEnrollments` ADD COLUMN `DocumentRequestId` int NULL");
+            await EnsureTableColumnAsync(db, "DripCampaignEnrollments", "DocumentRequestNote", "ALTER TABLE `DripCampaignEnrollments` ADD COLUMN `DocumentRequestNote` varchar(200) CHARACTER SET utf8mb4 NOT NULL DEFAULT ''");
             // 683 (audit 2026-11-26, W05-20): an unsubscribe token that is not a newsletter recipient's is looked up here.
             await EnsureUniqueIndexAsync(db, "DripCampaignEnrollments", "IX_DripCampaignEnrollments_UnsubscribeToken",
                 "ALTER TABLE `DripCampaignEnrollments` ADD INDEX `IX_DripCampaignEnrollments_UnsubscribeToken` (`UnsubscribeToken`)");

@@ -45,6 +45,12 @@ public class CampaignDetailsViewModel
     public BusinessWords Words { get; set; } = BusinessWords.For(null);
     public bool DatesIncluded { get; set; }
     public string DatesUpgradeMessage { get; set; } = string.Empty;
+    // 797: the campaign's own document request.
+    public bool ClientPortalIncluded { get; set; }
+    public string ClientPortalUpgradeMessage { get; set; } = string.Empty;
+    public List<CampaignDocumentList> DocumentLists { get; set; } = new();
+    public int DocumentRequestsMade { get; set; }
+    public List<CampaignDocumentSkip> DocumentRequestSkips { get; set; } = new();
     // Clients this campaign will add by itself in the coming weeks, soonest first (the first few), and how many
     // clients have the date closer than the campaign's days, so are not added by themselves.
     public List<CampaignComingStart> ComingStarts { get; set; } = new();
@@ -63,3 +69,6 @@ public class CampaignStepPerformance
     public double OpenRate => Sent == 0 ? 0 : Math.Round((double)Opened / Sent * 100, 1);
     public double ClickRate => Sent == 0 ? 0 : Math.Round((double)Clicked / Sent * 100, 1);
 }
+
+public sealed record CampaignDocumentList(string Value, string Name);
+public sealed record CampaignDocumentSkip(int ClientId, string ClientName, string Note);
