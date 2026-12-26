@@ -171,6 +171,7 @@ public static class Batch33BJobs
         // Enqueued or scheduled one at a time.
         typeof(IPRO.Web.Infrastructure.PasswordResetEmailJob),
         typeof(IPRO.Web.Infrastructure.SignInLockNoticeJob),
+        typeof(IPRO.Web.Infrastructure.SecurityNoticeJob),   // 805
         typeof(IPRO.Web.Infrastructure.HeldCodeLockRetryJob),
         typeof(IPRO.Web.Infrastructure.TwoStepNoticeJob),
         typeof(IPRO.Scheduler.TemplateRetiredNoticeJob),
