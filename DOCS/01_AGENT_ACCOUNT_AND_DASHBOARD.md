@@ -10,6 +10,8 @@
 
 However much you use iPro, a sign-in ends 24 hours after you signed in (7 days with **Remember me**): the next page you open is the sign-in page, and you sign in again. Save a long piece of work before the day is over.
 
+**Sign Out** ends that sign-in on iPro's side as well, not only in your browser, so on a shared computer sign out when you are done. Your sign-ins on other devices stay as they are.
+
 If the login fails, verify the username and password. Super Admin can reset the password and require another password change.
 
 ### Five Wrong Passwords Lock Sign-In for 15 Minutes

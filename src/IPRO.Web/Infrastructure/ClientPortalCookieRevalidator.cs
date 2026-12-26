@@ -31,6 +31,14 @@ public class ClientPortalCookieRevalidator : CookieAuthenticationEvents
     {
         var db = context.HttpContext.RequestServices.GetRequiredService<IPRODbContext>();
 
+        // 804: a session that was signed out is over, whoever still holds a copy of its cookie.
+        if (await EndedSessions.IsEndedAsync(db, context.Principal?.FindFirstValue(EndedSessions.ClaimType)))
+        {
+            context.RejectPrincipal();
+            await context.HttpContext.SignOutAsync("ClientPortal");
+            return;
+        }
+
         var clientIdClaim = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
         var agentIdClaim = context.Principal?.FindFirstValue("AgentUserId");
 

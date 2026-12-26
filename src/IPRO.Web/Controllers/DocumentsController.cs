@@ -99,7 +99,7 @@ public class DocumentsController : Controller
         _db.AgentDocuments.Add(new AgentDocument
         {
             AgentUserId = AgentId,
-            FileName = IPRO.Web.Infrastructure.KeptFileName.Clip(Path.GetFileName(file.FileName)),   // 779-25
+            FileName = IPRO.Web.Infrastructure.KeptFileName.Clip(IPRO.Web.Infrastructure.KeptFileName.Bare(file.FileName)),   // 779-25, 804
             BlobUrl = url,
             ContentType = validation.ContentType,
             FileSizeBytes = file.Length,

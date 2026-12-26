@@ -1329,6 +1329,8 @@ public class AccountController : Controller
             var signedIn = BuilderSessionSignIn.From(User);
             await IPRO.Business.SiteImport.BuilderBeta.EndSessionsOfAsync(_db, agentId, signedIn.TeamMemberId, DateTime.UtcNow);
         }
+        // 804: the session ends on the server too, so a copy of its cookie is worth nothing from here on.
+        await IPRO.DataAccess.EndedSessions.EndAsync(_db, User.FindFirstValue(IPRO.DataAccess.EndedSessions.ClaimType), DateTime.UtcNow);
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         return RedirectToAction("Login");
     }

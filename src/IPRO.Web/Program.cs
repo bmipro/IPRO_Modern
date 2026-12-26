@@ -22,6 +22,8 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
+// 804 (PT1-3): no `Server: Kestrel` header; a stranger need not be told what serves the site.
+builder.WebHost.ConfigureKestrel(o => o.AddServerHeader = false);
 
 // Application Insights is enabled via Azure's codeless auto-instrumentation agent
 // (APPLICATIONINSIGHTS_CONNECTION_STRING app setting); adding the SDK here lets
@@ -705,6 +707,10 @@ using (var scope = app.Services.CreateScope())
     if (!await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureTwoStepSignInSchemaAsync", () => StartupSchemaRepair.EnsureTwoStepSignInSchemaAsync(db), db, app.Logger)
         && !await StartupSchemaRepair.TwoStepSignInTablesExistAsync(db))
         throw new InvalidOperationException("The two-step sign-in tables are missing and could not be made; the portal cannot sign anyone in without them.");
+    // 804: the signed-out sessions table, read on every signed-in request; the same rule.
+    if (!await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureEndedSessionsSchemaAsync", () => StartupSchemaRepair.EnsureEndedSessionsSchemaAsync(db), db, app.Logger)
+        && !await StartupSchemaRepair.EndedSessionsTableExistsAsync(db))
+        throw new InvalidOperationException("The signed-out sessions table is missing and could not be made; the portal cannot check a session without it.");
     await StartupGuard.RunStepAsync("WebsiteContentSchema.EnsureAsync", () => WebsiteContentSchema.EnsureAsync(db), db, app.Logger);
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureWebsiteLeadSchemaAsync", () => StartupSchemaRepair.EnsureWebsiteLeadSchemaAsync(db), db, app.Logger);
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureWebsiteContentBlockSchemaAsync", () => StartupSchemaRepair.EnsureWebsiteContentBlockSchemaAsync(db), db, app.Logger);

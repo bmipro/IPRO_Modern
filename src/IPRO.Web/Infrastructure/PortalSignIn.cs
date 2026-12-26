@@ -61,6 +61,9 @@ public static class PortalSignIn
     {
         var began = DateTimeOffset.UtcNow;
         var remembered = false;
+        // 804: the session's own random id, so signing out can end it on the server (EndedSessions). A cookie made
+        // again for the same open session keeps its id, as it keeps its sign-in time.
+        var sessionId = IPRO.DataAccess.EndedSessions.NewId();
         if (props.Parameters.TryGetValue(NewSignInParameter, out var asked) && asked is bool rememberMe)
         {
             remembered = rememberMe;
@@ -72,9 +75,11 @@ public static class PortalSignIn
         {
             began = openSince;
             remembered = Remembered(open);
+            if (open.FindFirstValue(IPRO.DataAccess.EndedSessions.ClaimType) is { Length: > 0 } openId) sessionId = openId;
         }
         yield return new Claim(SignedInAtClaimType, began.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture));
         if (remembered) yield return new Claim(RememberedClaimType, "true");
+        yield return new Claim(IPRO.DataAccess.EndedSessions.ClaimType, sessionId);
     }
 
     // A session from before decision 46, given the two claims from what its cookie says (AgentCookieRevalidator).

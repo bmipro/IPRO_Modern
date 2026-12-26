@@ -7,6 +7,15 @@ public static class KeptFileName
 {
     public const int Max = 255;
 
+    // 804 (PT1-1): the name without any folder part. Path.GetFileName on the server (Linux) keeps a Windows
+    // path's backslashes, so a file sent as `..\\..\\up.txt` was shown and downloaded under that whole name.
+    public static string Bare(string? name)
+    {
+        var value = name ?? string.Empty;
+        var cut = value.LastIndexOfAny(new[] { '/', '\\' });
+        return (cut >= 0 ? value[(cut + 1)..] : value).Trim();
+    }
+
     public static string Clip(string? name)
     {
         var value = (name ?? string.Empty).Trim();

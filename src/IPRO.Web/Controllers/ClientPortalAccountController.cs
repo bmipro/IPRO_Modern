@@ -262,6 +262,8 @@ public class ClientPortalAccountController : Controller
     [Authorize(AuthenticationSchemes = "ClientPortal")]
     public async Task<IActionResult> Logout()
     {
+        // 804: the session ends on the server too, so a copy of its cookie is worth nothing from here on.
+        await IPRO.DataAccess.EndedSessions.EndAsync(_db, User.FindFirstValue(IPRO.DataAccess.EndedSessions.ClaimType), DateTime.UtcNow);
         await HttpContext.SignOutAsync("ClientPortal");
         // 586: on iPro's shared address the sign-in page they return to names their adviser.
         if (ClientPortalSignInScope.AdviserFromLink(User.FindFirstValue("AgentUserId")) is { } adviser
@@ -282,7 +284,9 @@ public class ClientPortalAccountController : Controller
             new(ClaimTypes.Email, client.Email),
             new("FullName", $"{client.FirstName} {client.LastName}".Trim()),
             // 683 (audit 2026-11-26, W11-02): the password this session was made under (ClientPortalCookieRevalidator).
-            new(IPRO.Web.Infrastructure.ClientPortalCookieRevalidator.PasswordClaimType, IPRO.Web.Infrastructure.TwoStepGate.Fingerprint(client.PortalPasswordHash))
+            new(IPRO.Web.Infrastructure.ClientPortalCookieRevalidator.PasswordClaimType, IPRO.Web.Infrastructure.TwoStepGate.Fingerprint(client.PortalPasswordHash)),
+            // 804: the session's own random id, so signing out can end it on the server (EndedSessions).
+            new(IPRO.DataAccess.EndedSessions.ClaimType, IPRO.DataAccess.EndedSessions.NewId())
         };
         await HttpContext.SignInAsync(
             "ClientPortal",

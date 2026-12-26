@@ -2601,6 +2601,26 @@ public static class StartupSchemaRepair
     ) CHARACTER SET=utf8mb4;");
     }
 
+    // 804 (2026-12-26): sessions that were signed out (EndedSessions). Every signed-in portal request reads it
+    // (the two cookie revalidators), so the portal does not start without it, as for the two-step tables.
+    public static async Task EnsureEndedSessionsSchemaAsync(IPRODbContext db)
+    {
+        await db.Database.ExecuteSqlRawAsync(@"
+    CREATE TABLE IF NOT EXISTS `EndedSessions` (
+        `SessionKey` varchar(64) CHARACTER SET utf8mb4 NOT NULL,
+        `EndsAt` datetime(6) NOT NULL,
+        PRIMARY KEY (`SessionKey`),
+        KEY `IX_EndedSessions_EndsAt` (`EndsAt`)
+    ) CHARACTER SET=utf8mb4;");
+    }
+
+    public static async Task<bool> EndedSessionsTableExistsAsync(IPRODbContext db)
+    {
+        var found = await db.Database.SqlQueryRaw<int>(
+            "SELECT COUNT(*) AS `Value` FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = 'endedsessions'").ToListAsync();
+        return found.Single() == 1;
+    }
+
     public static async Task<bool> TwoStepSignInTablesExistAsync(IPRODbContext db)
     {
         // Names compared case-blind: the local Windows MySQL lower-cases them, Azure keeps the case.

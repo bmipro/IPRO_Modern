@@ -45,6 +45,7 @@ public class SchemaParity683Tests
         ("StartupSchemaRepair.EnsureSignInLockoutSchemaAsync", db => StartupSchemaRepair.EnsureSignInLockoutSchemaAsync(db)),
         ("StartupSchemaRepair.EnsureAccountSuspensionSchemaAsync", db => StartupSchemaRepair.EnsureAccountSuspensionSchemaAsync(db)),
         ("StartupSchemaRepair.EnsureTwoStepSignInSchemaAsync", db => StartupSchemaRepair.EnsureTwoStepSignInSchemaAsync(db)),
+        ("StartupSchemaRepair.EnsureEndedSessionsSchemaAsync", db => StartupSchemaRepair.EnsureEndedSessionsSchemaAsync(db)),
         ("WebsiteContentSchema.EnsureAsync", db => WebsiteContentSchema.EnsureAsync(db)),
         ("StartupSchemaRepair.EnsureWebsiteLeadSchemaAsync", db => StartupSchemaRepair.EnsureWebsiteLeadSchemaAsync(db)),
         ("StartupSchemaRepair.EnsureWebsiteContentBlockSchemaAsync", db => StartupSchemaRepair.EnsureWebsiteContentBlockSchemaAsync(db)),
@@ -772,7 +773,7 @@ public class SchemaParity683Tests
                 @"\b(StartupSchemaRepair|WebsiteContentSchema|EmailDeliverySchema|FinancialLedgerSchemaGuard|BillingRuleSchema)\.(\w+)\(db\)")
             .Select(m => m.Groups[1].Value + "." + m.Groups[2].Value)
             // A check of whether the two-step tables exist, made only when their step failed; not a step.
-            .Where(name => name != "StartupSchemaRepair.TwoStepSignInTablesExistAsync")
+            .Where(name => name != "StartupSchemaRepair.TwoStepSignInTablesExistAsync" && name != "StartupSchemaRepair.EndedSessionsTableExistsAsync")   // checks, not steps
             .ToList();
     }
 

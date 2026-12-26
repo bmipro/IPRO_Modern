@@ -19,6 +19,8 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
+// 804 (PT1-3): no `Server: Kestrel` header; a stranger need not be told what serves the site.
+builder.WebHost.ConfigureKestrel(o => o.AddServerHeader = false);
 
 // Application Insights is enabled via Azure's codeless auto-instrumentation agent
 // (APPLICATIONINSIGHTS_CONNECTION_STRING app setting); adding the SDK here lets
@@ -290,6 +292,8 @@ using (var scope = app.Services.CreateScope())
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureAccountSuspensionSchemaAsync", () => StartupSchemaRepair.EnsureAccountSuspensionSchemaAsync(db), db, app.Logger);
     // 593: two-step sign-in's tables.
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureTwoStepSignInSchemaAsync", () => StartupSchemaRepair.EnsureTwoStepSignInSchemaAsync(db), db, app.Logger);
+    // 804: the portal's signed-out sessions table.
+    await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureEndedSessionsSchemaAsync", () => StartupSchemaRepair.EnsureEndedSessionsSchemaAsync(db), db, app.Logger);
     await StartupGuard.RunStepAsync("WebsiteContentSchema.EnsureAsync", () => WebsiteContentSchema.EnsureAsync(db), db, app.Logger);
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureWebsiteLeadSchemaAsync", () => StartupSchemaRepair.EnsureWebsiteLeadSchemaAsync(db), db, app.Logger);
     await StartupGuard.RunStepAsync("StartupSchemaRepair.EnsureWebsiteContentBlockSchemaAsync", () => StartupSchemaRepair.EnsureWebsiteContentBlockSchemaAsync(db), db, app.Logger);

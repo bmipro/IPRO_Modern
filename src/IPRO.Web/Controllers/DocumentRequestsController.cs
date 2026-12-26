@@ -242,8 +242,10 @@ public class DocumentRequestsController : Controller
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> DeleteList(int id, int clientId)
     {
-        await _db.DocumentRequestTemplates.Where(t => t.Id == id && t.AgentUserId == AgentId).ExecuteDeleteAsync();
-        TempData["Success"] = "Saved list deleted.";
+        // 804 (PT1-2): say so only when a list of this adviser's was deleted.
+        var deleted = await _db.DocumentRequestTemplates.Where(t => t.Id == id && t.AgentUserId == AgentId).ExecuteDeleteAsync();
+        if (deleted > 0) TempData["Success"] = "Saved list deleted.";
+        else TempData["Error"] = "That saved list was not found. It may already have been deleted.";
         return RedirectToAction(nameof(Create), new { clientId });
     }
 

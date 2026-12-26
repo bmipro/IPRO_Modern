@@ -46,6 +46,8 @@ public class IPRODbContext : DbContext
     public DbSet<NumberSequence> NumberSequences => Set<NumberSequence>();
     // 583: wrong passwords typed with a name that is no account (SignInLockout).
     public DbSet<SignInNameLock> SignInNameLocks => Set<SignInNameLock>();
+    // 804: sessions that were signed out (EndedSessions).
+    public DbSet<EndedSession> EndedSessions => Set<EndedSession>();
     // 593: two-step sign-in (TwoStepStore).
     public DbSet<TwoStepSignIn> TwoStepSignIns => Set<TwoStepSignIn>();
     public DbSet<TwoStepRecoveryCode> TwoStepRecoveryCodes => Set<TwoStepRecoveryCode>();
@@ -1021,6 +1023,14 @@ public class IPRODbContext : DbContext
             e.HasKey(n => n.NameKey);
             e.Property(n => n.NameKey).HasMaxLength(80);
             e.HasIndex(n => n.LastFailedAt);
+        });
+
+        // 804: no relationship on purpose; a row holds no account, only the hash of a session's random id.
+        modelBuilder.Entity<EndedSession>(e =>
+        {
+            e.HasKey(s => s.SessionKey);
+            e.Property(s => s.SessionKey).HasMaxLength(64);
+            e.HasIndex(s => s.EndsAt);
         });
 
         // 593: two-step sign-in. No relationships on purpose: the rows go with the account through
