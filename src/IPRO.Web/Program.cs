@@ -105,6 +105,8 @@ builder.Services.AddScoped<IPasswordHasher<TeamMember>, PasswordHasher<TeamMembe
 builder.Services.AddScoped<IAgentService, AgentService>();
 // 583: the one email a sign-in lock sends, after the sign-in has answered.
 builder.Services.AddSingleton<IPRO.Web.Infrastructure.ISignInLockNotices>(sp => new IPRO.Web.Infrastructure.SignInLockNotices(sp.GetRequiredService<IServiceScopeFactory>()));
+// 805: the "new sign-in" and "password changed" emails (SecurityNotices).
+builder.Services.AddSingleton(sp => new IPRO.Web.Infrastructure.SecurityNoticeQueue(sp.GetRequiredService<IServiceScopeFactory>()));
 // 593: two-step sign-in -- its emails, and the gate every right password passes through.
 builder.Services.AddSingleton<IPRO.Web.Infrastructure.ITwoStepNotices>(sp => new IPRO.Web.Infrastructure.TwoStepNotices(sp.GetRequiredService<IServiceScopeFactory>()));
 builder.Services.AddScoped(sp => new IPRO.Web.Infrastructure.TwoStepGate(

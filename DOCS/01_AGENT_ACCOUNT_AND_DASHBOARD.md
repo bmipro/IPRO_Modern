@@ -12,6 +12,15 @@ However much you use iPro, a sign-in ends 24 hours after you signed in (7 days w
 
 **Sign Out** ends that sign-in on iPro's side as well, not only in your browser, so on a shared computer sign out when you are done. Your sign-ins on other devices stay as they are.
 
+### Emails that tell you about your sign-in
+
+iPro emails you, at your login email, when either of these happens:
+
+- **A new sign-in** ("New sign-in to your iPro account"): your password was typed correctly in a browser that had not signed in to your account before. A new computer or phone, a private window, or a browser whose history was cleared all count as new. The email says when, and the kind of browser and device. Your very first sign-in sends none, and you get no more than one such email an hour.
+- **Your password was changed** ("Your iPro password was changed"): on **Change Password**, or with a "Forgot password?" link.
+
+If it was you, there is nothing to do. If it wasn't, press **Reset my password** in the email and choose a password you don't use anywhere else; a new password signs every other device out. A team member gets the same two emails about their own sign-in, and asks the account owner to reset their password on **My Team**.
+
 If the login fails, verify the username and password. Super Admin can reset the password and require another password change.
 
 ### Five Wrong Passwords Lock Sign-In for 15 Minutes

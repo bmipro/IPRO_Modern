@@ -433,7 +433,7 @@ public sealed class SignInLockNotices : ISignInLockNotices
     }
 
     // iPro's own mail to the people who sign in to the portal, in the house style of the reset email.
-    private static string Letter(string? firstName, IEnumerable<string> paragraphs, string? buttonLabel, string? buttonUrl, string? footer = null)
+    internal static string Letter(string? firstName, IEnumerable<string> paragraphs, string? buttonLabel, string? buttonUrl, string? footer = null)
     {
         var greeting = string.IsNullOrWhiteSpace(firstName) ? "Hello," : $"Hi {WebUtility.HtmlEncode(firstName.Trim())},";
         var body = string.Concat(paragraphs.Select(p => $"<p>{p}</p>"));

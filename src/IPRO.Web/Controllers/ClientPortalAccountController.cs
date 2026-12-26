@@ -102,7 +102,7 @@ public class ClientPortalAccountController : Controller
             return View("ChooseAccount", matches);
         }
 
-        await SignInClientAsync(matches[0]);
+        await SignInClientAsync(matches[0], afterPassword: true);
         if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
         {
             return LocalRedirect(returnUrl);
@@ -126,7 +126,7 @@ public class ClientPortalAccountController : Controller
         if (client == null) return Forbid();
 
         HttpContext.Session.Remove(CandidatesSessionKey);
-        await SignInClientAsync(client);
+        await SignInClientAsync(client, afterPassword: true);
         return RedirectToAction("Index", "ClientPortal");
     }
 
@@ -220,6 +220,8 @@ public class ClientPortalAccountController : Controller
         // 583: a new invitation is a client's way out of a sign-in lock: the password chosen here unlocks it.
         if (await SignInLockout.ClearAsync(_db, new SignInAccount(SignInAccountKind.Client, client.Id), DateTime.UtcNow))
             SignInLockout.LogCleared(_logger, new SignInAccount(SignInAccountKind.Client, client.Id), "new portal invitation");
+        // 805: a password chosen from a reset link replaced one; a first invitation replaced nothing.
+        if (wasReset) IPRO.Web.Infrastructure.SecurityNotices.PasswordChanged(HttpContext, new SignInAccount(SignInAccountKind.Client, client.Id));
 
         await SignInClientAsync(client);
         return RedirectToAction("Index", "ClientPortal");
@@ -275,8 +277,12 @@ public class ClientPortalAccountController : Controller
     [HttpGet]
     public IActionResult AccessDenied() => View();
 
-    private async Task SignInClientAsync(Client client)
+    // `afterPassword`: a sign-in with the password (805: one from a browser that carries no good mark is told to the
+    // client); false after a password was just chosen from an invitation or a reset link.
+    private async Task SignInClientAsync(Client client, bool afterPassword = false)
     {
+        var account805 = new SignInAccount(SignInAccountKind.Client, client.Id);
+        var newBrowser805 = afterPassword && IPRO.Web.Infrastructure.SecurityNotices.IsNewBrowser(HttpContext, account805, client.PortalPasswordHash);
         var claims = new List<Claim>
         {
             new(ClaimTypes.NameIdentifier, client.Id.ToString()),
@@ -295,6 +301,7 @@ public class ClientPortalAccountController : Controller
         // 683 (D02-04): signed in (the password, or the password just chosen from an invitation): this browser is
         // known for this client's sign-in from now on.
         KnownBrowsers.Remember(HttpContext, new SignInAccount(SignInAccountKind.Client, client.Id), client.PortalPasswordHash);
+        if (newBrowser805) IPRO.Web.Infrastructure.SecurityNotices.NewSignIn(HttpContext, account805);
     }
 }
 

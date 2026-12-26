@@ -42,6 +42,8 @@ A client whose portal is already set up can get a new password three ways. None 
 2. **The client asks for it.** On the portal's sign-in page the client clicks **Forgot your password?**, enters their email and gets the same link. The page reads the same whether or not the email has an account.
 3. **The client changes it while signed in.** Under **My Information** there is **Change your password**: the current password, then the new one twice (at least 8 characters). They are asked to sign in again with the new password.
 
+**Emails that tell the client about their sign-in.** The client gets an email from you, at their own address, when their portal is signed in to from a browser that had not signed in before ("New sign-in to your client portal"), and when their portal password is changed ("Your client portal password was changed"). Each says when, and the kind of browser and device. Their first password, chosen from your invitation, sends none. If it was not them, the email asks them to reply; the reply reaches you, and **Reset Password** on their page sends them a link to choose a new one.
+
 Whichever way, anyone still signed in under the old password is signed out. One portal email goes to a client in two minutes; a second press sooner is refused.
 
 **Reset Password** is for a forgotten password. To end a client's access, use **Revoke Access** (next section).

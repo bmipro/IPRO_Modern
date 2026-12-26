@@ -197,6 +197,11 @@ public class ClientPortalProfileController : Controller
         client.PortalInviteTokenExpiresAt = null;
         client.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
+        // 805: the client is told by email, and this browser, which has just proved the old password, stays a known
+        // one under the new password (the sign-in that follows is not reported as a new browser).
+        var account805 = new SignInAccount(SignInAccountKind.Client, client.Id);
+        IPRO.Web.Infrastructure.SecurityNotices.PasswordChanged(HttpContext, account805);
+        IPRO.Web.Infrastructure.KnownBrowsers.Remember(HttpContext, account805, client.PortalPasswordHash);
 
         await Microsoft.AspNetCore.Authentication.AuthenticationHttpContextExtensions.SignOutAsync(HttpContext, "ClientPortal");
         TempData["PortalSignInNote"] = PasswordChanged;

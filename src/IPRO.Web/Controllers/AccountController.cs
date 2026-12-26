@@ -106,7 +106,10 @@ public class AccountController : Controller
         }
         var props = PortalSignIn.Session(rememberMe);
         await SignInAgentAsync(user, props, twoStep.Stamp);
+        // 805: a browser with no good mark for this account, and not the account's very first sign-in: the holder is told.
+        var newBrowser805 = user.LastLoginAt != null && SecurityNotices.IsNewBrowser(HttpContext, new SignInAccount(SignInAccountKind.Adviser, user.Id), user.PasswordHash);
         KnownBrowsers.Remember(HttpContext, new SignInAccount(SignInAccountKind.Adviser, user.Id), user.PasswordHash);   // 683 (D02-04)
+        if (newBrowser805) SecurityNotices.NewSignIn(HttpContext, new SignInAccount(SignInAccountKind.Adviser, user.Id));
         await _agents.UpdateLastLoginAsync(user.Id);
         if (user.MustChangePassword) return RedirectToAction(nameof(ChangePassword));
         if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl))
@@ -264,6 +267,7 @@ public class AccountController : Controller
         }
         // 583: the reset unlocked sign-in (AgentService.ResetPasswordByTokenAsync); the lock was logged, so is this.
         if (wasLocked) SignInLockout.LogCleared(_logger, new SignInAccount(SignInAccountKind.Adviser, agent.Id), "forgot-password reset");
+        SecurityNotices.PasswordChanged(HttpContext, new SignInAccount(SignInAccountKind.Adviser, agent.Id));   // 805
 
         var user = await _agents.GetByIdAsync(agent.Id);
         if (user != null)
@@ -1247,6 +1251,7 @@ public class AccountController : Controller
         var wasLocked = SignInLockout.IsLocked(agent.SignInLockedUntil, DateTime.UtcNow);
         await _agents.ChangePasswordAsync(id, newPassword);   // 583: unlocks sign-in too
         if (wasLocked) SignInLockout.LogCleared(_logger, new SignInAccount(SignInAccountKind.Adviser, id), "new password");
+        SecurityNotices.PasswordChanged(HttpContext, new SignInAccount(SignInAccountKind.Adviser, id));   // 805
         var user = await _agents.GetByIdAsync(id);
         if (user != null)
         {
@@ -1302,6 +1307,7 @@ public class AccountController : Controller
         // 583: a new password unlocks sign-in at once.
         if (await SignInLockout.ClearAsync(_db, new SignInAccount(SignInAccountKind.TeamMember, member.Id), DateTime.UtcNow))
             SignInLockout.LogCleared(_logger, new SignInAccount(SignInAccountKind.TeamMember, member.Id), "new password");
+        SecurityNotices.PasswordChanged(HttpContext, new SignInAccount(SignInAccountKind.TeamMember, member.Id));   // 805
 
         var owner = await _uow.AgentUsers.GetByIdAsync(member.AgentUserId);
         if (owner != null)
@@ -1443,6 +1449,7 @@ public class AccountController : Controller
         var account = new SignInAccount(SignInAccountKind.TeamMember, member.Id);
         if (await SignInLockout.ClearAsync(_db, account, DateTime.UtcNow))
             SignInLockout.LogCleared(_logger, account, "sign-in link sent by the account owner");
+        SecurityNotices.PasswordChanged(HttpContext, account);   // 805
 
         // Then as any sign-in: two-step sign-in, when it is on, comes next.
         return await SignInTeamMemberAndRedirectAsync(member, false, null);
@@ -1520,12 +1527,16 @@ public class AccountController : Controller
 
         // Tracked since FindTeamMemberForSignInAsync: only this column is written (an Update() of the
         // member would write its owner's whole row back too, through the navigation).
+        var signedInBefore805 = member.LastLoginAt != null;
         member.LastLoginAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
 
         var props = PortalSignIn.Session(rememberMe);
         await SignInTeamMemberAsync(member, owner, props, twoStep.Stamp);
+        // 805: as the adviser's sign-in above.
+        var newBrowser805 = signedInBefore805 && SecurityNotices.IsNewBrowser(HttpContext, new SignInAccount(SignInAccountKind.TeamMember, member.Id), member.PasswordHash);
         KnownBrowsers.Remember(HttpContext, new SignInAccount(SignInAccountKind.TeamMember, member.Id), member.PasswordHash);   // 683 (D02-04)
+        if (newBrowser805) SecurityNotices.NewSignIn(HttpContext, new SignInAccount(SignInAccountKind.TeamMember, member.Id));
 
         if (member.MustChangePassword) return RedirectToAction(nameof(ChangePassword));
         if (!string.IsNullOrWhiteSpace(returnUrl) && Url.IsLocalUrl(returnUrl)) return LocalRedirect(returnUrl);

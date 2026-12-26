@@ -76,6 +76,9 @@ public class TwoStepController : Controller
 
         var props = PortalSignIn.Session(signIn.Pending.R);
         var mustChangePassword = signIn.Person.Member?.MustChangePassword ?? signIn.Person.Agent.MustChangePassword;
+        // 805: both steps passed from a browser with no good mark, and not the account's very first sign-in: the holder is told.
+        var newBrowser805 = (signIn.Person.Member is { } member805 ? member805.LastLoginAt : signIn.Person.Agent.LastLoginAt) != null
+            && SecurityNotices.IsNewBrowser(HttpContext, signIn.Person.SignIn, signIn.Person.PasswordHash);
         if (signIn.Person.Member is { } member)
         {
             await PortalSignIn.TeamMemberAsync(HttpContext, member, signIn.Person.Agent, props, signIn.Row.Stamp);
@@ -89,6 +92,7 @@ public class TwoStepController : Controller
         // 683 (audit 2026-11-26, D02-04): both steps passed, so this browser is known for the account: it may still
         // try the password while the account is locked (KnownBrowsers). Two-step itself is unchanged.
         KnownBrowsers.Remember(HttpContext, signIn.Person.SignIn, signIn.Person.PasswordHash);
+        if (newBrowser805) SecurityNotices.NewSignIn(HttpContext, signIn.Person.SignIn);
 
         if (result == TwoStepGate.CodeResult.RightRecoveryCode)
         {
