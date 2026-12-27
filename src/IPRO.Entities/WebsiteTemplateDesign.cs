@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Text.Json;
 
 namespace IPRO.Entities;
@@ -17,6 +18,9 @@ public class WebsiteTemplateDesign
     public string ButtonStyle { get; set; } = "soft";
     public string SidebarPosition { get; set; } = "none";
     public int Version { get; set; } = 1;
+    // 808 (decision 82): the kinds of business this design is recommended for (DesignFamilies keys). A label and an
+    // order in the gallery, never a limit. Empty: recommended to nobody in particular.
+    public System.Collections.Generic.List<string> Families { get; set; } = new();
 
     public static WebsiteTemplateDesign FromTemplate(WebsiteTemplate? template, AgentDesignOverrides? overrides = null)
     {
@@ -97,6 +101,12 @@ public class WebsiteTemplateDesign
             if (TryGetString(root, "sidebarPosition", out var sidebarPosition))
             {
                 design.SidebarPosition = NormalizeOption(sidebarPosition, new[] { "none", "left", "right" }, design.SidebarPosition);
+            }
+
+            if (root.TryGetProperty("families", out var familiesElement) && familiesElement.ValueKind == JsonValueKind.Array)
+            {
+                design.Families = DesignFamilies.Clean(familiesElement.EnumerateArray()
+                    .Where(f => f.ValueKind == JsonValueKind.String).Select(f => f.GetString()));
             }
 
             if (root.TryGetProperty("version", out var versionElement) &&
@@ -181,6 +191,7 @@ public class WebsiteTemplateDesign
         sectionSpacing = SectionSpacing,
         buttonStyle = ButtonStyle,
         sidebarPosition = SidebarPosition,
+        families = DesignFamilies.Clean(Families),
         version = Math.Max(1, Version)
     }, new JsonSerializerOptions { WriteIndented = true });
 

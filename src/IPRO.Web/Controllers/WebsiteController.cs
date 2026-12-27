@@ -66,7 +66,38 @@ public class WebsiteController : Controller
         // 585: the new builder (Beta) card, for an adviser a SuperAdmin switched it on for (or whose
         // site has changes from it that can still be put back).
         ViewBag.BuilderBeta = website == null ? null : await BuilderBetaCardAsync(website);
+        // 808 (decision 83): the one card for the design.
+        ViewBag.DesignCard = website == null ? null : await DesignCardAsync((ViewBag.BuilderBeta as IPRO.Web.Models.WebsiteBuilderCardViewModel)?.State.OpenDraft != null);
         return View(website);
+    }
+
+    private async Task<IPRO.Web.Models.WebsiteDesignCardViewModel?> DesignCardAsync(bool draftOpen)
+    {
+        var site = await _db.AgentWebsites.AsNoTracking().Include(w => w.Template).FirstOrDefaultAsync(w => w.AgentUserId == AgentId);
+        if (site == null) return null;
+        var agent = await _agents.GetByIdAsync(AgentId);
+        var catalog = await IPRO.Business.SiteImport.SiteDesigns.CatalogAsync(_db, agent);
+        var current = IPRO.Business.SiteImport.SiteDesigns.Current(site, catalog);
+        var offer = catalog.Find(current.Template);
+        var picture = "null";
+        if (offer != null)
+        {
+            // The design as the gallery draws it, with the website's own colours, font and shapes over the design's.
+            var item = IPRO.Business.SiteImport.SiteDesigns.Item(offer);
+            if (item["look"] is Dictionary<string, object> look)
+            {
+                look["accent"] = current.Accent; look["background"] = current.Background; look["font"] = current.Font;
+                look["buttons"] = current.Buttons; look["spacing"] = current.Spacing; look["heroStyle"] = current.HeroStyle;
+            }
+            picture = JsonSerializer.Serialize(item);
+        }
+        return new IPRO.Web.Models.WebsiteDesignCardViewModel
+        {
+            Name = offer?.Template.Name ?? site.Template?.Name ?? "Your design",
+            PictureJson = picture,
+            DraftOpen = draftOpen,
+            Count = catalog.Items.Count
+        };
     }
 
     private async Task<IPRO.Web.Models.WebsiteBuilderCardViewModel?> BuilderBetaCardAsync(AgentWebsite website)
@@ -85,7 +116,7 @@ public class WebsiteController : Controller
 
     [HttpPost, ValidateAntiForgeryToken]
     [RequestSizeLimit(8 * 1024 * 1024)]
-    public async Task<IActionResult> Save(AgentWebsite model, IFormFile? logo, bool applyTemplateDefaults = false, bool keepDomain = false)
+    public async Task<IActionResult> Save(AgentWebsite model, IFormFile? logo, bool applyTemplateDefaults = false, bool keepDomain = false, bool keepLook = false)
     {
         var gate = await RequireWebsiteAccessAsync();
         if (gate != null) return gate;
@@ -113,6 +144,21 @@ public class WebsiteController : Controller
         {
             model.CustomDomain = existing?.CustomDomain ?? string.Empty;
             model.CustomDomainDisplay = existing?.CustomDomainDisplay ?? string.Empty;
+        }
+        // 808 (decision 83): the design with its colours, font and shapes is chosen on the Design page now; My Website's
+        // form says so (keepLook) and they stay exactly as they are, whatever another tab changed meanwhile.
+        if (keepLook && existing != null)
+        {
+            applyTemplateDefaults = false;
+            model.TemplateId = existing.TemplateId;
+            model.ThemeColor = existing.ThemeColor;
+            model.FontFamilyOverride = existing.FontFamilyOverride;
+            model.HeadingFontSizeOverride = existing.HeadingFontSizeOverride;
+            model.BodyFontSizeOverride = existing.BodyFontSizeOverride;
+            model.BackgroundColorOverride = existing.BackgroundColorOverride;
+            model.ButtonStyleOverride = existing.ButtonStyleOverride;
+            model.SectionSpacingOverride = existing.SectionSpacingOverride;
+            model.HeroStyleOverride = existing.HeroStyleOverride;
         }
         var selectedTemplate = await _db.WebsiteTemplates.AsNoTracking().FirstOrDefaultAsync(t => t.Id == model.TemplateId);
         if (selectedTemplate == null || (!selectedTemplate.IsActive && existing?.TemplateId != selectedTemplate.Id))
@@ -542,6 +588,101 @@ public class WebsiteController : Controller
     }
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Unpublish() { var gate = await RequireWebsiteAccessAsync(); if (gate != null) return gate; await _websites.UnpublishAsync(AgentId); TempData["Warning"] = "Website taken offline."; return RedirectToAction(nameof(Index)); }
+
+    // 808 (decision 83, the owner 2026-12-27: "for an end user is very confusing ... deciding on color/etc is too early"):
+    // the one place a website's design is chosen in the portal. Step 1 is the gallery (the same list, names and drawings
+    // as the builder; recommended for the adviser's kind of business first, every design open to all). Step 2 shows the
+    // adviser's OWN pages in the design they picked, with the colours, font and shapes beside that live view. Nothing is
+    // stored until Use this design. `design` opens step 2 on that design ("current" = the one on the website).
+    [HttpGet]
+    public async Task<IActionResult> Design(string? design = null)
+    {
+        var gate = await RequireWebsiteAccessAsync();
+        if (gate != null) return gate;
+
+        var site = await _db.AgentWebsites.AsNoTracking().Include(w => w.Template).FirstOrDefaultAsync(w => w.AgentUserId == AgentId);
+        if (site == null)
+        {
+            TempData["Error"] = "Save your website settings once, then choose a design.";
+            return RedirectToAction(nameof(Index));
+        }
+        var agent = await _agents.GetByIdAsync(AgentId);
+        var catalog = await IPRO.Business.SiteImport.SiteDesigns.CatalogAsync(_db, agent);
+        var current = IPRO.Business.SiteImport.SiteDesigns.Current(site, catalog);
+        return View(new IPRO.Web.Models.WebsiteDesignViewModel
+        {
+            DesignsJson = JsonSerializer.Serialize(IPRO.Business.SiteImport.SiteDesigns.Designs(catalog)),
+            CurrentJson = JsonSerializer.Serialize(ChoiceValues(current)),
+            Open = (design ?? string.Empty).Trim(),
+            FamilyName = DesignFamilies.NameOf(DesignFamilies.For(agent?.Profession, agent?.BusinessType)),
+            SiteTitle = site.SiteTitle ?? string.Empty,
+            Count = catalog.Items.Count
+        });
+    }
+
+    private static Dictionary<string, object> ChoiceValues(IPRO.Business.SiteImport.SiteDesignChoice c) => new()
+    {
+        ["template"] = c.Template, ["accent"] = c.Accent, ["background"] = c.Background, ["font"] = c.Font,
+        ["headingSize"] = c.HeadingSize, ["bodySize"] = c.BodySize, ["buttons"] = c.Buttons, ["spacing"] = c.Spacing,
+        ["heroStyle"] = c.HeroStyle, ["headerStyle"] = c.HeaderStyle, ["logoPosition"] = c.LogoPosition, ["logoSize"] = c.LogoSize
+    };
+
+    // The choice a Design page sent, checked against what iPro offers this adviser. Null with a sentence when it is not one.
+    private async Task<(IPRO.Business.SiteImport.SiteDesignOffer? Offer, IPRO.Business.SiteImport.SiteDesignChoice? Choice, string Problem)> ReadDesignChoiceAsync(string? choice, AgentWebsite site)
+    {
+        var read = IPRO.Business.SiteImport.SiteDesigns.ReadChoice(choice, out var problem);
+        if (read == null) return (null, null, problem);
+        var agent = await _agents.GetByIdAsync(AgentId);
+        var catalog = await IPRO.Business.SiteImport.SiteDesigns.CatalogAsync(_db, agent);
+        var problems = IPRO.Business.SiteImport.SiteDesigns.Problems(read, catalog, IPRO.Business.SiteImport.SiteDesigns.PresentFont(site));
+        if (problems.Count > 0) return (null, null, problems[0]);
+        var offer = catalog.Find(read.Template);
+        return offer == null ? (null, null, "That design is no longer offered. Choose another.") : (offer, read, string.Empty);
+    }
+
+    // The adviser's own pages in the choice they are trying (the Design page's live view). Reads only; nothing is stored.
+    [HttpGet]
+    public async Task<IActionResult> DesignPreview(string? choice)
+    {
+        var gate = await RequireWebsiteAccessAsync();
+        if (gate != null) return gate;
+
+        var site = await _db.AgentWebsites.AsNoTracking().Include(w => w.Template).FirstOrDefaultAsync(w => w.AgentUserId == AgentId);
+        if (site == null) return NotFound();
+        var (offer, read, problem) = await ReadDesignChoiceAsync(choice, site);
+        if (offer == null || read == null) return BadRequest(problem);
+
+        var model = await TemplatePreviewBuilder.BuildAsync(_db, AgentId, offer.Template.Id, useDefaults: false,
+            preview => IPRO.Business.SiteImport.SiteDesigns.Apply(preview, offer, read));
+        if (model == null) return NotFound();
+        ViewBag.IsTemplatePreview = true;
+        ViewBag.PreviewBanner = "Your own pages in this design. Nothing on your website has changed.";
+        return View("~/Views/PublicWebsite/Index.cshtml", model);
+    }
+
+    // Use this design: the website takes the design and the choices made beside the live view, at once.
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> DesignApply(string? choice)
+    {
+        var gate = await RequireWebsiteAccessAsync();
+        if (gate != null) return gate;
+
+        // The stored row is read on its own (no template beside it), so only its own columns are written; the copy with
+        // its template is for reading the font the site has now.
+        var site = await _db.AgentWebsites.FirstOrDefaultAsync(w => w.AgentUserId == AgentId);
+        var asItIs = await _db.AgentWebsites.AsNoTracking().Include(w => w.Template).FirstOrDefaultAsync(w => w.AgentUserId == AgentId);
+        if (site == null || asItIs == null) return RedirectToAction(nameof(Index));
+        var (offer, read, problem) = await ReadDesignChoiceAsync(choice, asItIs);
+        if (offer == null || read == null)
+        {
+            TempData["Error"] = problem;
+            return RedirectToAction(nameof(Design));
+        }
+        IPRO.Business.SiteImport.SiteDesigns.Apply(site, offer, read);
+        await _websites.UpdateAsync(site);
+        TempData["Success"] = $"Your website now uses {offer.Template.Name}.";
+        return RedirectToAction(nameof(Index));
+    }
 
     [HttpGet]
     public async Task<IActionResult> PreviewTemplate(int templateId, bool useDefaults = false)

@@ -117,6 +117,11 @@
   </div>
 </div>
 
+@if (ViewBag.DesignCard is IPRO.Web.Models.WebsiteDesignCardViewModel designCard)
+{
+  <partial name="_DesignCard" model="designCard" />
+}
+
 @if (ViewBag.BuilderBeta is IPRO.Web.Models.WebsiteBuilderCardViewModel builderBeta)
 {
   <partial name="_BuilderBetaCard" model="builderBeta" />
@@ -162,114 +167,8 @@
               <div class="form-text" id="siteLanguageHelp">The language your pages are written in, for screen readers. iPro's own words on your site, such as form labels, stay in English for now.</div>
             </div>
             <div class="col-12">
-              <div id="websiteThemesLabel" class="form-label fw-semibold">Website Themes</div>
-              <div class="theme-gallery" role="group" aria-labelledby="websiteThemesLabel">
-                <button type="button" class="theme-card" data-theme="heritage-green"
-                        data-accent="#1F6B4D" data-background="#F6F8F4" data-font="Georgia, 'Times New Roman', serif"
-                        data-heading-size="24" data-body-size="17" data-button="soft" data-spacing="comfortable" data-hero="classic">
-                  <span class="theme-card__swatch" style="background:linear-gradient(135deg, #1F6B4D 55%, #F6F8F4 55%)"></span>
-                  <span class="theme-card__name">Heritage Green</span>
-                  <span class="theme-card__desc">Serif, warm sage paper, established &amp; trustworthy</span>
-                </button>
-                <button type="button" class="theme-card" data-theme="modern-minimal"
-                        data-accent="#0EA5E9" data-background="#FAFAFA" data-font="'Segoe UI', Arial, Helvetica, sans-serif"
-                        data-heading-size="24" data-body-size="17" data-button="pill" data-spacing="spacious" data-hero="clean">
-                  <span class="theme-card__swatch" style="background:linear-gradient(135deg, #0EA5E9 55%, #FAFAFA 55%)"></span>
-                  <span class="theme-card__name">Modern Minimal</span>
-                  <span class="theme-card__desc">Clean sans, bright white, generous space</span>
-                </button>
-                <button type="button" class="theme-card" data-theme="classic-navy"
-                        data-accent="#1B3A5C" data-background="#FFFFFF" data-font="'Times New Roman', Times, serif"
-                        data-heading-size="24" data-body-size="17" data-button="square" data-spacing="comfortable" data-hero="gradient">
-                  <span class="theme-card__swatch" style="background:linear-gradient(135deg, #1B3A5C 55%, #FFFFFF 55%)"></span>
-                  <span class="theme-card__name">Classic Navy</span>
-                  <span class="theme-card__desc">Traditional serif, navy &amp; white, formal</span>
-                </button>
-              </div>
-              <div class="form-text">Pick a complete look — color, font, spacing, and button style all set together. Fine-tune any of it below afterward if you want.</div>
-            </div>
-            <div class="col-12">
-              <div id="colorPalettesLabel" class="form-label fw-semibold">Color Palettes</div>
-              <div class="palette-picker" role="group" aria-labelledby="colorPalettesLabel">
-                <button type="button" class="palette-swatch" data-accent="#1457d9" data-background="#f4f7fb" style="--swatch-accent:#1457d9;--swatch-bg:#f4f7fb" title="Ocean Blue" aria-label="Ocean Blue"></button>
-                <button type="button" class="palette-swatch" data-accent="#d9541f" data-background="#fdf6f0" style="--swatch-accent:#d9541f;--swatch-bg:#fdf6f0" title="Sunset Orange" aria-label="Sunset Orange"></button>
-                <button type="button" class="palette-swatch" data-accent="#1f7a4d" data-background="#f2f8f4" style="--swatch-accent:#1f7a4d;--swatch-bg:#f2f8f4" title="Forest Green" aria-label="Forest Green"></button>
-                <button type="button" class="palette-swatch" data-accent="#4b5563" data-background="#f5f6f7" style="--swatch-accent:#4b5563;--swatch-bg:#f5f6f7" title="Slate Gray" aria-label="Slate Gray"></button>
-                <button type="button" class="palette-swatch" data-accent="#7a1f3d" data-background="#faf3f5" style="--swatch-accent:#7a1f3d;--swatch-bg:#faf3f5" title="Burgundy" aria-label="Burgundy"></button>
-                <button type="button" class="palette-swatch" data-accent="#5b2f9e" data-background="#f6f3fb" style="--swatch-accent:#5b2f9e;--swatch-bg:#f6f3fb" title="Royal Purple" aria-label="Royal Purple"></button>
-                <button type="button" class="palette-swatch" data-accent="#b8892b" data-background="#f8f6f0" style="--swatch-accent:#b8892b;--swatch-bg:#f8f6f0" title="Amber Gold" aria-label="Amber Gold"></button>
-                <button type="button" class="palette-swatch" data-accent="#0f8c8c" data-background="#f0f9f9" style="--swatch-accent:#0f8c8c;--swatch-bg:#f0f9f9" title="Teal" aria-label="Teal"></button>
-              </div>
-              <div class="form-text">Click a palette to set both colors at once, then fine-tune below if needed.</div>
-            </div>
-            <div class="col-md-6">
-              <label for="ThemeColor" class="form-label fw-semibold">Theme Color</label>
-              <div class="input-group">
-                <input name="ThemeColor" id="ThemeColor" type="color" class="form-control form-control-color" value="@themeColor" style="width:64px" />
-                <input id="themeHex" type="text" class="form-control" value="@themeColor" aria-label="Theme color code" readonly />
-              </div>
-              <div class="form-text">Your color and style choices stay in place when you switch templates. Use <strong>Reset to Template Defaults</strong> below if you want this template's suggested look instead.</div>
-              @* 578: the owner's wording (2026-10-15). The designs keep any colour readable (AccentContrast). *@
-              <div class="form-text">We adjust text on your colour so it stays readable.</div>
-            </div>
-            <div class="col-12">
               <label for="f-TagLine" class="form-label fw-semibold">Tagline</label>
               <input id="f-TagLine" name="TagLine" class="form-control" value="@tagLine" placeholder="Helping families and businesses plan with confidence" />
-            </div>
-            <div class="col-md-4">
-              <label for="f-FontFamilyOverride" class="form-label fw-semibold">Font Family</label>
-              <select id="f-FontFamilyOverride" name="FontFamilyOverride" class="form-select">
-                @* 683 (audit 2026-11-26, W08-10): one option is marked chosen, by the whole saved value (WebsiteFontChoices). *@
-                <option value="" selected="@(chosenFont.Length == 0 ? "selected" : null)">Match template default</option>
-                <option value="Arial, Helvetica, sans-serif" selected="@(chosenFont == IPRO.Web.Infrastructure.WebsiteFontChoices.CleanSans ? "selected" : null)">Clean Sans</option>
-                <option value="Georgia, 'Times New Roman', serif" selected="@(chosenFont == IPRO.Web.Infrastructure.WebsiteFontChoices.EditorialSerif ? "selected" : null)">Editorial Serif</option>
-                <option value="'Segoe UI', Arial, Helvetica, sans-serif" selected="@(chosenFont == IPRO.Web.Infrastructure.WebsiteFontChoices.ModernUi ? "selected" : null)">Modern UI</option>
-                <option value="'Times New Roman', Times, serif" selected="@(chosenFont == IPRO.Web.Infrastructure.WebsiteFontChoices.TimesNewRoman ? "selected" : null)">Times New Roman</option>
-              </select>
-              <div class="form-text">Applies to section headings and body text, not the hero banner title.</div>
-            </div>
-            <div class="col-md-4">
-              <label for="f-HeadingFontSizeOverride" class="form-label fw-semibold">Heading Font Size (px)</label>
-              <input id="f-HeadingFontSizeOverride" name="HeadingFontSizeOverride" type="number" min="14" max="40" class="form-control" value="@(headingFontSizeOverride > 0 ? headingFontSizeOverride : selectedDesign.HeadingFontSize)" />
-            </div>
-            <div class="col-md-4">
-              <label for="f-BodyFontSizeOverride" class="form-label fw-semibold">Body Font Size (px)</label>
-              <input id="f-BodyFontSizeOverride" name="BodyFontSizeOverride" type="number" min="12" max="24" class="form-control" value="@(bodyFontSizeOverride > 0 ? bodyFontSizeOverride : selectedDesign.BodyFontSize)" />
-            </div>
-            <div class="col-md-3">
-              <label for="BackgroundColorOverride" class="form-label fw-semibold">Background Color</label>
-              <div class="input-group">
-                <input name="BackgroundColorOverride" id="BackgroundColorOverride" type="color" class="form-control form-control-color" value="@(string.IsNullOrWhiteSpace(backgroundColorOverride) ? selectedDesign.BackgroundColor : backgroundColorOverride)" style="width:64px" />
-              </div>
-              <div class="form-text">Page background behind your content.</div>
-            </div>
-            <div class="col-md-3">
-              <label for="f-ButtonStyleOverride" class="form-label fw-semibold">Button Style</label>
-              <select id="f-ButtonStyleOverride" name="ButtonStyleOverride" class="form-select">
-                <option value="" selected="@(string.IsNullOrWhiteSpace(buttonStyleOverride) ? "selected" : null)">Match template default</option>
-                <option value="square" selected="@(buttonStyleOverride == "square" ? "selected" : null)">Square</option>
-                <option value="soft" selected="@(buttonStyleOverride == "soft" ? "selected" : null)">Soft corners</option>
-                <option value="pill" selected="@(buttonStyleOverride == "pill" ? "selected" : null)">Pill</option>
-              </select>
-            </div>
-            <div class="col-md-3">
-              <label for="f-SectionSpacingOverride" class="form-label fw-semibold">Section Spacing</label>
-              <select id="f-SectionSpacingOverride" name="SectionSpacingOverride" class="form-select">
-                <option value="" selected="@(string.IsNullOrWhiteSpace(sectionSpacingOverride) ? "selected" : null)">Match template default</option>
-                <option value="compact" selected="@(sectionSpacingOverride == "compact" ? "selected" : null)">Compact</option>
-                <option value="comfortable" selected="@(sectionSpacingOverride == "comfortable" ? "selected" : null)">Comfortable</option>
-                <option value="spacious" selected="@(sectionSpacingOverride == "spacious" ? "selected" : null)">Spacious</option>
-              </select>
-            </div>
-            <div class="col-md-3">
-              <label for="f-HeroStyleOverride" class="form-label fw-semibold">Hero Style</label>
-              <select id="f-HeroStyleOverride" name="HeroStyleOverride" class="form-select">
-                <option value="" selected="@(string.IsNullOrWhiteSpace(heroStyleOverride) ? "selected" : null)">Match template default</option>
-                <option value="gradient" selected="@(heroStyleOverride == "gradient" ? "selected" : null)">Gradient</option>
-                <option value="clean" selected="@(heroStyleOverride == "clean" ? "selected" : null)">Clean</option>
-                <option value="classic" selected="@(heroStyleOverride == "classic" ? "selected" : null)">Classic</option>
-              </select>
-              <div class="form-text">Background treatment behind your hero banner.</div>
             </div>
             <div class="col-md-6">
               <label for="temporaryDomain" class="form-label fw-semibold">Temporary Website Domain</label>
@@ -279,6 +178,9 @@
             @* 595: the custom domain and the address on the emails (552) are set on the Domain page; this form leaves them as
                they are (WebsiteController.Save, keepDomain). *@
             <input type="hidden" name="keepDomain" value="true" />
+            @* 808 (decision 83): the design with its colours, font and shapes is chosen on the Design page; this form leaves
+               them as they are (WebsiteController.Save, keepLook). *@
+            <input type="hidden" name="keepLook" value="true" />
             <div class="col-md-6">
               <label for="f-logo" class="form-label fw-semibold">Logo</label>
               <input id="f-logo" type="file" name="logo" class="form-control" accept="image/png,image/jpeg,image/gif,image/webp,.jfif,.jpe" />
@@ -290,101 +192,10 @@
                 </div>
               }
             </div>
-            <div class="col-12">
-              <label for="TemplateId" class="form-label fw-semibold">Template</label>
-              <select name="TemplateId" id="TemplateId" class="d-none" aria-hidden="true">
-                @foreach (var template in templates)
-                {
-                  var design = templateDesigns[template.Id];
-                  <option value="@template.Id"
-                          data-accent="@design.AccentColor"
-                          data-background="@design.BackgroundColor"
-                          data-font="@design.FontFamily"
-                          data-hero="@design.HeroStyle"
-                          data-renderer="@design.Renderer"
-                          data-header="@design.HeaderStyle"
-                          data-layout="@design.HeroLayout"
-                          data-spacing="@design.SectionSpacing"
-                          data-button="@design.ButtonStyle"
-                          data-description="@template.Description"
-                          selected="@(template.Id == selectedTemplateId)">
-                    @template.Name
-                  </option>
-                }
-              </select>
-              @* 637: a card holds a Preview link and its own Choose design button, so it is a group of cards, not a set of
-                 radio buttons (a radio's content cannot be reached, and Enter on Preview chose the design instead). *@
-              <div class="template-gallery mt-2" role="group" aria-label="Website design">
-                @foreach (var template in templates)
-                {
-                  var design = templateDesigns[template.Id];
-                  var familyName = design.Renderer == "classic-sidebar" ? "Classic Sidebar" : design.Renderer == "editorial-visual" ? "Editorial Visual" : "Modern Professional";
-                  var familyCopy = design.Renderer == "classic-sidebar"
-                    ? "Traditional adviser layout with a persistent profile, practical navigation, and an easy reading column."
-                    : design.Renderer == "editorial-visual"
-                      ? "Image-led storytelling, expressive typography, and spacious asymmetric sections."
-                      : "Confident split hero, clear service cards, and conversion-focused calls to action.";
-                  <article class="template-choice @(template.Id == selectedTemplateId ? "is-selected" : "")"
-                           data-template-card="@template.Id"
-                           style="--choice-accent:@design.AccentColor;--choice-bg:@design.BackgroundColor">
-                    <div class="template-choice__visual family-@design.Renderer">
-                      @if (!string.IsNullOrWhiteSpace(template.PreviewImageUrl))
-                      {
-                        <img src="@template.PreviewImageUrl" alt="@template.Name preview" />
-                      }
-                      else
-                      {
-                        <div class="template-choice__mini-nav"><span></span><i></i><i></i><i></i></div>
-                        <div class="template-choice__mini-body"><strong>A better digital presence</strong><span></span><span></span><b></b></div>
-                      }
-                      <span class="template-choice__selected"><i class="fas fa-check me-1"></i>Selected</span>
-                    </div>
-                    <div class="template-choice__body">
-                      <div class="template-choice__family">@familyName</div>
-                      <h6>@template.Name</h6>
-                      <p>@familyCopy</p>
-                      <div class="d-flex gap-2 mt-auto">
-                        <a href="/portal/Website/PreviewTemplate?templateId=@template.Id&useDefaults=true" target="_blank" class="btn btn-sm btn-outline-primary template-preview-action"><i class="fas fa-eye me-1"></i>Preview</a>
-                        <button type="button" class="btn btn-sm @(template.Id == selectedTemplateId ? "btn-primary" : "btn-outline-secondary") template-select-action" data-select-template="@template.Id">@(template.Id == selectedTemplateId ? "Current design" : "Choose design")</button>
-                      </div>
-                    </div>
-                  </article>
-                }
-              </div>
-              <div class="template-selection-bar mt-3">
-                <div><span class="text-muted small">Chosen design</span><strong id="selectedTemplateName">@(selectedTemplate?.Name ?? "Choose a design")</strong><span class="small text-muted" id="selectedTemplateDescription">@(selectedTemplate?.Description ?? "")</span></div>
-                <div class="template-color-note"><i class="fas fa-palette me-2"></i>Your current colors and styles stay in place when you choose a different design. Use <strong>Reset to Template Defaults</strong> below to apply this design's suggested look instead.</div>
-              </div>
-            </div>
-            <div class="col-12">
-              <div class="website-template-preview" id="websiteTemplatePreview"
-                   style="--preview-accent:@themeColor;--preview-bg:@selectedDesign.BackgroundColor;--preview-font:@selectedDesign.FontFamily">
-                <div class="website-template-preview__nav">
-                  <strong id="previewSiteTitle">@(string.IsNullOrWhiteSpace(siteTitle) ? "Your Business" : siteTitle)</strong>
-                  <span>About</span><span>Services</span><span>Contact</span>
-                </div>
-                <div class="website-template-preview__hero">
-                  <div>
-                    <span class="website-template-preview__eyebrow">Professional service</span>
-                    <h3 id="previewHeadline">@(string.IsNullOrWhiteSpace(siteTitle) ? "Welcome to your website" : siteTitle)</h3>
-                    <p id="previewTagline">@(string.IsNullOrWhiteSpace(tagLine) ? "Helping clients move forward with confidence." : tagLine)</p>
-                    <span class="website-template-preview__button">Get in touch</span>
-                  </div>
-                  <div class="website-template-preview__services" aria-hidden="true">
-                    <span></span><span></span><span></span>
-                  </div>
-                </div>
-              </div>
-              <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2">
-                <div class="form-text mt-0">Quick style preview. Use the full preview above to see your real pages and content.</div>
-                <a id="previewSelectedTemplate" href="/portal/Website/PreviewTemplate?templateId=@selectedTemplateId" target="_blank" class="btn btn-sm btn-outline-primary"><i class="fas fa-up-right-from-square me-1"></i>Open full preview</a>
-              </div>
-            </div>
           </div>
 
           <div class="d-flex gap-2 mt-4">
             <button type="submit" class="btn btn-primary btn-lg"><i class="fas fa-save me-2"></i>Save Website Settings</button>
-            <button type="submit" name="applyTemplateDefaults" value="true" class="btn btn-outline-secondary btn-lg js-confirm-submit" data-confirm-message="Replace your theme color, font, background, button style, section spacing, and hero style with this template's suggested defaults?"><i class="fas fa-rotate-left me-2"></i>Reset to Template Defaults</button>
             @if (!isPublished)
             {
               <button type="submit" formaction="/portal/Website/Publish" formmethod="post" formnovalidate class="btn btn-success btn-lg"><i class="fas fa-rocket me-2"></i>Publish</button>
@@ -580,125 +391,6 @@
 </style>
 
 @section Scripts {
-<script nonce="@Context.GetCspNonce()">
-function updateWebsitePreview() {
-  const preview = document.getElementById('websiteTemplatePreview');
-  const color = document.getElementById('ThemeColor');
-  const background = document.getElementById('BackgroundColorOverride');
-  const title = document.querySelector('[name="SiteTitle"]');
-  const tagline = document.querySelector('[name="TagLine"]');
-  if (!preview || !color) return;
-  preview.style.setProperty('--preview-accent', color.value);
-  if (background?.value) preview.style.setProperty('--preview-bg', background.value);
-  document.getElementById('previewSiteTitle').textContent = title?.value || 'Your Business';
-  document.getElementById('previewHeadline').textContent = title?.value || 'Welcome to your website';
-  document.getElementById('previewTagline').textContent = tagline?.value || 'Helping clients move forward with confidence.';
-}
-function updateTemplatePreviewLink() {
-  const select = document.getElementById('TemplateId');
-  const link = document.getElementById('previewSelectedTemplate');
-  if (!select || !link) return;
-  // 683 (audit 2026-11-26, W08-15): the portal's own address (/portal) and the adviser's saved colours, as the link has on load.
-  link.href = `/portal/Website/PreviewTemplate?templateId=${encodeURIComponent(select.value)}`;
-}
-document.getElementById('ThemeColor')?.addEventListener('input', function () {
-  document.getElementById('themeHex').value = this.value;
-  updateWebsitePreview();
-});
-document.getElementById('BackgroundColorOverride')?.addEventListener('input', updateWebsitePreview);
-document.querySelectorAll('.theme-card').forEach(card => {
-  card.addEventListener('click', () => {
-    const color = document.getElementById('ThemeColor');
-    const hex = document.getElementById('themeHex');
-    const background = document.getElementById('BackgroundColorOverride');
-    const font = document.querySelector('[name="FontFamilyOverride"]');
-    const headingSize = document.querySelector('[name="HeadingFontSizeOverride"]');
-    const bodySize = document.querySelector('[name="BodyFontSizeOverride"]');
-    const buttonStyle = document.querySelector('[name="ButtonStyleOverride"]');
-    const spacing = document.querySelector('[name="SectionSpacingOverride"]');
-    const hero = document.querySelector('[name="HeroStyleOverride"]');
-    if (color) color.value = card.dataset.accent;
-    if (hex) hex.value = card.dataset.accent;
-    if (background) background.value = card.dataset.background;
-    if (font) font.value = card.dataset.font;
-    if (headingSize) headingSize.value = card.dataset.headingSize;
-    if (bodySize) bodySize.value = card.dataset.bodySize;
-    if (buttonStyle) buttonStyle.value = card.dataset.button;
-    if (spacing) spacing.value = card.dataset.spacing;
-    if (hero) hero.value = card.dataset.hero;
-    document.querySelectorAll('.theme-card').forEach(c => c.classList.toggle('is-selected', c === card));
-    const preview = document.getElementById('websiteTemplatePreview');
-    if (preview) {
-      preview.style.setProperty('--preview-font', card.dataset.font);
-      preview.classList.toggle('buttons-square', card.dataset.button === 'square');
-      preview.classList.toggle('buttons-pill', card.dataset.button === 'pill');
-    }
-    updateWebsitePreview();
-  });
-});
-document.querySelectorAll('.palette-swatch').forEach(swatch => {
-  swatch.addEventListener('click', () => {
-    const color = document.getElementById('ThemeColor');
-    const hex = document.getElementById('themeHex');
-    const background = document.getElementById('BackgroundColorOverride');
-    if (color) color.value = swatch.dataset.accent;
-    if (hex) hex.value = swatch.dataset.accent;
-    if (background) background.value = swatch.dataset.background;
-    updateWebsitePreview();
-  });
-});
-document.querySelector('[name="SiteTitle"]')?.addEventListener('input', updateWebsitePreview);
-document.querySelector('[name="TagLine"]')?.addEventListener('input', updateWebsitePreview);
-document.getElementById('TemplateId')?.addEventListener('change', function () {
-  const selected = this.options[this.selectedIndex];
-  const preview = document.getElementById('websiteTemplatePreview');
-  if (preview) {
-    preview.style.setProperty('--preview-bg', selected?.dataset?.background || '#f4f7fb');
-    preview.style.setProperty('--preview-font', selected?.dataset?.font || 'Arial, Helvetica, sans-serif');
-    preview.classList.toggle('is-classic', selected?.dataset?.renderer === 'classic-sidebar');
-    preview.classList.toggle('is-editorial', selected?.dataset?.renderer === 'editorial-visual');
-    preview.classList.toggle('is-centered', selected?.dataset?.layout === 'centered');
-    preview.classList.toggle('buttons-square', selected?.dataset?.button === 'square');
-    preview.classList.toggle('buttons-pill', selected?.dataset?.button === 'pill');
-  }
-  const description = document.getElementById('selectedTemplateDescription');
-  const name = document.getElementById('selectedTemplateName');
-  if (description) description.textContent = selected?.dataset?.description || '';
-  if (name) name.textContent = selected?.textContent?.trim() || 'Choose a design';
-  document.querySelectorAll('[data-template-card]').forEach(card => {
-    const active = card.dataset.templateCard === this.value;
-    card.classList.toggle('is-selected', active);
-    const button = card.querySelector('.template-select-action');
-    if (button) {
-      button.textContent = active ? 'Current design' : 'Choose design';
-      button.classList.toggle('btn-primary', active);
-      button.classList.toggle('btn-outline-secondary', !active);
-    }
-  });
-  updateWebsitePreview();
-  updateTemplatePreviewLink();
-});
-function chooseTemplate(id) {
-  const select = document.getElementById('TemplateId');
-  if (!select) return;
-  select.value = String(id);
-  // 638 (found 2026-11-20 checking DOCS/04): choosing a design used to copy the design's own colour into Theme Color,
-  // although the note beside it promises "Your current colors and styles stay in place when you choose a different
-  // design". The adviser's colours stay now; Reset to Template Defaults is where a design's own look is taken.
-  select.dispatchEvent(new Event('change'));
-  document.getElementById('selectedTemplateName')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-}
-document.querySelectorAll('[data-select-template]').forEach(button => button.addEventListener('click', event => {
-  event.stopPropagation();
-  chooseTemplate(button.dataset.selectTemplate);
-}));
-document.querySelectorAll('[data-template-card]').forEach(card => {
-  card.addEventListener('click', event => {
-    if (event.target.closest('.template-preview-action')) return;
-    chooseTemplate(card.dataset.templateCard);
-  });
-});
-updateWebsitePreview();
-document.getElementById('TemplateId')?.dispatchEvent(new Event('change'));
-</script>
+<script src="~/js/design-picture.js" asp-append-version="true"></script>
+<script src="~/js/design-card.js" asp-append-version="true"></script>
 }

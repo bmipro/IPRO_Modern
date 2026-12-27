@@ -1,0 +1,22 @@
+namespace IPRO.Web.Models;
+
+// 808 (decision 83): what the Design page is given. The designs and the site's look now travel as the same JSON the
+// builder is sent (SiteDesigns.Designs, and a choice's twelve values), so both screens draw one list the same way.
+public sealed class WebsiteDesignViewModel
+{
+    public string DesignsJson { get; init; } = "{}";
+    public string CurrentJson { get; init; } = "{}";
+    public string Open { get; init; } = string.Empty;
+    public string FamilyName { get; init; } = string.Empty;
+    public string SiteTitle { get; init; } = string.Empty;
+    public int Count { get; init; }
+}
+
+// My Website's one card for the design: its name, what the drawing is made from, and whether a builder draft is open.
+public sealed class WebsiteDesignCardViewModel
+{
+    public string Name { get; init; } = string.Empty;
+    public string PictureJson { get; init; } = "null";
+    public bool DraftOpen { get; init; }
+    public int Count { get; init; }
+}

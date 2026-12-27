@@ -73,10 +73,15 @@ public static class SiteDesigns
     public static SiteDesignCatalog Catalog(IEnumerable<WebsiteTemplate> templates, AgentUser? agent, int most = int.MaxValue)
     {
         var business = (agent?.BusinessType ?? string.Empty).Trim();
+        // 808 (decision 82): a design is recommended to the families it names; the adviser's family comes from their
+        // profession, else their edition (DesignFamilies.For). A template's own BusinessType still counts, as before.
+        var family = DesignFamilies.For(agent?.Profession, agent?.BusinessType);
         var items = templates
             .Where(t => t.IsActive && t.TemplateKey.Length is > 0 and <= MaxKeyLength && BuilderContract.Slug.IsMatch(t.TemplateKey))
-            .Select(t => new SiteDesignOffer(t, WebsiteTemplateDesign.FromTemplate(t),
-                business.Length > 0 && string.Equals((t.BusinessType ?? string.Empty).Trim(), business, StringComparison.OrdinalIgnoreCase)))
+            .Select(t => (Template: t, Own: WebsiteTemplateDesign.FromTemplate(t)))
+            .Select(d => new SiteDesignOffer(d.Template, d.Own,
+                (family.Length > 0 && d.Own.Families.Contains(family, StringComparer.Ordinal)) ||
+                (business.Length > 0 && string.Equals((d.Template.BusinessType ?? string.Empty).Trim(), business, StringComparison.OrdinalIgnoreCase))))
             .OrderByDescending(o => o.Recommended)
             .ThenBy(o => o.Template.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(o => o.Key, StringComparer.Ordinal)

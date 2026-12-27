@@ -7,7 +7,12 @@ namespace IPRO.Web.Infrastructure;
 
 public static class TemplatePreviewBuilder
 {
-    public static async Task<PublicWebsiteViewModel?> BuildAsync(IPRODbContext db, int agentUserId, int templateId, bool useDefaults)
+    public static Task<PublicWebsiteViewModel?> BuildAsync(IPRODbContext db, int agentUserId, int templateId, bool useDefaults) =>
+        BuildAsync(db, agentUserId, templateId, useDefaults, null);
+
+    // 808 (decision 83): the adviser's own pages in a design with the choices they are trying, nothing saved.
+    // `adjust` is given the preview's copy of the site (never the stored row) after the design is set on it.
+    public static async Task<PublicWebsiteViewModel?> BuildAsync(IPRODbContext db, int agentUserId, int templateId, bool useDefaults, Action<AgentWebsite>? adjust)
     {
         var website = await db.AgentWebsites
             .AsNoTracking()
@@ -70,6 +75,9 @@ public static class TemplatePreviewBuilder
             AgentUser = website.AgentUser,
             Template = template
         };
+
+        adjust?.Invoke(previewWebsite);
+        previewWebsite.Template = template;
 
         return new PublicWebsiteViewModel
         {

@@ -1,0 +1,117 @@
+@model IPRO.Web.Models.WebsiteDesignViewModel
+@{
+    // 808 (decision 83, the owner 2026-12-27: "for an end user is very confusing"; "deciding on color/etc is too
+    // early"): the one place a website's design is chosen in the portal. Step 1, the gallery: one list of designs with a
+    // small drawing of each, recommended for the adviser's kind of business first, every design open to everyone
+    // (decision 82). Step 2: the adviser's OWN pages in the design they picked, and only there the colours, font and
+    // shapes, beside that live view. Nothing is stored until Use this design. The list, the names and the drawings are
+    // the builder's (one list, decision 79).
+    ViewData["Title"] = "Design";
+}
+<style>
+  .design-steps { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 18px; padding:0; list-style:none; }
+  .design-steps li { padding:6px 12px; border:1px solid #dbe3ee; border-radius:999px; background:#fff; color:#475569; font-size:.9rem; }
+  .design-steps li.is-here { border-color:var(--bs-primary); color:#0f172a; font-weight:600; }
+  .design-group { font-size:1.05rem; font-weight:700; margin:22px 0 12px; }
+  .design-group__family { margin-left:10px; font-size:.85rem; font-weight:500; color:#475569; }
+  .design-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:16px; }
+  .design-card { display:grid; gap:4px; padding:0 0 12px; text-align:left; background:#fff; border:1px solid #dbe3ee; border-radius:12px; overflow:hidden; cursor:pointer; }
+  .design-card:hover, .design-card:focus-visible { border-color:var(--bs-primary); box-shadow:0 0 0 3px rgba(20,87,217,.16); outline:0; }
+  .design-card.is-current { border-color:#1f7a4d; }
+  .design-card__picture { display:block; aspect-ratio:240/150; border-bottom:1px solid #e5ebf3; background:#f4f7fb; }
+  .design-picture { display:block; width:100%; height:100%; }
+  .design-card__name { padding:8px 14px 0; font-weight:700; color:#0f172a; }
+  .design-card__meta { padding:0 14px; font-size:.82rem; color:#475569; }
+  .design-card__now { justify-self:start; margin:4px 14px 0; padding:2px 10px; border-radius:999px; background:#e3f3ea; color:#14532d; font-size:.78rem; font-weight:600; }
+  .design-adjust { display:grid; grid-template-columns:minmax(240px,300px) minmax(0,1fr); gap:20px; align-items:start; }
+  .design-field { margin-bottom:12px; }
+  .design-field .form-label { font-size:.85rem; font-weight:600; margin-bottom:4px; }
+  .design-view { border:1px solid #dbe3ee; border-radius:12px; background:#e9eef5; padding:10px; overflow:hidden; }
+  .design-view iframe { display:block; width:100%; height:72vh; border:0; border-radius:8px; background:#fff; transform-origin:top left; }
+  #designPage [data-width][aria-pressed="true"] { background:var(--bs-primary); border-color:var(--bs-primary); color:#fff; }
+  @@media (max-width: 900px) { .design-adjust { grid-template-columns:1fr; } }
+</style>
+
+<div id="designPage" data-preview="@Url.Action("DesignPreview", "Website")" data-open="@Model.Open" data-family="@Model.FamilyName">
+  <div class="d-flex flex-wrap gap-2 justify-content-between align-items-start mb-3">
+    <div>
+      <h1 class="h2 fw-bold mb-1"><i class="fas fa-swatchbook me-2 text-primary" aria-hidden="true"></i>Design</h1>
+      <div class="text-muted">How your website looks. Your pages, words and pictures stay as they are.</div>
+    </div>
+    <a href="@Url.Action("Index", "Website")" class="btn btn-outline-secondary"><i class="fas fa-arrow-left me-1" aria-hidden="true"></i>My Website</a>
+  </div>
+
+  <section id="designGallery" aria-labelledby="designGalleryHeading">
+    <ol class="design-steps" aria-label="Steps">
+      <li class="is-here">1. Pick a design</li>
+      <li>2. See your own website in it and make it yours</li>
+      <li>3. Use it</li>
+    </ol>
+    <div class="card border-0 shadow-sm">
+      <div class="card-body p-4">
+        <h2 id="designGalleryHeading" class="h5 fw-bold mb-1">Pick a design</h2>
+        <p class="text-muted mb-3">Each picture is a small drawing of the design with its own colours and font. Pick one to see your own website in it. Nothing changes until you say so.</p>
+        <div id="designSearchRow" class="row g-2 align-items-center mb-2" hidden>
+          <div class="col-md-5">
+            <label for="designSearch" class="visually-hidden">Find a design</label>
+            <input id="designSearch" type="search" class="form-control" placeholder="Find a design: trades, classic, Georgia" autocomplete="off" />
+          </div>
+          <div class="col-auto small text-muted" id="designFound" aria-live="polite"></div>
+        </div>
+        <div id="designGrid"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="designAdjust" aria-labelledby="designAdjustHeading" hidden>
+    <ol class="design-steps" aria-label="Steps">
+      <li>1. Pick a design</li>
+      <li class="is-here">2. See your own website in it and make it yours</li>
+      <li>3. Use it</li>
+    </ol>
+    <div class="card border-0 shadow-sm">
+      <div class="card-body p-4">
+        <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
+          <h2 id="designAdjustHeading" class="h5 fw-bold mb-0" tabindex="-1">Your website in <span id="designName"></span></h2>
+          <div class="d-flex flex-wrap gap-2">
+            <button type="button" id="designBack" class="btn btn-outline-secondary"><i class="fas fa-arrow-left me-1" aria-hidden="true"></i>All designs</button>
+            <form method="post" action="@Url.Action("DesignApply", "Website")" class="d-inline">
+              @Html.AntiForgeryToken()
+              <input type="hidden" name="choice" id="designChoice" value="" />
+              <button type="submit" class="btn btn-primary"><i class="fas fa-check me-1" aria-hidden="true"></i>Use this design</button>
+            </form>
+          </div>
+        </div>
+        <div class="design-adjust">
+          <div>
+            <h3 class="h6 fw-bold">Make it yours</h3>
+            <p class="small text-muted">Each change shows on your pages at the right.</p>
+            <div id="designControls"></div>
+            <button type="button" id="designOwn" class="btn btn-sm btn-outline-secondary">The design's own colours and font</button>
+          </div>
+          <div>
+            <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-2">
+              <div class="small text-muted" id="designStatus" aria-live="polite"></div>
+              <div class="btn-group btn-group-sm" role="group" aria-label="Screen size">
+                <button type="button" class="btn btn-outline-secondary" data-width="computer" aria-pressed="true">Computer</button>
+                <button type="button" class="btn btn-outline-secondary" data-width="tablet" aria-pressed="false">Tablet</button>
+                <button type="button" class="btn btn-outline-secondary" data-width="phone" aria-pressed="false">Phone</button>
+              </div>
+            </div>
+            <div class="design-view" data-view="computer">
+              <iframe id="designFrame" title="Your own website in this design" src="about:blank"></iframe>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <script type="application/json" id="designData">@Html.Raw(Model.DesignsJson)</script>
+  <script type="application/json" id="designCurrent">@Html.Raw(Model.CurrentJson)</script>
+</div>
+
+@section Scripts {
+<script src="~/js/design-picture.js" asp-append-version="true"></script>
+<script src="~/js/design-page.js" asp-append-version="true"></script>
+}

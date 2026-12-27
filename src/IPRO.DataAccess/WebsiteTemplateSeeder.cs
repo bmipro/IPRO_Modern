@@ -3,6 +3,7 @@ using IPRO.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 
 namespace IPRO.DataAccess;
@@ -62,6 +63,25 @@ public static class WebsiteTemplateSeeder
             }
             putIn.Add(EditorialVisualTemplateKey);
         }
+        // 808 (decisions 79 to 83): the designs iPro ships beyond the first three. Each is data only (a layout iPro
+        // already draws, with its own colours, font and shapes, and the kinds of business it is recommended for),
+        // put in ONCE and recorded like the three above, so one SuperAdmin renames, changes or removes stays so.
+        foreach (var shipped in ShippedDesigns808)
+        {
+            if (recorded.Contains(shipped.Key)) continue;
+            if (!templates.Any(t => t.TemplateKey == shipped.Key)) db.WebsiteTemplates.Add(Create808(shipped));
+            putIn.Add(shipped.Key);
+        }
+
+        // 808: the three first designs say whom they are recommended for, once: only a LayoutJson that has no
+        // "families" at all is filled in, so an empty list SuperAdmin saved is a choice and stays.
+        foreach (var template in templates.Where(t => FirstFamilies.ContainsKey(t.TemplateKey) && !HasFamilies(t.LayoutJson)))
+        {
+            var design = WebsiteTemplateDesign.FromTemplate(template);
+            design.Families = FirstFamilies[template.TemplateKey].ToList();
+            template.LayoutJson = design.ToLayoutJson();
+        }
+
         // Written by the save at the end of this step, together with the templates themselves.
         SeedLedger.Record(db, SeedLedger.Templates, putIn);
 
@@ -86,6 +106,89 @@ public static class WebsiteTemplateSeeder
             }
         }
         await db.SaveChangesAsync();
+    }
+
+    // 808: one shipped design, as data. The header and banner arrangement follow the layout (ForLayout below).
+    public sealed record Shipped808(string Key, string Name, string Description, string Renderer, string Accent, string Background,
+        string Font, string Buttons, string Spacing, string Hero, string[] Families);
+
+    // The first trade designs (decision 82's six families), My Website's three former Themes (decision 83) and the
+    // builder's four planning designs re-made as a look (decision 81; Private Brief is a light page here, because a
+    // dark background does not make a dark site on today's layouts). Colours keep white text readable on the accent.
+    public static readonly IReadOnlyList<Shipped808> ShippedDesigns808 = new Shipped808[]
+    {
+        new("trades-bold", "Trades Bold", "Strong and direct, with a warm call-us colour. For trades people who want the phone to ring.", "modern-professional", "#c2410c", "#fff8f3", "'Segoe UI', Arial, Helvetica, sans-serif", "square", "comfortable", "gradient", new[] { "home-trades", "building" }),
+        new("service-blue", "Service Blue", "Clean and dependable in workwear blue. For service calls and repairs.", "modern-professional", "#0b5cab", "#f3f7fc", "Arial, Helvetica, sans-serif", "soft", "comfortable", "clean", new[] { "home-trades" }),
+        new("on-call", "On Call", "A side menu and a plain, practical page in emergency red. Every service one click away.", "classic-sidebar", "#b42318", "#faf7f5", "'Segoe UI', Arial, Helvetica, sans-serif", "square", "compact", "classic", new[] { "home-trades" }),
+        new("craftsman", "Craftsman", "Warm timber tones and a serif heading. For builders, carpenters and renovators.", "classic-sidebar", "#8a5a2b", "#f7f2e9", "Georgia, 'Times New Roman', serif", "square", "comfortable", "classic", new[] { "building" }),
+        new("blueprint", "Blueprint", "Drawing-office blue on a cool grey page. Precise and solid.", "modern-professional", "#1f4e79", "#f4f6f8", "Arial, Helvetica, sans-serif", "square", "comfortable", "clean", new[] { "building", "offices" }),
+        new("fresh-green", "Fresh Green", "Bright and open in garden green. For landscaping, cleaning and property care.", "modern-professional", "#276749", "#f3f9f4", "'Segoe UI', Arial, Helvetica, sans-serif", "soft", "spacious", "gradient", new[] { "outdoor" }),
+        new("clear-sky", "Clear Sky", "A large picture and airy blue-green. For outdoor and seasonal work.", "editorial-visual", "#0e7490", "#f4fafb", "Arial, Helvetica, sans-serif", "pill", "spacious", "clean", new[] { "outdoor" }),
+        new("calm-care", "Calm Care", "Light, quiet and clean in a soft teal. For clinics and practices.", "modern-professional", "#0f766e", "#f4fbfa", "'Segoe UI', Arial, Helvetica, sans-serif", "pill", "spacious", "clean", new[] { "health" }),
+        new("warm-welcome", "Warm Welcome", "A large picture, a serif heading and a warm clay colour. For studios and personal care.", "editorial-visual", "#b4533c", "#fbf6f1", "Georgia, 'Times New Roman', serif", "pill", "spacious", "clean", new[] { "health", "creative" }),
+        new("heritage-green", "Heritage Green", "Serif on warm sage paper. Established and trustworthy.", "modern-professional", "#1f6b4d", "#f6f8f4", "Georgia, 'Times New Roman', serif", "soft", "comfortable", "classic", new[] { "offices" }),
+        new("modern-minimal", "Modern Minimal", "Clean sans, bright white and generous space.", "modern-professional", "#0369a1", "#fafafa", "'Segoe UI', Arial, Helvetica, sans-serif", "pill", "spacious", "clean", new[] { "offices", "creative" }),
+        new("classic-navy", "Classic Navy", "Traditional serif in navy and white. Formal.", "modern-professional", "#1b3a5c", "#ffffff", "'Times New Roman', Times, serif", "square", "comfortable", "gradient", new[] { "offices" }),
+        new("planning-desk", "Planning Desk", "Deep green with a serif heading. Calm and considered, for advice given across a desk.", "modern-professional", "#275c48", "#eef2ed", "Georgia, 'Times New Roman', serif", "soft", "comfortable", "clean", new[] { "offices" }),
+        new("evidence-first", "Evidence First", "Charcoal on white, compact and factual. The numbers speak first.", "modern-professional", "#272c30", "#ffffff", "Arial, Helvetica, sans-serif", "square", "compact", "clean", new[] { "offices" }),
+        new("local-counsel", "Local Counsel", "A side menu and a friendly green-grey page. A neighbourhood office.", "classic-sidebar", "#2f6f5e", "#f0f5f3", "Arial, Helvetica, sans-serif", "soft", "comfortable", "classic", new[] { "offices" }),
+        new("private-brief", "Private Brief", "A large picture and a quiet sage page with serif headings. Discreet.", "editorial-visual", "#4f5d43", "#f2f4ed", "Georgia, 'Times New Roman', serif", "pill", "spacious", "clean", new[] { "offices" }),
+        new("studio", "Studio", "A large picture and a rich berry accent with serif headings. For work that is shown.", "editorial-visual", "#9d174d", "#fbf7f8", "Georgia, 'Times New Roman', serif", "pill", "spacious", "clean", new[] { "creative" }),
+        new("gallery", "Gallery", "Light and modern with a violet accent. For designers and planners.", "modern-professional", "#6d28d9", "#faf8ff", "'Segoe UI', Arial, Helvetica, sans-serif", "pill", "spacious", "clean", new[] { "creative" }),
+    };
+
+    // Whom the three first designs are recommended for (filled in once, see SeedCoreAsync).
+    public static readonly IReadOnlyDictionary<string, string[]> FirstFamilies = new Dictionary<string, string[]>
+    {
+        [DefaultTemplateKey] = new[] { DesignFamilies.Offices },
+        [ClassicSidebarTemplateKey] = new[] { DesignFamilies.Offices },
+        [EditorialVisualTemplateKey] = new[] { DesignFamilies.Creative },
+    };
+
+    public static WebsiteTemplate Create808(Shipped808 d)
+    {
+        var (header, heroLayout, sidebar) = d.Renderer switch
+        {
+            "classic-sidebar" => ("sidebar", "split", "left"),
+            "editorial-visual" => ("overlay", "image-left", "none"),
+            _ => ("light", "split", "none")
+        };
+        return new WebsiteTemplate
+        {
+            TemplateKey = d.Key,
+            Name = d.Name,
+            Description = d.Description,
+            BusinessType = string.Empty,
+            PreviewImageUrl = string.Empty,
+            LayoutJson = new WebsiteTemplateDesign
+            {
+                Renderer = d.Renderer,
+                AccentColor = d.Accent,
+                BackgroundColor = d.Background,
+                FontFamily = d.Font,
+                HeaderStyle = header,
+                HeroLayout = heroLayout,
+                HeroStyle = d.Hero,
+                SectionSpacing = d.Spacing,
+                ButtonStyle = d.Buttons,
+                SidebarPosition = sidebar,
+                Families = d.Families.ToList()
+            }.ToLayoutJson(),
+            IsActive = true,
+            IsDefault = false,
+            CreatedAt = DateTime.UtcNow
+        };
+    }
+
+    private static bool HasFamilies(string? layoutJson)
+    {
+        if (string.IsNullOrWhiteSpace(layoutJson)) return false;
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(layoutJson);
+            return document.RootElement.ValueKind == System.Text.Json.JsonValueKind.Object && document.RootElement.TryGetProperty("families", out _);
+        }
+        catch (System.Text.Json.JsonException) { return false; }
     }
 
     public static WebsiteTemplate CreateDefaultTemplate() => new()
