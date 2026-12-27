@@ -116,8 +116,14 @@ public static class SiteDesigns
         HeroStyle = site.HeroStyleOverride
     };
 
+    // The font the site draws with now, as Current reports it to the builder. A site may hold a font from before the
+    // four lists (an older or imported one, WebsiteFontChoices): the builder sends it back unchanged when the adviser
+    // moves only a colour, so it is taken as the site's own and never as a new value.
+    public static string PresentFont(AgentWebsite site) => WebsiteTemplateDesign.FromTemplate(site.Template, Overrides(site)).FontFamily;
+
     // Why a choice cannot be taken, in sentences for the adviser; empty when it can (section 2.1's table).
-    public static List<string> Problems(SiteDesignChoice choice, SiteDesignCatalog catalog)
+    // presentFont: the site's own font now (PresentFont), allowed beside the lists and the design's own.
+    public static List<string> Problems(SiteDesignChoice choice, SiteDesignCatalog catalog, string? presentFont = null)
     {
         var problems = new List<string>();
         var offer = catalog.Find(choice.Template);
@@ -128,7 +134,8 @@ public static class SiteDesigns
         }
         if (!Colour.IsMatch(choice.Accent)) problems.Add("The design's accent colour is not a colour iPro can read (it must look like #1457d9).");
         if (!Colour.IsMatch(choice.Background)) problems.Add("The design's background colour is not a colour iPro can read (it must look like #f4f7fb).");
-        if (!Fonts.Any(f => string.Equals(f.List, choice.Font, StringComparison.Ordinal)) && !string.Equals(choice.Font, offer.Own.FontFamily, StringComparison.Ordinal))
+        if (!Fonts.Any(f => string.Equals(f.List, choice.Font, StringComparison.Ordinal)) && !string.Equals(choice.Font, offer.Own.FontFamily, StringComparison.Ordinal)
+            && !(!string.IsNullOrEmpty(presentFont) && string.Equals(choice.Font, presentFont, StringComparison.Ordinal)))
             problems.Add("The design's font is not one of the fonts iPro offers.");
         if (choice.HeadingSize is < 14 or > 40) problems.Add("The design's heading size must be between 14 and 40 pixels.");
         if (choice.BodySize is < 12 or > 24) problems.Add("The design's text size must be between 12 and 24 pixels.");

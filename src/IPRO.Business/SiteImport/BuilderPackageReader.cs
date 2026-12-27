@@ -878,12 +878,17 @@ public static class BuilderPackageReader
                 }
                 return null;
             }
+            if (_context.DesignsOff)
+            {
+                _problems.Add(null, null, "2.1", "Choosing a design in the builder is switched off for now. In the builder, under Site styles, press Keep my website's present look, then send again. Colours and fonts can still be set on My Website.");
+                return null;
+            }
             if (_context.Designs == null)
             {
                 _problems.Add(null, null, "2.1", "This package chooses a design. A design can be chosen only for a site opened in the builder from iPro.");
                 return null;
             }
-            foreach (var problem in SiteDesigns.Problems(choice, _context.Designs)) _problems.Add(null, null, "2.1", problem);
+            foreach (var problem in SiteDesigns.Problems(choice, _context.Designs, _context.PresentFont)) _problems.Add(null, null, "2.1", problem);
             return _problems.Count == before ? choice : null;
         }
 

@@ -68,8 +68,11 @@ public static class BuilderImportService
             return new BuilderImportContext(handover.HandoverId, allowed, new HashSet<int>(), new HashSet<int>(), known, remaining);
         }
         // 808: the designs a return's `design` may name: every active one, asked again each time the package is read,
-        // so a design retired since the adviser chose it is refused with a sentence (section 2.1).
+        // so a design retired since the adviser chose it is refused with a sentence (section 2.1). The site's own
+        // font goes with them: its template is read here where the caller did not load it.
         var designs = await SiteDesigns.CatalogAsync(db, null);
+        var presentFont = SiteDesigns.PresentFont(site.Template != null ? site
+            : await db.AgentWebsites.AsNoTracking().Include(w => w.Template).FirstOrDefaultAsync(w => w.Id == site.Id) ?? site);
 
         // The articles and forms the hand-over listed that are STILL the customer's published
         // articles and active forms: one unpublished since cannot be shown, so it is refused (section 7).
@@ -82,7 +85,7 @@ public static class BuilderImportService
         foreach (var delivered in SiteHandoverService.List<HandoverImage>(handover.DeliveredJson)) known.Add(delivered.Sha256);
         // 576: and the locked boxes it sent out. Only those may come back.
         return new BuilderImportContext(handover.HandoverId, allowed, articles.ToHashSet(), forms.ToHashSet(), known, remaining,
-            SiteHandoverService.HostSections(handover).Select(h => h.Id).ToHashSet(), designs);
+            SiteHandoverService.HostSections(handover).Select(h => h.Id).ToHashSet(), designs, presentFont);
     }
 
     // status and source (585): a package a customer sent from the builder is stored as theirs at once,
@@ -438,8 +441,17 @@ public static class BuilderImportService
         SiteDesignOffer? chosenDesign = null;
         if (chosen != null)
         {
-            chosenDesign = (await SiteDesigns.CatalogAsync(db, null)).Find(chosen.Template);
+            var catalog = await SiteDesigns.CatalogAsync(db, null);
+            chosenDesign = catalog.Find(chosen.Template);
             if (chosenDesign == null) return ApplyResult.Failed("The design chosen in the builder is no longer offered. Nothing was changed.");
+            // A choice that is the look the site already has (a control moved and moved back) changes nothing, and
+            // the review said nothing of the look: it is "not changed". No look is then kept for putting back, so
+            // what the adviser sets on My Website afterwards stays theirs.
+            if (SiteDesigns.Changes(SiteDesigns.Current(planned.Site, catalog), chosen, string.Empty, string.Empty).Count == 0)
+            {
+                chosen = null;
+                chosenDesign = null;
+            }
         }
 
         var site = await db.AgentWebsites.FirstAsync(w => w.Id == import.AgentWebsiteId);

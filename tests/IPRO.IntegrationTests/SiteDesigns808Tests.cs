@@ -96,6 +96,12 @@ public class SiteDesigns808Tests
         Assert.Single(SiteDesigns.Problems(own with { LogoPosition = "right" }, catalog));
         Assert.Single(SiteDesigns.Problems(own with { LogoSize = "huge" }, catalog));
         Assert.Empty(SiteDesigns.Problems(own with { Font = WebsiteFontChoices.ModernUi, Buttons = "rounded", HeroStyle = "gradient" }, catalog));
+        // A font from before the four lists is taken only as the site's own present font: the builder sends it back
+        // unchanged when the adviser moves only a colour (the review of 2026-12-27).
+        Assert.Single(SiteDesigns.Problems(own with { Font = "Georgia, serif" }, catalog));
+        Assert.Empty(SiteDesigns.Problems(own with { Font = "Georgia, serif" }, catalog, "Georgia, serif"));
+        Assert.Single(SiteDesigns.Problems(own with { Font = "Comic Sans MS" }, catalog, "Georgia, serif"));
+        Assert.Equal("Georgia, serif", SiteDesigns.PresentFont(new AgentWebsite { FontFamilyOverride = " Georgia, serif " }));
 
         // The design's own values leave no override; a moved value becomes the site's own.
         var site = new AgentWebsite { ThemeColor = "#003366", FontFamilyOverride = "x", HeadingFontSizeOverride = 30, HeaderSettingsJson = "{\"Style\":\"compact\",\"ButtonText\":\"Call us\"}" };
@@ -267,6 +273,12 @@ public class SiteDesigns808Tests
         var wrongKind = DesignNode(choice);
         wrongKind["headingSize"] = "24";
         Assert.Contains("\"headingSize\" must be a whole number", await Problems(ReturnWith(file.FileContents, wrongKind)));
+        // Switched off (Builder:DesignsOff): a session opened before the switch still shows designs, so its choice is
+        // refused with what to do; a package that left the look alone still passes.
+        var switchedOff = (await BuilderImportService.ContextAsync(db, siteRow, 0, handoverId)) with { DesignsOff = true };
+        var offRead = BuilderPackageReader.Read(ReturnWith(file.FileContents, DesignNode(choice)), switchedOff);
+        Assert.Contains("switched off for now", string.Join(" | ", offRead.Problems.Select(x => x.Message)));
+        Assert.True(BuilderPackageReader.Read(ReturnWith(file.FileContents, DesignNode(NotChanged)), switchedOff).IsValid);
         // A site built from scratch chooses no design: only a return of a site opened from iPro can.
         Assert.False(BuilderPackageReader.Read(ReturnWith(file.FileContents, DesignNode(choice)), BuilderImportContext.DesignerTemplate()).IsValid);
         // And at the door: a design retired since the adviser chose it is refused with a sentence for them.
@@ -298,6 +310,42 @@ public class SiteDesigns808Tests
         Assert.Equal("#7a1f3d", await db.AgentWebsites.Where(w => w.Id == seeded.Site.Id).Select(w => w.ThemeColor).SingleAsync());
     }
 
+    // The review of 2026-12-27: a control moved and moved back makes the builder send a FILLED design that is the look
+    // the site already has. It changes nothing and the review says nothing, so it must be as "not changed": no look kept
+    // for putting back, or a later recolouring in My Website would be undone by Put my previous site back.
+    [Fact]
+    public async Task A_design_that_is_the_look_the_site_already_has_is_as_not_changed()
+    {
+        await using var testDb = await TestDatabase.CreateAsync(applyLedgerGuard: false);
+        await using var db = testDb.CreateContext();
+        var blob = new BuilderImport571Tests.MemoryBlob();
+        var email = new RecordingEmail();
+        var seeded = await BuilderBeta585Tests.SeedAsync(db, blob);
+        await BuilderBeta.SetAsync(db, seeded.Site.AgentUserId, enabled: true, adviserPublishes: true, "owner");
+        var token = await BuilderBeta585Tests.SessionAsync(db, seeded.Site);
+        var file = Assert.IsType<FileContentResult>(await BuilderBeta585Tests.Api(db, blob, email, token).Handover());
+        var catalog = await SiteDesigns.CatalogAsync(db, null);
+        var present = SiteDesigns.Current(await db.AgentWebsites.AsNoTracking().Include(w => w.Template).SingleAsync(w => w.Id == seeded.Site.Id), catalog);
+        Assert.NotEqual(string.Empty, present.Template);
+
+        var sent = Assert.IsType<ObjectResult>(await BuilderBeta585Tests.Api(db, blob, email, token,
+            ReturnWith(file.FileContents, DesignNode(present), t => SiteHandoverReturn572Tests.Block(t, "about", 0)["heading"] = "About the bakery")).Return());
+        Assert.Equal(202, sent.StatusCode);
+        var importId = await db.WebsiteBuilderImports.Select(i => i.Id).SingleAsync();
+        db.ChangeTracker.Clear();
+        var model = Assert.IsType<WebsiteBuilderReviewViewModel>(Assert.IsType<ViewResult>(await BuilderBeta585Tests.Portal(db, blob, seeded.Site.AgentUserId).Review(importId)).Model);
+        Assert.Empty(model.DesignChanges!);
+        Assert.IsType<RedirectToActionResult>(await BuilderBeta585Tests.Portal(db, blob, seeded.Site.AgentUserId).Publish(importId, model.Plan.Fingerprint));
+        db.ChangeTracker.Clear();
+        Assert.Null(SiteSnapshot.FromJson(await db.WebsiteBuilderImports.Where(i => i.Id == importId).Select(i => i.SnapshotJson).SingleAsync())!.Look);
+
+        // The adviser recolours in My Website afterwards; putting the pages back leaves that alone.
+        await db.AgentWebsites.Where(w => w.Id == seeded.Site.Id).ExecuteUpdateAsync(s => s.SetProperty(w => w.ThemeColor, "#7a1f3d"));
+        Assert.IsType<RedirectToActionResult>(await BuilderBeta585Tests.Portal(db, blob, seeded.Site.AgentUserId).PutBack());
+        db.ChangeTracker.Clear();
+        Assert.Equal("#7a1f3d", await db.AgentWebsites.Where(w => w.Id == seeded.Site.Id).Select(w => w.ThemeColor).SingleAsync());
+    }
+
     [Fact]
     public void The_two_sides_can_be_released_or_taken_back_apart()
     {
@@ -306,6 +354,7 @@ public class SiteDesigns808Tests
         Assert.Contains("var designs = _configuration.GetValue<bool>(\"Builder:DesignsOff\") ? null : await SiteDesigns.CatalogAsync(_db, agent, SiteDesigns.MaxItems);", api);
         Assert.Contains("designs = designs == null ? null : SiteDesigns.Designs(designs),", api);
         Assert.Contains("[HttpPost(\"look\")]", api);
+        Assert.Contains("if (_configuration.GetValue<bool>(\"Builder:DesignsOff\")) context = context with { DesignsOff = true };", api);
         Assert.DoesNotContain("VersionWithDesign", Lock583.Read(@"src\IPRO.Business\SiteImport\SiteHandoverBuilder.cs"));
         Assert.Equal(new[] { "0.4", "0.5", "0.6" }, BuilderContract.Versions);
 

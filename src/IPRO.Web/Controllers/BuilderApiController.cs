@@ -160,7 +160,7 @@ public class BuilderApiController : Controller
         var choice = SiteDesigns.ReadChoice(body, out var unreadable);
         if (choice == null) return UnprocessableEntity(new { message = unreadable });
         var catalog = await SiteDesigns.CatalogAsync(_db, null);
-        var problems = SiteDesigns.Problems(choice, catalog);
+        var problems = SiteDesigns.Problems(choice, catalog, SiteDesigns.PresentFont(site));
         if (problems.Count > 0) return UnprocessableEntity(new { message = problems[0] });
         return Json(new { look = SiteDesigns.LookFor(site, catalog.Find(choice.Template)!, choice) });
     }
@@ -305,6 +305,9 @@ public class BuilderApiController : Controller
 
         var capacity = await _entitlements.GetAccessAsync(site.AgentUserId, PackageFeatureCodes.FileUploadCapacity);
         var context = await BuilderImportService.ContextAsync(_db, site, AgentStorage.LimitBytes(capacity.LimitValue), session.HandoverId);
+        // 808: with designs switched off, a session opened before the switch still shows them; its choice is refused
+        // here with a sentence that says what to do. A package that left the look alone ("not changed") passes.
+        if (_configuration.GetValue<bool>("Builder:DesignsOff")) context = context with { DesignsOff = true };
         var read = BuilderPackageReader.Read(bytes, context);
         if (!read.IsValid)
         {

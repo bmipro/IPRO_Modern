@@ -189,7 +189,7 @@ Exactly these twelve keys, always all of them.
 |---|---|
 | `template` | the `key` of one of the session's `designs.items[]`: `^[a-z0-9]+(-[a-z0-9]+)*$`, at most 80 characters |
 | `accent`, `background` | `#rrggbb`, six hex digits, either case |
-| `font` | exactly the `list` of one of the session's `designs.fonts[]`, or the chosen design's own `look.font` |
+| `font` | exactly the `list` of one of the session's `designs.fonts[]`, or the chosen design's own `look.font`, or the `font` the session's `look` gave for the site (a site may hold a font from before the lists; it comes back unchanged when the adviser moves only a colour) |
 | `headingSize` | integer 14–40 (pixels) |
 | `bodySize` | integer 12–24 (pixels) |
 | `buttons` | `"rounded"`, `"square"` or `"pill"` |
@@ -205,7 +205,18 @@ Exactly these twelve keys, always all of them.
   my site" (§11 step 5) shows it, and "Put my previous site back" restores the look the site had.
 - **A design that is gone.** A `template` that is not one of the adviser's designs when the package
   arrives (iPro's staff retired it meanwhile) is refused with a sentence for the adviser (§7), as any
-  other broken rule is; the adviser picks another.
+  other broken rule is; the adviser picks another. A draft outlives its session, so the builder may also
+  find it holds a choice the present session does not offer (a design retired, designs taken back
+  altogether): it then lets the choice go, shows the website's present look and tells the adviser; it
+  never refuses to save such a draft.
+- **A design that is the look the site already has** (a control moved and moved back) changes nothing:
+  iPro treats it as "not changed", shows no look on its review page and keeps no look for "Put my
+  previous site back".
+- **Designs switched off.** iPro can switch the offer off (its setting `Builder:DesignsOff`): new
+  sessions then carry no `designs` and `builder-api/look` answers `404`. A session opened before the
+  switch still shows designs; a return of it that CHOOSES a design is refused at step 6 with a sentence
+  telling the adviser to press "Keep my website's present look" and send again, and a "not changed"
+  return passes. A package iPro had already taken before the switch keeps its choice.
 - `theme` stays the hint it was. In a `"0.6"` return the builder writes the layout of the design it drew
   (`"modern"`, `"classic"` or `"editorial"`); iPro goes by `design`, never by `theme`.
 - The builder's own designs, palettes and font pairings (those of a template built from scratch) are
@@ -1391,7 +1402,9 @@ from iPro, and takes nothing but iPro's own answer, as described below, for an a
    for that choice (colours worked out for contrast as iPro's pages do, `vars`, `bodyClass`,
    `headerClass`). The builder draws with it and never works these out itself. `422 { "message" }` when
    a value breaks §2.1 or the design is not one of the adviser's; `429 { "message" }` past 60 a
-   minute for a site. Nothing is stored and nothing on the site changes.
+   minute for a site. Nothing is stored and nothing on the site changes. The answer's `look` names the
+   design it drew in `template`; the builder keeps a look only with the choice it was asked for.
+   `designs` that the builder cannot read (a value of the wrong kind) are treated as no `designs`.
 3. **Package.** `GET <ipro>/builder-api/handover` with the session token: `200` with
    `Content-Type: application/zip`, the §9 hand-over package of the site **as it is now**, made for
    this session. From then on the session works on that hand-over: §9's "only the newest hand-over of a

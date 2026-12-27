@@ -61,7 +61,11 @@ public sealed record BuilderImportContext(
     long RemainingBytes,
     IReadOnlySet<int>? HostSectionIds = null,
     // 808: the designs a `design` may name (every active one); null where no design can come (a site built from scratch).
-    SiteDesignCatalog? Designs = null)
+    SiteDesignCatalog? Designs = null,
+    // 808: the font the site has now (SiteDesigns.PresentFont), which a `design` may keep even when it is none of the lists.
+    string PresentFont = "",
+    // 808: designs are switched off (Builder:DesignsOff): a `design` that chooses one is refused at the door with its own sentence.
+    bool DesignsOff = false)
 {
     public static BuilderImportContext DesignerTemplate(IReadOnlySet<string>? knownImageHashes = null, long remainingBytes = long.MaxValue) =>
         new(string.Empty,
