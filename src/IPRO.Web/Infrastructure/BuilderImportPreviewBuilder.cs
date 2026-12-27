@@ -36,6 +36,17 @@ public static class BuilderImportPreviewBuilder
             }
         }
 
+        // 808 (contract section 2.1): the look chosen in the builder is part of the look at the package, unless a
+        // design was named for this look (SuperAdmin's "try another design"), which then decides.
+        var chosenLook = false;
+        if (!design.HasValue && planned.Package.Template?.Design is { } choice
+            && (await SiteDesigns.CatalogAsync(db, null)).Find(choice.Template) is { } offer)
+        {
+            SiteDesigns.Apply(site, offer, choice);
+            site.Template = offer.Template;
+            chosenLook = true;
+        }
+
         var slug = (pageSlug ?? string.Empty).Trim().Trim('/').ToLowerInvariant();
         var all = plan.PagesAfter;
         var asked = slug.Length == 0 ? null : all.FirstOrDefault(p => string.Equals(p.Slug, slug, StringComparison.OrdinalIgnoreCase));
@@ -66,7 +77,7 @@ public static class BuilderImportPreviewBuilder
         // 576: a replaced page drawn in the customer's own design can look like the page it replaces
         // (the same header, colours and kind of sections), so the look says which it is.
         var item = plan.Pages.First(p => ReferenceEquals(p.Page, current));
-        return new PublicWebsiteViewModel
+        var model = new PublicWebsiteViewModel
         {
             Website = site,
             Pages = pages,
@@ -92,5 +103,12 @@ public static class BuilderImportPreviewBuilder
             Booking = await BookingBlockBuilder.BuildAsync(db, entitlements, agentId, current),
             PictureDescriptions = await PictureDescriptions.ForPageAsync(db, site.Id, current)
         };
+        // 808: with a look chosen in the builder, the design shown is that one, and the note says so.
+        if (chosenLook && model.PreviewNote != null)
+            model.PreviewNote = model.PreviewNote.Replace(OwnDesignNote, ChosenDesignNote, StringComparison.Ordinal);
+        return model;
     }
+
+    public const string OwnDesignNote = "Header, menu, colours and fonts are the site's own design, not the builder's.";
+    public const string ChosenDesignNote = "The design, colours and fonts are the ones chosen in the builder; the menu is the site's own.";
 }

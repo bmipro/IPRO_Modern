@@ -43,6 +43,8 @@ public sealed class BuilderImportReviewViewModel
     public IReadOnlyList<WebsiteTemplate> Designs { get; init; } = Array.Empty<WebsiteTemplate>();
     // The operator's choices so far: the design to switch to (null = leave it) and the pages to remove.
     public int? Design { get; init; }
+    // 808: what the look the customer chose in the builder changes on the site, a sentence each; empty when nothing.
+    public IReadOnlyList<string> DesignChanges { get; init; } = Array.Empty<string>();
     public IReadOnlySet<int> Without { get; init; } = new HashSet<int>();
     // 572: the hand-over this package answers (null for a site built from scratch), and the pages
     // removed in the builder that the operator keeps after all.

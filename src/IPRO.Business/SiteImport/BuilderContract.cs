@@ -13,7 +13,10 @@ public static class BuilderContract
     // hand-over of a site that has such a section says "0.5", and so does its return, even one that
     // comes back with every box removed. Every other package says "0.4" and is byte for byte what it was.
     public const string VersionWithHostSections = "0.5";
-    public static readonly string[] Versions = { Version, VersionWithHostSections };
+    // 808, v0.6: v0.5 plus the top-level `design` (section 2.1), stated only by a return made in a builder session
+    // that was given `designs` (section 0). A hand-over never states it, nor does a site built from scratch.
+    public const string VersionWithDesign = "0.6";
+    public static readonly string[] Versions = { Version, VersionWithHostSections, VersionWithDesign };
 
     // Section 4.10: a section the builder does not carry, travelling as a locked box. Not one of
     // iPro's own section types and never stored as one: on the way back it becomes the section it

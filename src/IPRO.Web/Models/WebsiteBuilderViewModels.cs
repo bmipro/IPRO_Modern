@@ -8,7 +8,9 @@ public sealed record WebsiteBuilderOpenViewModel(string Action, string Pass);
 
 // 585: an adviser's own review of what they sent from the builder. LookAddress ends in "&page=": the
 // look at one page is that address and the page's own.
-public sealed record WebsiteBuilderReviewViewModel(WebsiteBuilderImport Import, SiteImportPlan Plan, string LookAddress, bool SitePublished);
+// DesignChanges (808): what the look chosen in the builder changes on the site, a sentence each; empty when nothing.
+public sealed record WebsiteBuilderReviewViewModel(WebsiteBuilderImport Import, SiteImportPlan Plan, string LookAddress, bool SitePublished,
+    IReadOnlyList<string>? DesignChanges = null);
 
 // 585: the "New builder (Beta)" card on My Website. Null State = the Beta is not on for this adviser.
 public sealed record WebsiteBuilderCardViewModel(BuilderBeta.State State, bool Available, IReadOnlyList<string> ChangedSincePublish, int KeepDays, string TimeZone = "")

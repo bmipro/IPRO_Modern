@@ -47,6 +47,13 @@ public static class BuilderSessionSignIn
 
     public static bool TryTakeSend(string siteKey, DateTime now) => TryTake(Sends, siteKey, now, TimeSpan.FromMinutes(10), SendsPerTenMinutes);
 
+    // 808 (contract section 11, step 2a): "how would this choice look?" is asked as the adviser moves a colour or picks
+    // a design. Small and read-only, so many a minute, and still not without end.
+    public const int DesignLooksPerMinute = 60;
+    private static readonly ConcurrentDictionary<string, Queue<DateTime>> DesignLooks = new(StringComparer.Ordinal);
+
+    public static bool TryTakeDesignLook(string siteKey, DateTime now) => TryTake(DesignLooks, siteKey, now, TimeSpan.FromMinutes(1), DesignLooksPerMinute);
+
     private static bool TryTake(ConcurrentDictionary<string, Queue<DateTime>> counted, string siteKey, DateTime now, TimeSpan window, int most)
     {
         var times = counted.GetOrAdd(siteKey, _ => new Queue<DateTime>());

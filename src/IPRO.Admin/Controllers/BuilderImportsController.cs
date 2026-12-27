@@ -240,6 +240,7 @@ public class BuilderImportsController : Controller
             Images = BuilderImportService.StoredImages(import),
             Designs = designs,
             Design = design,
+            DesignChanges = await SiteDesigns.ChangesForAsync(_db, planned.Site, planned.Package.Template?.Design),
             Without = removed,
             Keep = kept,
             KeepSections = keptSections,

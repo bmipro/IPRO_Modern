@@ -16,8 +16,12 @@ public sealed record BuilderTemplate(
     string TemplateName, string Theme, string HandoverId, string LogoRef, string LogoAltText,
     IReadOnlyList<BuilderPage> Pages)
 {
-    // "0.4", or "0.5" for a package that may hold locked boxes (576).
+    // "0.4", or "0.5" for a package that may hold locked boxes (576), or "0.6" for a return with `design` (808).
     public string ContractVersion { get; init; } = BuilderContract.Version;
+
+    // 808 (section 2.1): the look the adviser chose in the builder. Null when the package has no `design` (a "0.4" or
+    // "0.5" one) or its `design` says "not changed": the site's look is then left exactly as it is.
+    public SiteDesignChoice? Design { get; init; }
 
     // Every image the site would show: the logo and each block's picture.
     public IEnumerable<string> UsedImageRefs =>
@@ -55,7 +59,9 @@ public sealed record BuilderImportContext(
     IReadOnlySet<int> FormIds,
     IReadOnlySet<string> KnownImageHashes,
     long RemainingBytes,
-    IReadOnlySet<int>? HostSectionIds = null)
+    IReadOnlySet<int>? HostSectionIds = null,
+    // 808: the designs a `design` may name (every active one); null where no design can come (a site built from scratch).
+    SiteDesignCatalog? Designs = null)
 {
     public static BuilderImportContext DesignerTemplate(IReadOnlySet<string>? knownImageHashes = null, long remainingBytes = long.MaxValue) =>
         new(string.Empty,

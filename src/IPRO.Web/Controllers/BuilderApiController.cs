@@ -89,6 +89,12 @@ public class BuilderApiController : Controller
         var address = await AgentSiteAddress.HostAsync(_db, agent.Id, agent.DomainName);
         var accent = (agent.PortalAccentColor ?? string.Empty).Trim().ToLowerInvariant();
         _logger.LogInformation("Builder session opened for agent {AgentId} ({Kind})", agent.Id, granted.Session.StartFresh ? "start again" : "open");
+        // 808 (contract v0.6, section 11 steps 2 and 2a): the designs this adviser may choose, and where the site's
+        // look stands among them. Builder:DesignsOff leaves both out: the builder then shows no design controls and
+        // returns as before.
+        var designs = _configuration.GetValue<bool>("Builder:DesignsOff") ? null : await SiteDesigns.CatalogAsync(_db, agent, SiteDesigns.MaxItems);
+        var look = BuilderBeta.Look(granted.Site, agent);
+        if (designs != null) SiteDesigns.WithChoice(look, SiteDesigns.Current(granted.Site, designs));
         return Json(new
         {
             tenant = granted.Beta.Tenant,
@@ -108,7 +114,8 @@ public class BuilderApiController : Controller
             returnTo = PortalOf(granted.Session) + "/portal/Website",
             // iPro TODO 753: the address the adviser signed in on; the builder sends them back only there.
             portal = PortalOf(granted.Session),
-            look = BuilderBeta.Look(granted.Site, agent),
+            look,
+            designs = designs == null ? null : SiteDesigns.Designs(designs),
             notInMenu = await BuilderBeta.NotInMenuAsync(_db, granted.Site.Id),
             site = siteName.Length <= 120 ? siteName : siteName[..120],
             address = address.Length <= 253 ? address : string.Empty,
@@ -128,6 +135,34 @@ public class BuilderApiController : Controller
         if (session == null || site == null) return Problem401(Ended);
         if (await NotIncludedAsync(site.AgentUserId) is { } notIncluded) return Problem401(notIncluded);
         return Json(new { sessionExpiresAt = DateTime.SpecifyKind(session.ExpiresAt, DateTimeKind.Utc) });
+    }
+
+    // 808 (contract v0.6, section 11 step 2a): how the site would look with a choice. The builder draws with the
+    // answer and never works a look out itself, so the canvas shows what iPro's own pages would. Nothing is stored.
+    [HttpPost("look")]
+    public async Task<IActionResult> LookOf()
+    {
+        if (!FromTheBuilder()) return NotFound();
+        var (session, site, _) = await FindStandingSessionAsync();
+        if (session == null || site == null) return Problem401(Ended);
+        if (await NotIncludedAsync(site.AgentUserId) is { } notIncluded) return Problem401(notIncluded);
+        if (_configuration.GetValue<bool>("Builder:DesignsOff")) return NotFound();
+        if (!BuilderSessionSignIn.TryTakeDesignLook($"{_db.Database.GetDbConnection().Database}:{site.Id}", DateTime.UtcNow))
+            return StatusCode(StatusCodes.Status429TooManyRequests, new { message = "That is a lot of design changes in a minute. Wait a moment, then try again." });
+
+        string body;
+        using (var reader = new StreamReader(Request.Body, System.Text.Encoding.UTF8))
+        {
+            var buffer = new char[SiteDesigns.MaxChoiceJsonLength + 1];
+            var read = await reader.ReadBlockAsync(buffer, 0, buffer.Length);
+            body = new string(buffer, 0, read);
+        }
+        var choice = SiteDesigns.ReadChoice(body, out var unreadable);
+        if (choice == null) return UnprocessableEntity(new { message = unreadable });
+        var catalog = await SiteDesigns.CatalogAsync(_db, null);
+        var problems = SiteDesigns.Problems(choice, catalog);
+        if (problems.Count > 0) return UnprocessableEntity(new { message = problems[0] });
+        return Json(new { look = SiteDesigns.LookFor(site, catalog.Find(choice.Template)!, choice) });
     }
 
     // A fresh hand-over (572) of the site as it is now. From then on the session works on it: only a

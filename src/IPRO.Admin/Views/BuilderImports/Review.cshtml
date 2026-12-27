@@ -300,6 +300,16 @@ else
                     <div class="col-md-6 text-muted small">
                         The package was built with the "@Model.Import.Theme" design in mind@(Model.BuiltFor != null && Model.BuiltFor.Id == Model.Website.TemplateId ? ", which is the design this site uses." : ".") Colours and fonts are the site's own (My Website) and do not come from the builder.
                     </div>
+                    @* 808: unless the customer chose a look in the builder (contract v0.6), which then comes with the pages. *@
+                    @if (Model.DesignChanges.Count > 0)
+                    {
+                        <div class="col-12" id="design-changes">
+                            <div class="alert alert-info border-0 mb-0">
+                                <strong>The customer chose a new look in the builder.</strong> It goes onto the site with the pages, and each look below shows it, unless you switch the design above (your choice then decides, and the site's own colours and fonts stay):
+                                <ul class="mb-0 mt-2">@foreach (var change in Model.DesignChanges) { <li>@change</li> }</ul>
+                            </div>
+                        </div>
+                    }
                 </div>
             </div>
         </section>

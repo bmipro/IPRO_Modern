@@ -29,6 +29,19 @@
   </div>
 }
 
+@* 808: the look chosen in the builder goes on with the pages; said first, because it changes every page. *@
+@if (Model.DesignChanges is { Count: > 0 } designChanges)
+{
+  <div class="card border-0 shadow-sm mb-4" id="design-changes">
+    <div class="card-body p-4">
+      <h3 class="h6 fw-bold mb-2"><i class="fas fa-palette me-2 text-primary"></i>Your website's look changes too</h3>
+      <p class="mb-2">You chose a new look in the builder. Publishing puts it on every page of your website:</p>
+      <ul class="mb-2">@foreach (var change in designChanges) { <li>@change</li> }</ul>
+      <p class="text-muted small mb-0">Each <strong>Look</strong> below shows it. After publishing, <strong>Put my previous site back</strong> on My Website brings back the look your website has now, with its pages.</p>
+    </div>
+  </div>
+}
+
 <div class="card border-0 shadow-sm mb-4">
   <div class="card-body p-4">
     <p class="mb-3">Look at each page as your website would show it. <strong>Look</strong> opens in a new tab and works for an hour; its menu takes you through your other pages.</p>

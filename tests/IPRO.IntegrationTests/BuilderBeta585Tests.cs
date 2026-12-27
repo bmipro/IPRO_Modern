@@ -1012,7 +1012,7 @@ public class BuilderBeta585Tests
     public void A_pass_counts_as_posted_from_its_address_only_on_the_same_scheme_name_and_port(string? issuedOn, string postedFrom, bool same) =>
         Assert.Equal(same, BuilderPortalOrigin.SameAs(postedFrom, issuedOn));
 
-    private static async Task<SiteHandoverReturn572Tests.Seeded> SeedAsync(IPRODbContext db, BuilderImport571Tests.MemoryBlob blob)
+    internal static async Task<SiteHandoverReturn572Tests.Seeded> SeedAsync(IPRODbContext db, BuilderImport571Tests.MemoryBlob blob)
     {
         var seeded = await SiteHandoverReturn572Tests.SeedFittingSiteAsync(db, blob);
         var package = await db.AgentUsers.Where(a => a.Id == seeded.Site.AgentUserId).Select(a => a.PackageId).SingleAsync();
@@ -1057,7 +1057,7 @@ public class BuilderBeta585Tests
         return dir!;
     }
 
-    private static async Task<string> SessionAsync(IPRODbContext db, AgentWebsite site)
+    internal static async Task<string> SessionAsync(IPRODbContext db, AgentWebsite site)
     {
         if (!await BuilderBeta.IsOnAsync(db, site.AgentUserId)) await BuilderBeta.SetAsync(db, site.AgentUserId, true, false, "owner");
         var pass = await BuilderBeta.IssuePassAsync(db, site, false, DateTime.UtcNow);
@@ -1075,7 +1075,7 @@ public class BuilderBeta585Tests
     private const string ServiceKey = "service-key-for-tests-0123456789abcdef";
 
     // The builder's server: the key the two share (key: what it sends; configuredKey: iPro's own).
-    private static BuilderApiController Api(IPRODbContext db, IBlobStorageService blob, IEmailService email, string bearer, byte[]? body = null,
+    internal static BuilderApiController Api(IPRODbContext db, IBlobStorageService blob, IEmailService email, string bearer, byte[]? body = null,
         string? key = ServiceKey, string? configuredKey = null, IPRO.Business.Interfaces.IPackageEntitlementService? entitlements = null)
     {
         var services = new ServiceCollection().AddSingleton(blob).AddSingleton(email).BuildServiceProvider();
@@ -1095,7 +1095,7 @@ public class BuilderBeta585Tests
         return controller;
     }
 
-    private static WebsiteBuilderController Portal(IPRODbContext db, IBlobStorageService blob, int agentId)
+    internal static WebsiteBuilderController Portal(IPRODbContext db, IBlobStorageService blob, int agentId)
     {
         var services = new ServiceCollection().AddSingleton(blob).BuildServiceProvider();
         // The website feature is the package's business, not this test's: granted.
@@ -1112,7 +1112,7 @@ public class BuilderBeta585Tests
     private static BuilderBetaJob Job(IPRODbContext db, FakeBuilder builder) =>
         new(db, new BuilderImport571Tests.MemoryBlob(), new OneClient(builder), Configuration(), NullLogger<BuilderBetaJob>.Instance);
 
-    private static JsonObject Body(IActionResult result) => JsonSerializer.SerializeToNode(result switch
+    internal static JsonObject Body(IActionResult result) => JsonSerializer.SerializeToNode(result switch
     {
         JsonResult json => json.Value,
         ObjectResult obj => obj.Value,

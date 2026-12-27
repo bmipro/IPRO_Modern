@@ -1,4 +1,4 @@
-# IPRO.TemplateBuilder export contract — v0.5
+# IPRO.TemplateBuilder export contract — v0.6
 
 *v0.5 of 2026-10-13: the consolidated v0.4 text of 2026-10-12 (first issued 2026-09-29) plus host sections. This document is the **entire interface** between the builder and the host product.
 It is deliberately self-contained: everything needed to produce a valid export, and to open a site
@@ -29,11 +29,19 @@ heading, §9.3; nothing else of the section leaves iPro.) The builder shows the 
 move, hide or remove it; iPro puts the real section back where the box is. Nothing else changed: a site
 with no host section is handed over, and comes back, as the v0.4 package it always was (§0).
 
+**v0.6 (2026-12-26): the design travels back.** Until now an adviser who opened their site in the builder
+could change its pages, sections, words and pictures, and nothing of its look: the builder hid its
+designs, colours and fonts because none of them could reach the site. From v0.6 iPro tells the builder
+which designs the adviser may choose (`designs`, §11 step 2), works out how the site would look for a
+choice (§11 step 2a), and takes the choice back in the return (`design`, §2.1). The designs are iPro's
+own list: iPro's staff add one as data, and it appears in the builder with no change to either product.
+Hand-overs are unchanged, and a builder that knows nothing of v0.6 works exactly as before (§0).
+
 ---
 
 ## 0. Version policy
 
-- `contractVersion` is the exact string `"0.4"` or `"0.5"`.
+- `contractVersion` is the exact string `"0.4"`, `"0.5"` or `"0.6"`.
 - **v0.5 is v0.4 plus host sections** (§4.10; `catalog.hostSections`, §9.3; `handoverVersion` `"1.1"`,
   §9.2) and nothing else. Whatever a `"0.4"` package may hold, a `"0.5"` package may hold on the same
   terms; a `"0.4"` package cannot hold a `HostSection` block.
@@ -44,6 +52,13 @@ with no host section is handed over, and comes back, as the v0.4 package it alwa
     removed in the builder.
   - A template built from scratch states `"0.4"`.
 - iPro's importer takes both. A builder built for v0.4 refuses a `"0.5"` hand-over by its version.
+- **v0.6 is v0.5 plus the top-level `design`** (§2.1) and nothing else. Only a **return** states it, and
+  only one made in a session whose answer carried `designs` (§11 step 2): such a return states `"0.6"`
+  whatever version its hand-over stated, and may hold what a `"0.5"` package may hold. A hand-over never
+  states `"0.6"` (`handover.json` and its `template.json` stay `"0.4"` or `"0.5"`, without `design`), a
+  template built from scratch never does, and a return made in a session without `designs` states its
+  hand-over's version as before. So a builder built for v0.5 meets nothing new, and iPro without v0.6
+  sends no `designs` and is sent no `"0.6"`. iPro's importer takes all three.
 - During 0.x, **any** change (additive or breaking) bumps the minor, and each side accepts exactly the
   versions it was built for. The builder should refuse to export anything else.
 - Change control: the host side owns this file; changes arrive as a new dated revision of
@@ -127,20 +142,74 @@ The **handover package** iPro sends the builder (§9) follows the same rules for
 
 | Field | Type | Rules |
 |---|---|---|
-| `contractVersion` | string | exactly `"0.4"` or `"0.5"` (§0 says which) |
+| `contractVersion` | string | exactly `"0.4"`, `"0.5"` or `"0.6"` (§0 says which) |
 | `templateName` | string | `^[a-z0-9]+(-[a-z0-9]+)*$`, 3–60 chars; the template's identity |
 | `theme` | string | one of `"modern"`, `"classic"`, `"editorial"` — a **hint** for which host shell the template was designed against; the importer stores it, the agent can still switch |
 | `handoverId` | string | **new in v0.4.** `""` for a template not started from an iPro handover (a designer template). Otherwise exactly the `handoverId` of the handover package the site came from (§9.2). Always emit the key |
 | `logoRef` | string | `""` (no logo) or an exact `ref` from `assets[]` — same both-directions matching rule as `imageRef`. Always emit the key. The importer lands it on the site's header logo, rendered by all three host shells. Same file rules as any asset (§1; no SVG). Recommend a landscape mark ≤512KB — the host header renders it small |
 | `logoAltText` | string | plain text ≤80 chars. REQUIRED non-empty when `logoRef` is set (accessibility); must be `""` when `logoRef` is `""`. iPro validates it; today its three shells write the logo's alternative text from the business name |
 | `pages` | array | 1–60 pages (1–30 until 2026-11-17; raised on both sides together, iPro TODO 664) |
+| `design` | object | **new in v0.6, and only there:** a `"0.6"` template always has it, a `"0.4"` or `"0.5"` one never. The look the adviser chose in the builder, or "not changed" (§2.1) |
 | `assets` | array | see §1 and §10; `ref` is the exact string blocks use in `imageRef`; `type` is the MIME type matching the extension (`image/jpeg`, `image/png`, `image/gif`, `image/webp`) |
 
 Unknown top-level keys: **do not emit any.** The importer treats unknown keys as an error in 0.x
 (strict now is cheap; loose now is forever).
 
-The same holds at every level: pages, blocks, `settings` and the entries of `assets[]`. And no key may
-be missing (§0.1).
+The same holds at every level: pages, blocks, `settings`, `design` and the entries of `assets[]`. And no
+key may be missing (§0.1).
+
+### 2.1 `design` — the look chosen in the builder (new in v0.6)
+
+```json
+"design": {
+  "template": "home-trades-bold",
+  "accent": "#b4361a",
+  "background": "#f7f4ef",
+  "font": "Georgia, 'Times New Roman', serif",
+  "headingSize": 24,
+  "bodySize": 17,
+  "buttons": "pill",
+  "spacing": "comfortable",
+  "heroStyle": "clean",
+  "headerStyle": "standard",
+  "logoPosition": "left",
+  "logoSize": "medium"
+}
+```
+
+Exactly these twelve keys, always all of them.
+
+- **Not changed.** When the adviser changed nothing of the look in the builder, `template` is `""`, every
+  other text value is `""` and both sizes are `0`. iPro then leaves the site's look exactly as it is,
+  including what the adviser changed in My Website while the draft was open. The builder sends this
+  unless the adviser picked a design or moved one of its look controls in this draft.
+- **Changed.** Otherwise every value is filled, with the look as the builder draws it:
+
+| Field | Rules |
+|---|---|
+| `template` | the `key` of one of the session's `designs.items[]`: `^[a-z0-9]+(-[a-z0-9]+)*$`, at most 80 characters |
+| `accent`, `background` | `#rrggbb`, six hex digits, either case |
+| `font` | exactly the `list` of one of the session's `designs.fonts[]`, or the chosen design's own `look.font` |
+| `headingSize` | integer 14–40 (pixels) |
+| `bodySize` | integer 12–24 (pixels) |
+| `buttons` | `"rounded"`, `"square"` or `"pill"` |
+| `spacing` | `"compact"`, `"comfortable"` or `"spacious"` |
+| `heroStyle` | `"gradient"`, `"clean"` or `"classic"`, or the chosen design's own `look.heroStyle` |
+| `headerStyle` | `"standard"`, `"compact"` or `"transparent"` |
+| `logoPosition` | `"left"` or `"center"` |
+| `logoSize` | `"small"`, `"medium"` or `"large"` |
+
+- **What iPro does with it.** On publish the site takes the design named, and each value that differs
+  from that design's own is kept as the site's own choice, exactly as if the adviser had made it in My
+  Website. iPro's review page says what changes ("Design: from Modern to Home trades, bold"), "See it on
+  my site" (§11 step 5) shows it, and "Put my previous site back" restores the look the site had.
+- **A design that is gone.** A `template` that is not one of the adviser's designs when the package
+  arrives (iPro's staff retired it meanwhile) is refused with a sentence for the adviser (§7), as any
+  other broken rule is; the adviser picks another.
+- `theme` stays the hint it was. In a `"0.6"` return the builder writes the layout of the design it drew
+  (`"modern"`, `"classic"` or `"editorial"`); iPro goes by `design`, never by `theme`.
+- The builder's own designs, palettes and font pairings (those of a template built from scratch) are
+  not part of the contract and never travel.
 
 ## 3. Pages — including hierarchy
 
@@ -397,10 +466,15 @@ Unchanged from v0.3:
 - The editor canvas and the preview route render through **one shared renderer inside the
   builder**. "Pixel-equivalent" = same DOM + CSS modulo editor chrome (selection outlines,
   drag handles). That's the testable claim.
+- (For a site opened from iPro, v0.6 changes this: see the end of this section.)
 - **Host-theme fidelity is explicitly out of scope.** You do not get the Modern/Classic/
   Editorial shell markup (deliberate isolation), so do not try to imitate them pixel-for-pixel.
   Build one clean, neutral render style. At integration, the host re-renders the imported
   blocks through its own shells — layout structure survives, exact styling is the host's.
+- **A site opened from iPro (from 614, and v0.6).** The builder draws such a site with iPro's own page
+  styles and the session's `look`, so the canvas shows the site's real design; from v0.6 it draws the
+  design the adviser is choosing the same way, with the `look` iPro works out for the choice (§11
+  step 2a). The rule above still holds for a template built from scratch.
 
 ### 5.1 Stand-ins for host-owned content (new in v0.4)
 
@@ -1262,7 +1336,8 @@ from iPro, and takes nothing but iPro's own answer, as described below, for an a
    | `publishing` | `"staff"` (iPro's staff review what is sent) or `"adviser"` (the adviser reviews and publishes it) |
    | `returnTo` | the address of My Website on iPro's host, for the bar's "My Website" |
    | `look` | `{ accent, background, font, headingSize, bodySize, buttons }`: the site's own colours (`#rrggbb`), font list, sizes in pixels and button shape (`rounded`, `square`, `pill`), so the canvas can draw the site as it looks. Display only: nothing of it travels back (614, optional, all of them) and what draws the page as the site's own design does: `design` (`modern-professional`, `classic-sidebar` or `editorial-visual`, the shell iPro's public site uses), `vars` (the custom properties that shell sets in its `:root`: `--site-theme`, `-on`, `-band`, `-ink`, `-deep`, `-soft`, `--section-space`, `--button-radius`, `--heading-font-size`, `--body-font-size`, and `--ink`, `--muted`, `--line` where the shell has them; each a colour or whole pixels), `bodyClass` (`header-*`, `hero-*`, `hero-style-*`, `buttons-*`), `headerClass` (`style-*`, `logo-*`, `logo-size-*`, `is-sticky`), `siteFont` (the font the live page really draws with; empty when it keeps the browser's), `company` (written over the hero), `monogram` (its first letter, where the hero has no picture), `contact` (`{ name, phone }`, beside the contact form) and `copyright` (the footer's name) and `headerActions` (`{ phone, email, button }`: the phone the header shows, whether it shows its Email link, its button's words). The builder drops any value outside its shape, and without `design` draws the page in its own layout. |
-   | `site` | (613, optional) the site's own name, for the editor's iPro bar; at most 120 characters, control characters dropped |
+   | `designs` | (v0.6, optional) the designs this adviser may choose, and the fonts offered: see step 2a. Absent from an iPro without v0.6; the builder then shows no design controls and returns as before (§0) |
+| `site` | (613, optional) the site's own name, for the editor's iPro bar; at most 120 characters, control characters dropped |
    | `address` | (613, optional) the address the site's clients are shown (its own domain while it is serving, with the adviser's capitals, else the free one); a host name only, dropped otherwise |
    | `accent` | (613, optional) the adviser's own portal colour (`#rrggbb`, one of the portal's six; iPro's blue when unset), for the editor's main button, darkened by the builder until white writing on it reads at 4.5:1 |
    | `help` | (613, optional) the builder's section of iPro's guide; followed only when it is on `returnTo`'s host |
@@ -1288,6 +1363,35 @@ from iPro, and takes nothing but iPro's own answer, as described below, for an a
    any of their files.
    A session starts bound to `current.handoverId` while `current.state` is `"open"` (the draft the
    builder continues is of that one), and to none otherwise.
+2a. **Designs (v0.6).** `designs` in step 2's answer is:
+
+   ```json
+   "designs": {
+     "fonts": [ { "name": "Georgia", "list": "Georgia, 'Times New Roman', serif" } ],
+     "items": [ { "key": "home-trades-bold", "name": "Home trades, bold", "recommended": true,
+                  "layout": "modern", "look": { ... } } ]
+   }
+   ```
+
+   - `items`: at most 60, the adviser's recommended ones first, then by name. `key` is what `design.template`
+     names (§2.1); `name` (plain text, at most 100 characters) is what the gallery shows; `recommended`
+     says iPro suggests it for this adviser's kind of business (a label and an order, never a limit: the
+     adviser may choose any item); `layout` is `"modern"`, `"classic"` or `"editorial"`.
+   - each item's `look` is that design with its own values and nothing of the site's: `accent`,
+     `background`, `font`, `headingSize`, `bodySize`, `buttons`, `spacing`, `heroStyle`, and what draws it
+     (`design`, `siteFont`, `vars`, `bodyClass`), with the meanings step 2's `look` gives them.
+   - `fonts`: the font lists an adviser may choose besides a design's own (`name` for the control, `list`
+     for `design.font`).
+   - With `designs`, step 2's `look` also carries `template` (the `key` of the site's design now, `""`
+     when it is none of `items`), `spacing`, `heroStyle`, `headerStyle`, `logoPosition` and `logoSize`:
+     the values of §2.1 as the site has them, so the builder's controls start where the site stands.
+
+   **How a choice looks.** `POST <ipro>/builder-api/look` with the session token and a JSON body that is
+   a `design` object of §2.1 with every value filled: `200 { "look": { ... } }`, the `look` of step 2
+   for that choice (colours worked out for contrast as iPro's pages do, `vars`, `bodyClass`,
+   `headerClass`). The builder draws with it and never works these out itself. `422 { "message" }` when
+   a value breaks §2.1 or the design is not one of the adviser's; `429 { "message" }` past 60 a
+   minute for a site. Nothing is stored and nothing on the site changes.
 3. **Package.** `GET <ipro>/builder-api/handover` with the session token: `200` with
    `Content-Type: application/zip`, the §9 hand-over package of the site **as it is now**, made for
    this session. From then on the session works on that hand-over: §9's "only the newest hand-over of a
@@ -1353,6 +1457,9 @@ key decides there, and the builder limits each adviser's calls).
   iPro's defaults.
 - `theme` in the return is the hint it has always been; the adviser confirms the theme on iPro's
   review page.
+- From v0.6 a return may carry the look the adviser chose (`design`, §2.1). iPro applies it with the
+  pages, shows it in the preview and on the review page, and restores the look the site had when the
+  adviser puts their previous site back. A return that says "not changed" leaves the look alone.
 
 ### 12.1 What iPro's importer does today (2026-10-15)
 
@@ -1429,6 +1536,14 @@ none of the three (until this document has a value for it).
 
 ## Changelog
 
+- **v0.6 (2026-12-26)** — the design travels back (iPro TODO 808, the owner: "what good is it if it does not
+  have those"). New: the top-level `design` of a `"0.6"` return (§2.1, twelve keys, or "not changed");
+  `designs` in the session's answer and six more values in its `look` (§11 steps 2 and 2a);
+  `POST /builder-api/look`. Hand-overs, `handover.json`, every block and every fixture are unchanged: a
+  `"0.6"` package is a `"0.5"` package with `design`. Only a return made in a session that was given
+  `designs` states `"0.6"`, so either side can be released, or taken back, without the other. The
+  designs are iPro's templates; the builder's own four designs, palettes and font pairings stay with
+  templates built from scratch and do not travel.
 - **v0.5, third doc-only revision (2026-10-17)** — §11 is no longer placeholders: it is the transport
   the builder for iPro's customers (Beta, TODO 585) uses. The pass travels in a form post, not an
   address; the session comes from `POST /builder-api/session`, which also says who the adviser is to

@@ -321,6 +321,9 @@ public static class BuilderPackageReader
         private static readonly string[] BlockKeys = { "type", "heading", "subheading", "body", "imageRef", "buttonText", "buttonUrl", "layoutVariant", "sortOrder", "isVisible", "settings" };
         private static readonly string[] AssetKeys = { "ref", "type" };
         private static readonly string[] HeroKeys = { "layout", "imagePosition", "textAlignment", "height", "overlayStrength" };
+        // 808, section 2.1: a "0.6" template has one key more at the top, `design`, and it has exactly these twelve.
+        private static readonly string[] TopKeysWithDesign = TopKeys.Append("design").ToArray();
+        private static readonly string[] DesignKeys = { "template", "accent", "background", "font", "headingSize", "bodySize", "buttons", "spacing", "heroStyle", "headerStyle", "logoPosition", "logoSize" };
 
         private readonly ProblemList _problems;
         private readonly BuilderImportContext _context;
@@ -385,12 +388,12 @@ public static class BuilderPackageReader
                 {
                     _problems.Add(null, null, "0", version == null
                         ? "template.json does not say which contract version it follows (contractVersion)."
-                        : $"The package follows contract version \"{Shorten(version)}\". This iPro takes versions \"{BuilderContract.Version}\" and \"{BuilderContract.VersionWithHostSections}\" only.");
+                        : $"The package follows contract version \"{Shorten(version)}\". This iPro takes versions \"{BuilderContract.Version}\", \"{BuilderContract.VersionWithHostSections}\" and \"{BuilderContract.VersionWithDesign}\" only.");
                     return null;
                 }
                 _version = version;
 
-                var top = Object(root, TopKeys, null, null, "template.json", "2");
+                var top = Object(root, version == BuilderContract.VersionWithDesign ? TopKeysWithDesign : TopKeys, null, null, "template.json", "2");
 
                 var templateName = Text(top, "templateName", null, null, "2") ?? string.Empty;
                 if (top.ContainsKey("templateName") && (templateName.Length is < 3 or > 60 || !BuilderContract.Slug.IsMatch(templateName)))
@@ -426,7 +429,9 @@ public static class BuilderPackageReader
                 else if (handoverId.Length > 0 && handoverId == _context.HandoverId)
                 {
                     var handedOverAs = (_context.HostSectionIds?.Count ?? 0) > 0 ? BuilderContract.VersionWithHostSections : BuilderContract.Version;
-                    if (version != handedOverAs)
+                    // 808, section 0: a return made in a session that was given `designs` states "0.6" whatever its
+                    // hand-over stated.
+                    if (version != handedOverAs && version != BuilderContract.VersionWithDesign)
                     {
                         _problems.Add(null, null, "0", $"This site was handed over as a version \"{handedOverAs}\" package, and its return states the same version. This package says \"{version}\".");
                     }
@@ -454,9 +459,10 @@ public static class BuilderPackageReader
                 }
 
                 var pages = ReadPages(top, handoverId);
+                var design = version == BuilderContract.VersionWithDesign ? ReadDesign(top) : null;
 
                 return _problems.Count == before
-                    ? new BuilderTemplate(templateName, theme, handoverId, logoRef, logoAltText, pages) { ContractVersion = version }
+                    ? new BuilderTemplate(templateName, theme, handoverId, logoRef, logoAltText, pages) { ContractVersion = version, Design = design }
                     : null;
             }
         }
@@ -663,7 +669,7 @@ public static class BuilderPackageReader
             }
             else if (host)
             {
-                if (_version != BuilderContract.VersionWithHostSections)
+                if (_version == BuilderContract.Version)   // "0.5", and "0.6" (808: a "0.6" package may hold what a "0.5" one may)
                 {
                     _problems.Add(page, number, "4.10", $"A HostSection (a locked box) needs contract version \"{BuilderContract.VersionWithHostSections}\". This package says \"{_version}\".");
                 }
@@ -842,6 +848,43 @@ public static class BuilderPackageReader
                     Object(element, System.Array.Empty<string>(), page, number, $"A {type} section's settings", "4");
                     return ("{}", 0, 0);
             }
+        }
+
+        // 808, section 2.1: the look chosen in the builder. Null for "not changed" (every value empty), and for a
+        // `design` that breaks a rule (the problems say which).
+        private SiteDesignChoice? ReadDesign(Dictionary<string, JsonElement> top)
+        {
+            if (!top.TryGetValue("design", out var element)) return null;   // its absence is already reported
+            var before = _problems.Count;
+            var members = Object(element, DesignKeys, null, null, "design", "2.1");
+            string Word(string key) => Text(members, key, null, null, "2.1") ?? string.Empty;
+            int Size(string key)
+            {
+                if (!members.TryGetValue(key, out var value)) return 0;
+                if (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number)) return number;
+                _problems.Add(null, null, "2.1", $"design: \"{key}\" must be a whole number.");
+                return 0;
+            }
+
+            var choice = new SiteDesignChoice(Word("template"), Word("accent"), Word("background"), Word("font"), Size("headingSize"), Size("bodySize"),
+                Word("buttons"), Word("spacing"), Word("heroStyle"), Word("headerStyle"), Word("logoPosition"), Word("logoSize"));
+            if (_problems.Count != before) return null;
+
+            if (choice.Template.Length == 0)
+            {
+                if (choice != new SiteDesignChoice(string.Empty, string.Empty, string.Empty, string.Empty, 0, 0, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty))
+                {
+                    _problems.Add(null, null, "2.1", "design says the look was not changed (its template is empty), so every other value in it must be empty and both sizes 0.");
+                }
+                return null;
+            }
+            if (_context.Designs == null)
+            {
+                _problems.Add(null, null, "2.1", "This package chooses a design. A design can be chosen only for a site opened in the builder from iPro.");
+                return null;
+            }
+            foreach (var problem in SiteDesigns.Problems(choice, _context.Designs)) _problems.Add(null, null, "2.1", problem);
+            return _problems.Count == before ? choice : null;
         }
 
         // ---- strict JSON reading ----

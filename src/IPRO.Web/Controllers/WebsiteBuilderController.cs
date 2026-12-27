@@ -105,7 +105,8 @@ public class WebsiteBuilderController : Controller
         var keep = KeptSections(planned.Plan);
         var look = $"/PublicWebsite/PreviewBuilderImport?id={import.Id}&key={key}"
             + (keep.Count > 0 ? "&sections=" + string.Join(",", keep.OrderBy(x => x)) : string.Empty) + "&page=";
-        return View(new WebsiteBuilderReviewViewModel(import, planned.Plan, look, planned.Site.IsPublished));
+        return View(new WebsiteBuilderReviewViewModel(import, planned.Plan, look, planned.Site.IsPublished,
+            await SiteDesigns.ChangesForAsync(_db, planned.Site, planned.Package.Template?.Design)));
     }
 
     [HttpPost, ValidateAntiForgeryToken]

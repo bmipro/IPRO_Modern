@@ -67,6 +67,9 @@ public static class BuilderImportService
         {
             return new BuilderImportContext(handover.HandoverId, allowed, new HashSet<int>(), new HashSet<int>(), known, remaining);
         }
+        // 808: the designs a return's `design` may name: every active one, asked again each time the package is read,
+        // so a design retired since the adviser chose it is refused with a sentence (section 2.1).
+        var designs = await SiteDesigns.CatalogAsync(db, null);
 
         // The articles and forms the hand-over listed that are STILL the customer's published
         // articles and active forms: one unpublished since cannot be shown, so it is refused (section 7).
@@ -79,7 +82,7 @@ public static class BuilderImportService
         foreach (var delivered in SiteHandoverService.List<HandoverImage>(handover.DeliveredJson)) known.Add(delivered.Sha256);
         // 576: and the locked boxes it sent out. Only those may come back.
         return new BuilderImportContext(handover.HandoverId, allowed, articles.ToHashSet(), forms.ToHashSet(), known, remaining,
-            SiteHandoverService.HostSections(handover).Select(h => h.Id).ToHashSet());
+            SiteHandoverService.HostSections(handover).Select(h => h.Id).ToHashSet(), designs);
     }
 
     // status and source (585): a package a customer sent from the builder is stored as theirs at once,
@@ -428,9 +431,24 @@ public static class BuilderImportService
             return ApplyResult.Failed("What bringing it in would do is no longer what the screen showed: a choice on the screen was changed, or the site itself changed meanwhile. Nothing was changed. The review now shows what would happen: read it, then bring it in.");
         }
 
+        // 808 (contract section 2.1): the look the adviser chose in the builder goes in with the pages, unless the
+        // operator named a design on the screen (templateId), which then decides as before. The reader has already
+        // held the choice to the designs offered now; it is looked up here for its own values.
+        var chosen = templateId.HasValue ? null : planned.Package.Template?.Design;
+        SiteDesignOffer? chosenDesign = null;
+        if (chosen != null)
+        {
+            chosenDesign = (await SiteDesigns.CatalogAsync(db, null)).Find(chosen.Template);
+            if (chosenDesign == null) return ApplyResult.Failed("The design chosen in the builder is no longer offered. Nothing was changed.");
+        }
+
         var site = await db.AgentWebsites.FirstAsync(w => w.Id == import.AgentWebsiteId);
         var rows = await db.WebsitePages.Where(p => p.AgentWebsiteId == site.Id).Include(p => p.Blocks).ToListAsync();
-        import.SnapshotJson = SiteSnapshot.Capture(site, rows).ToJson();
+        var before = SiteSnapshot.Capture(site, rows);
+        // The look is kept only by a package that changes it: putting back one that did not must leave alone what the
+        // adviser changed in My Website since.
+        if (chosen != null) before.Look = SiteSnapshot.LookSnapshot.Of(site);
+        import.SnapshotJson = before.ToJson();
 
         var now = DateTime.UtcNow;
         var rowById = rows.ToDictionary(r => r.Id);
@@ -526,6 +544,7 @@ public static class BuilderImportService
 
         site.LogoUrl = plan.LogoUrlAfter;
         if (templateId.HasValue) site.TemplateId = templateId.Value;
+        if (chosen != null && chosenDesign != null) SiteDesigns.Apply(site, chosenDesign, chosen);   // 808
         site.UpdatedAt = now;
         import.Status = WebsiteBuilderImportStatus.Applied;
         import.AppliedAt = now;
@@ -698,6 +717,7 @@ public static class BuilderImportService
         {
             site.LogoUrl = snapshot.LogoUrl;
             if (await db.WebsiteTemplates.AnyAsync(t => t.Id == snapshot.TemplateId)) site.TemplateId = snapshot.TemplateId;
+            snapshot.Look?.PutBack(site);   // 808: the colours, font, sizes, buttons, spacing, hero and header the site had
         }
         else
         {
@@ -950,6 +970,65 @@ public sealed class SiteSnapshot
     // 584: set when the site was started again from a starter pack (SiteStartAgainService) rather than
     // changed by a package; absent from every Template Builder snapshot.
     public StartAgainRecord? StartedAgain { get; set; }
+    // 808: the look the site had, kept only when the package changed it (contract section 2.1). Absent from every
+    // other copy, and from every copy made before 808: putting such a one back leaves the look as it is.
+    public LookSnapshot? Look { get; set; }
+
+    public sealed class LookSnapshot
+    {
+        public string ThemeColor { get; set; } = string.Empty;
+        public string FontFamilyOverride { get; set; } = string.Empty;
+        public int HeadingFontSizeOverride { get; set; }
+        public int BodyFontSizeOverride { get; set; }
+        public string BackgroundColorOverride { get; set; } = string.Empty;
+        public string ButtonStyleOverride { get; set; } = string.Empty;
+        public string SectionSpacingOverride { get; set; } = string.Empty;
+        public string HeroStyleOverride { get; set; } = string.Empty;
+        public string HeaderStyle { get; set; } = string.Empty;
+        public string LogoPosition { get; set; } = string.Empty;
+        public string LogoSize { get; set; } = string.Empty;
+
+        public static LookSnapshot Of(AgentWebsite site)
+        {
+            var header = WebsiteHeaderSettings.FromJson(site.HeaderSettingsJson);
+            return new LookSnapshot
+            {
+                ThemeColor = site.ThemeColor ?? string.Empty,
+                FontFamilyOverride = site.FontFamilyOverride ?? string.Empty,
+                HeadingFontSizeOverride = site.HeadingFontSizeOverride,
+                BodyFontSizeOverride = site.BodyFontSizeOverride,
+                BackgroundColorOverride = site.BackgroundColorOverride ?? string.Empty,
+                ButtonStyleOverride = site.ButtonStyleOverride ?? string.Empty,
+                SectionSpacingOverride = site.SectionSpacingOverride ?? string.Empty,
+                HeroStyleOverride = site.HeroStyleOverride ?? string.Empty,
+                HeaderStyle = header.Style,
+                LogoPosition = header.LogoPosition,
+                LogoSize = header.LogoSize
+            };
+        }
+
+        // The design itself (TemplateId) is put back by the caller, which checks that it still exists. Of the header's
+        // settings only the three a design choice touches go back: its links, announcement bar and pop-up, which the
+        // adviser may have changed since, stay as they are now.
+        public void PutBack(AgentWebsite site)
+        {
+            if (ThemeColor.Length > 0) site.ThemeColor = ThemeColor;
+            site.FontFamilyOverride = FontFamilyOverride;
+            site.HeadingFontSizeOverride = HeadingFontSizeOverride;
+            site.BodyFontSizeOverride = BodyFontSizeOverride;
+            site.BackgroundColorOverride = BackgroundColorOverride;
+            site.ButtonStyleOverride = ButtonStyleOverride;
+            site.SectionSpacingOverride = SectionSpacingOverride;
+            site.HeroStyleOverride = HeroStyleOverride;
+            if (HeaderStyle.Length == 0) return;
+            var header = WebsiteHeaderSettings.FromJson(site.HeaderSettingsJson);
+            if (header.Style == HeaderStyle && header.LogoPosition == LogoPosition && header.LogoSize == LogoSize) return;
+            header.Style = HeaderStyle;
+            header.LogoPosition = LogoPosition;
+            header.LogoSize = LogoSize;
+            site.HeaderSettingsJson = header.ToJson();
+        }
+    }
     // TODO 708: written true by every copy made from 708 on. When such a copy is deleted after its 90 days, the
     // photos of the galleries it names go with it unless something still uses them (GalleryPhotos). Absent
     // (false) on every copy made before: the photos of those stay in storage (decision 13 applies from the day
