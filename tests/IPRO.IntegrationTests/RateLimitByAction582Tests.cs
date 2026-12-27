@@ -318,6 +318,7 @@ public class RateLimitByAction582Tests : IClassFixture<RateLimitByAction582Tests
         ["ClientPortalAccountController.Logout"] = "signs the visitor out; nothing to guess",
         // 585: the builder's server alone, from one address: the secret the two servers share decides
         // (no key, no door), then a one-time pass or a session token; the builder limits each customer.
+        ["BuilderApiController.LookOf"] = "the builder's server only: the shared service key decides, then the session token; 60 a minute a site (BuilderSessionSignIn.TryTakeDesignLook)",
         ["BuilderApiController.Open"] = "the builder's server only: the shared service key decides, then a one-time pass",
         ["BuilderApiController.Preview"] = "the builder's server only: the shared service key decides, then the session token",
         ["BuilderApiController.Return"] = "the builder's server only: the shared service key decides, then the session token",

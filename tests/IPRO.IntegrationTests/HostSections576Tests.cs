@@ -698,8 +698,9 @@ public class HostSections576Tests
         Assert.Contains(Problems(template => Box(template)["layoutVariant"] = "cards"), p => p.Message.Contains("has no layoutVariant"));
         Assert.Contains(Problems(template => Box(template)["settings"] = new JsonObject()), p => p.Rule == "4.10" && p.Message.Contains("is missing \"hostSectionId\""));
         Assert.Contains(Problems(template => Box(template)["settings"]!["extra"] = 1), p => p.Rule == "4.10" && p.Message.Contains("a key the contract does not have"));
-        var unknown = Assert.Single(Problems(template => template["contractVersion"] = "0.6"));
-        Assert.Contains("This iPro takes versions \"0.4\" and \"0.5\" only.", unknown.Message);
+        // 808: "0.6" is a version now (a return with a design); the one after it is still unknown.
+        var unknown = Assert.Single(Problems(template => template["contractVersion"] = "0.7"));
+        Assert.Contains("This iPro takes versions \"0.4\", \"0.5\" and \"0.6\" only.", unknown.Message);
 
         // ...and a site built from scratch says "0.4": it has no hand-over, so it can have no box either.
         var (scratch, scratchFiles) = BuilderImport571Tests.Designer();

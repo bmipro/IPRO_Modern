@@ -417,6 +417,7 @@ public class Batch24AccountTests
     {
         ("AzureEmailEventsController.Index", "Event Grid's shared secret, compared in fixed time"),
         ("BillingController.Webhook", "PayPal's signature, checked with PayPal"),
+        ("BuilderApiController.LookOf", "the shared service key and the builder session"),
         ("BuilderApiController.Open", "the shared service key and the one-time pass"),
         ("BuilderApiController.Preview", "the shared service key and the builder session"),
         ("BuilderApiController.Return", "the shared service key and the builder session"),

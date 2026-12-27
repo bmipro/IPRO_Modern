@@ -83,7 +83,7 @@ public class BuilderAudit680Tests
 
         Assert.Contains("BuilderBeta.EndSessionsOfAsync(_db, agentId, signedIn.TeamMemberId, DateTime.UtcNow);", Read(@"src\IPRO.Web\Controllers\AccountController.cs"));
         var api = Read(@"src\IPRO.Web\Controllers\BuilderApiController.cs");
-        Assert.Equal(3, System.Text.RegularExpressions.Regex.Matches(api, @"await FindStandingSessionAsync\(\);").Count);
+        Assert.Equal(4, System.Text.RegularExpressions.Regex.Matches(api, @"await FindStandingSessionAsync\(\);").Count);   // 808: and the look of a design choice
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(api, @"BuilderBeta\.FindSessionAsync\("));
     }
 
