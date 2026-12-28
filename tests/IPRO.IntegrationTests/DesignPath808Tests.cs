@@ -258,7 +258,8 @@ public class DesignPath808Tests
         // Use this design: the site takes the design and only what differs from it.
         var used = Batch21WebsiteTests.Website(db, agentId);
         Assert.Equal("Index", Assert.IsType<RedirectToActionResult>(await used.DesignApply(ChoiceJson(choice))).ActionName);
-        Assert.Equal("Your website now uses On Call.", used.TempData["Success"] as string);
+        Assert.Equal("On Call", used.TempData["DesignApplied"] as string);   // the card says it, and keeps saying it
+        Assert.Null(used.TempData["Success"]);                               // not the line that closes after five seconds
         db.ChangeTracker.Clear();
         var now = await db.AgentWebsites.AsNoTracking().SingleAsync(w => w.Id == websiteId);
         Assert.Equal(trades.Id, now.TemplateId);
@@ -410,6 +411,11 @@ public class DesignPath808Tests
         Assert.Contains(">Change design</a>", card);
         Assert.Contains("Colours and fonts", card);
         Assert.Contains("@Url.Action(\"Design\", \"Website\", new { design = \"current\" })", card);
+        // The owner, 2026-12-28 ("it brings me back to here"): after Use this design the card itself says it is done.
+        Assert.Contains("<strong>Done. @justApplied is on your website now.</strong>", card);
+        Assert.Contains(">See my website</a>", card);
+        Assert.DoesNotContain("alert-dismissible", card);               // so it does not close by itself
+        Assert.Contains("[\"JustApplied\"] = TempData[\"DesignApplied\"] as string", index);
         Assert.DoesNotContain("<select", card);                         // decision 83: no colour or font box before the site is seen
         Assert.DoesNotContain("type=\"color\"", card);
 

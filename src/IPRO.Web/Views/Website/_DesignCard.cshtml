@@ -4,6 +4,10 @@
     // with the same small drawing the gallery and the builder show, and leads to the Design page: Change design (the
     // gallery) and Colours and fonts (the adviser's own pages in the design, with the controls beside that live view).
     // No colour, font or size box sits here: "deciding on color/etc is too early" before the site is seen.
+    // Right after Use this design the card says so and keeps saying it (the owner, 2026-12-28: "it brings me back to
+    // here"); the usual green line at the top closes by itself after five seconds.
+    var justApplied = ViewData["JustApplied"] as string;
+    var openHref = ViewData["OpenHref"] as string;
 }
 <style>
   .design-now { display:flex; flex-wrap:wrap; gap:18px; align-items:center; }
@@ -14,6 +18,16 @@
 <div class="card border-0 shadow-sm mb-4">
   <div class="card-body p-4">
     <h5 class="fw-bold mb-3"><i class="fas fa-swatchbook me-2 text-primary" aria-hidden="true"></i>Your website's design</h5>
+    @if (!string.IsNullOrWhiteSpace(justApplied))
+    {
+      <div class="alert alert-success border-0 d-flex flex-wrap gap-2 align-items-center mb-3" role="status">
+        <span><i class="fas fa-circle-check me-2" aria-hidden="true"></i><strong>Done. @justApplied is on your website now.</strong> Your pages, words and pictures are as they were.</span>
+        @if (!string.IsNullOrWhiteSpace(openHref))
+        {
+          <a class="btn btn-sm btn-success ms-auto" target="_blank" rel="noopener" href="@openHref"><i class="fas fa-up-right-from-square me-1" aria-hidden="true"></i>See my website</a>
+        }
+      </div>
+    }
     <div class="design-now">
       <div class="design-now__picture" data-design-picture="@Model.PictureJson" aria-hidden="true"></div>
       <div class="flex-grow-1">

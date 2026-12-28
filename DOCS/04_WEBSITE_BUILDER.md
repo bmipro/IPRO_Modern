@@ -23,7 +23,8 @@ are whichever design you choose.
 4. Click a design. Step 2 shows **your own website** in that design, with your pages and words. Nothing on your
    website has changed yet.
 5. Use **Computer**, **Tablet** and **Phone** above the view to see it at each size.
-6. Click **Use this design** to put it on your website, or **All designs** to go back and try another.
+6. Click **Use this design** to put it on your website, or **All designs** to go back and try another. **My Website**
+   opens again and the card says **Done. ... is on your website now**, with **See my website** beside it.
 
 The drawing in the list gives the idea; step 2 shows the real thing. The same list, names and drawings are in the new
 builder, under **Site styles** (see Try the New Builder (Beta)).

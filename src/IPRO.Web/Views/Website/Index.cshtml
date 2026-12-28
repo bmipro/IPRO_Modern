@@ -97,7 +97,7 @@
 
 @if (ViewBag.DesignCard is IPRO.Web.Models.WebsiteDesignCardViewModel designCard)
 {
-  <partial name="_DesignCard" model="designCard" />
+  <partial name="_DesignCard" model="designCard" view-data="@(new ViewDataDictionary(ViewData) { ["JustApplied"] = TempData["DesignApplied"] as string, ["OpenHref"] = isStaging ? (stagingPreviewPageId is int designLookPage ? "/portal/WebsitePages/Preview/" + designLookPage : "") : (string.IsNullOrWhiteSpace(liveDomain) ? "" : "https://" + liveDomain) })" />
 }
 
 @if (ViewBag.BuilderBeta is IPRO.Web.Models.WebsiteBuilderCardViewModel builderBeta)

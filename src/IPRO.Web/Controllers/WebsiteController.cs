@@ -680,7 +680,9 @@ public class WebsiteController : Controller
         }
         IPRO.Business.SiteImport.SiteDesigns.Apply(site, offer, read);
         await _websites.UpdateAsync(site);
-        TempData["Success"] = $"Your website now uses {offer.Template.Name}.";
+        // The owner's local test of 2026-12-28 ("it brings me back to here"): the usual message closes by itself after
+        // five seconds, so the design card says it instead, where the eye is, and keeps saying it.
+        TempData["DesignApplied"] = offer.Template.Name;
         return RedirectToAction(nameof(Index));
     }
 
