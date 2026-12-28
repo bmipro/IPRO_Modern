@@ -73,15 +73,6 @@ public static class WebsiteTemplateSeeder
             putIn.Add(shipped.Key);
         }
 
-        // 808: the three first designs say whom they are recommended for, once: only a LayoutJson that has no
-        // "families" at all is filled in, so an empty list SuperAdmin saved is a choice and stays.
-        foreach (var template in templates.Where(t => FirstFamilies.ContainsKey(t.TemplateKey) && !HasFamilies(t.LayoutJson)))
-        {
-            var design = WebsiteTemplateDesign.FromTemplate(template);
-            design.Families = FirstFamilies[template.TemplateKey].ToList();
-            template.LayoutJson = design.ToLayoutJson();
-        }
-
         // Written by the save at the end of this step, together with the templates themselves.
         SeedLedger.Record(db, SeedLedger.Templates, putIn);
 
@@ -104,6 +95,19 @@ public static class WebsiteTemplateSeeder
                 design.SidebarPosition = "left";
                 template.LayoutJson = design.ToLayoutJson();
             }
+        }
+        // 808: the three first designs say whom they are recommended for, once: only a LayoutJson that has no
+        // "families" at all is filled in, so an empty list SuperAdmin saved is a choice and stays. After the
+        // sidebar backfill above (rewriting the data first would write "sidebarPosition": "none" and the
+        // backfill would then leave it), and for the ones this very start puts in as well.
+        // (one put in by this start is made with an empty list, which is nobody's choice yet).
+        var firstStart = db.ChangeTracker.Entries<WebsiteTemplate>().Where(e => e.State == EntityState.Added).Select(e => e.Entity)
+            .Where(t => WebsiteTemplateDesign.FromTemplate(t).Families.Count == 0).ToList();
+        foreach (var template in templates.Where(t => !HasFamilies(t.LayoutJson)).Concat(firstStart).Where(t => FirstFamilies.ContainsKey(t.TemplateKey)).ToList())
+        {
+            var design = WebsiteTemplateDesign.FromTemplate(template);
+            design.Families = FirstFamilies[template.TemplateKey].ToList();
+            template.LayoutJson = design.ToLayoutJson();
         }
         await db.SaveChangesAsync();
     }

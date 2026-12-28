@@ -87,7 +87,8 @@ public class AccentContrast578Tests
     public void The_owners_choice_is_kept_and_My_Website_says_so()
     {
         Assert.True(AccentContrast.KeepLightColours);
-        var view = System.IO.File.ReadAllText(System.IO.Path.Combine(PublicSitePages.RepoRoot(), "src", "IPRO.Web", "Views", "Website", "Index.cshtml"));
+        // 808 (decision 83): the colour is chosen on the Design page, beside the live view, so the sentence is there.
+        var view = System.IO.File.ReadAllText(System.IO.Path.Combine(PublicSitePages.RepoRoot(), "src", "IPRO.Web", "Views", "Website", "Design.cshtml"));
         Assert.Contains("We adjust text on your colour so it stays readable.", view);
     }
 

@@ -433,10 +433,15 @@ public class BuilderBeta585Tests
         Assert.Contains("Your draft still has the changes you put back on October 4, 2026.", afterPutBack);
         Assert.Contains("use <strong>Start again from my live site</strong>", afterPutBack);
 
-        // A draft whose changes went onto the website: still the adviser's in the builder, offered as such.
+        // A draft whose changes went onto the website: the builder opens the website as it is now and keeps the earlier
+        // draft under Versions, so the button does not promise a draft (808, the owner's walk of 2026-12-27).
         var kept = await Card(new BuilderBeta.State(beta, null, null, applied) { HasDraft = true });
-        Assert.Contains("Continue my draft", kept);
+        Assert.Contains("Open the builder", kept);
+        Assert.DoesNotContain("Continue my draft", kept);
+        Assert.Contains("Start again from my live site", kept);
         Assert.DoesNotContain("Try the new builder", kept);
+        Assert.Contains("under Your website's design; the menu is set under Header &amp; Menu.", kept);
+        Assert.DoesNotContain("under Website Settings", kept);
 
         var staff = await Card(new BuilderBeta.State(beta, draft, waiting, null) { HasDraft = true });
         Assert.Contains("iPro's team is checking it and will publish it", staff);

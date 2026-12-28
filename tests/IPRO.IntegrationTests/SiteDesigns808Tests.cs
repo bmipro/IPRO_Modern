@@ -68,9 +68,13 @@ public class SiteDesigns808Tests
         Assert.Equal("999px", look["vars"]!["--button-radius"]!.GetValue<string>());
         Assert.Null(look["headerClass"]);
 
-        // The fonts offered are My Website's own four.
+        // The fonts offered are the one list (SiteFonts): the four a device has first, then the ones iPro serves; never
+        // more than the builder keeps (its MaxFonts, 40).
         Assert.Equal(new[] { WebsiteFontChoices.CleanSans, WebsiteFontChoices.EditorialSerif, WebsiteFontChoices.ModernUi, WebsiteFontChoices.TimesNewRoman },
-            SiteDesigns.Fonts.Select(f => f.List).ToArray());
+            SiteDesigns.Fonts.Take(4).Select(f => f.List).ToArray());
+        Assert.Equal(SiteFonts.All.Select(f => f.List).ToArray(), SiteDesigns.Fonts.Select(f => f.List).ToArray());
+        Assert.Equal(13, SiteDesigns.Fonts.Count);
+        Assert.True(SiteDesigns.Fonts.Count <= 40);
         Assert.Equal(60, SiteDesigns.MaxItems);
     }
 
@@ -171,7 +175,7 @@ public class SiteDesigns808Tests
         var keys = opened["designs"]!["items"]!.AsArray().Select(i => i!["key"]!.GetValue<string>()).ToList();
         Assert.Contains("home-trades-bold", keys);
         Assert.Contains(wasKey, keys);
-        Assert.Equal(4, opened["designs"]!["fonts"]!.AsArray().Count);
+        Assert.Equal(SiteFonts.All.Count, opened["designs"]!["fonts"]!.AsArray().Count);
         Assert.Equal(wasKey, opened["look"]!["template"]!.GetValue<string>());
         Assert.Equal("standard", opened["look"]!["headerStyle"]!.GetValue<string>());
         Assert.NotNull(opened["look"]!["spacing"]);

@@ -3,79 +3,52 @@
 ## Open Website Management
 
 1. Select **My Website** in the Agent Portal.
-2. Review the published status, temporary domain, template, logo, site title, tagline, and theme color. The **Your
+2. Review the published status, temporary domain, design, logo, site title and tagline. The **Your
    domain** card says where your custom domain stands; the domains themselves are on the **Domain** page (the
    **Domain** button at the top, or **Domain** in the menu), with a step-by-step guide for each (see
    [05_DOMAINS_AND_LEADS.md](05_DOMAINS_AND_LEADS.md)).
 
-## Change the Template
+## Choose a Design
 
-1. Open **My Website**.
-2. Under **Template**, click **Choose design** on a design card (the design you have now says **Current design**).
-3. Optionally click **Preview** on the card first (see Preview a Template).
-4. Click **Save Website Settings**.
+A design is how your website looks: its layout, colours, font and shapes. Your pages, words and pictures stay as they
+are whichever design you choose.
 
-Changing templates preserves pages and content. Templates change layout, typography, navigation, spacing, and presentation. Your theme color, font, background color, button style, section spacing, and hero style stay exactly as you set them when you switch templates — only fields you have never customized pick up the new template's defaults automatically. Use **Reset to Template Defaults** if you want the new template's full suggested look instead.
+1. Open **My Website**. The **Your website's design** card shows a small drawing of the design on your website now,
+   and its name.
+2. Click **Change design**. The **Design** page opens on step 1, **Pick a design**: one list of designs, each with a
+   small drawing in its own colours and font.
+3. The designs under **Recommended for your business** are the ones iPro suggests for your kind of work. Every design
+   under **More designs** is open to you as well. With nine or more designs a search box finds one by name, layout or
+   font.
+4. Click a design. Step 2 shows **your own website** in that design, with your pages and words. Nothing on your
+   website has changed yet.
+5. Use **Computer**, **Tablet** and **Phone** above the view to see it at each size.
+6. Click **Use this design** to put it on your website, or **All designs** to go back and try another.
 
-## Preview a Template
+The drawing in the list gives the idea; step 2 shows the real thing. The same list, names and drawings are in the new
+builder, under **Site styles** (see Try the New Builder (Beta)).
 
-1. Open **My Website**.
-2. Under **Template**, find the design card you want to see.
-3. Click **Preview** on the card. It opens in a new tab with your own published pages, in the design's own suggested colours and fonts.
-4. Review the desktop and mobile feel, including header, hero/banner, page spacing, buttons, and footer.
-5. Close the preview tab if it is not the right fit.
-6. To use the design, click **Choose design** on its card, then **Save Website Settings**.
+## Make a Design Yours
 
-After you choose a design, **Open full preview** (under the small style sample) opens the chosen design before you save it, also in its suggested colours and fonts.
+Colours, the font and the shapes are chosen beside a live view of your own website, so you see each change before you
+keep it.
 
-Previewing a template does not change your pages or settings. It only shows how your current pages would look with that template.
+1. Open **My Website** and click **Colours and fonts** on the **Your website's design** card (or pick a design first,
+   as above).
+2. Under **Make it yours**, change any of:
+   - **Main colour** and **Page background**. iPro adjusts text on your colour so it stays readable.
+   - **Font**: **The design's own**, a font every device has (Clean Sans, Editorial Serif, Modern UI, Times New
+     Roman), or one of the fonts iPro serves from your own website: Open Sans, Lato, Roboto, Montserrat, Poppins,
+     Source Sans, Nunito, Merriweather and Playfair Display. Your website asks no other company for its font.
+   - **Heading size** and **Text size**. Heading size changes the section headings and the large banner heading
+     together.
+   - **Buttons** (Rounded, Square or Pill), **Space between sections** and **Top banner style**.
+3. Each change shows on your pages at the right within a moment.
+4. **Reset to this design's look** puts the colours, font and shapes back to the design's own.
+5. Click **Use this design** to keep what you see. Until then nothing on your website changes.
 
-## Choose a Complete Theme
-
-1. Open **My Website**.
-2. Under **Website Themes**, click a theme card (for example Heritage Green, Modern Minimal, or Classic Navy).
-3. Click **Save Website Settings**.
-
-Each theme sets a complete, coordinated look — accent color, background, font, heading/body size, button style, section spacing, and hero style — all at once, designed to work together. This is the fastest way to get a polished result; use the individual color, font, and style controls below afterward only if you want to fine-tune one piece of it.
-
-## Change the Theme Color
-
-1. Click a **Color Palette** swatch for a quick, coordinated theme and background color, or choose a color using the color control directly.
-2. Confirm the hexadecimal value beside it.
-3. Click **Save Website Settings**.
-4. Refresh the public website to confirm the color.
-
-A palette sets both Theme Color and Background Color at once. The color controls remain fully editable afterward for fine-tuning.
-
-**Readable with any color.** Every design keeps text readable whatever color is chosen (WCAG 2.1 AA asks for a contrast of 4.5 to 1). Where white text already reads on the color, nothing changes. On a light color (Modern Minimal's sky blue, Amber Gold, or a light color from the color control) buttons and colored bands keep the color and their text turns near-black; a middle color (Sunset Orange, Teal) is deepened just enough for white text. Small colored words on white (section labels, the highlighted menu item, links) use a deeper shade of the same color when the color itself is too light to read as text.
-
-## Change the Font and Text Size
-
-1. Open **My Website**.
-2. Choose a **Font Family**, or leave it set to **Match template default**.
-3. Enter a **Heading Font Size** and **Body Font Size** in pixels, or leave them matching the template default.
-4. Click **Save Website Settings**.
-
-Font and size changes apply to section headings (such as Services, Testimonials, and Contact) and body text throughout the site. The large hero/banner title keeps the selected template's own display size and is not affected. These choices are kept when you switch templates; use **Reset to Template Defaults** if you want the new template's own font and size instead.
-
-## Change Background, Buttons, Spacing, and Hero Style
-
-1. Open **My Website**.
-2. Choose a **Background Color**, or leave it matching the template default.
-3. Choose a **Button Style** (Square, Soft corners, or Pill), or leave it set to **Match template default**.
-4. Choose a **Section Spacing** (Compact, Comfortable, or Spacious), or leave it set to **Match template default**.
-5. Choose a **Hero Style** (Gradient, Clean, or Classic) to change the background treatment behind the hero banner, or leave it set to **Match template default**.
-6. Click **Save Website Settings**.
-
-These settings apply across the whole site and are kept when you switch templates, the same way Theme Color and Font are kept.
-
-## Reset to Template Defaults
-
-1. Open **My Website**.
-2. Click **Reset to Template Defaults**.
-3. Confirm the prompt.
-
-This replaces your Theme Color, Font, Background Color, Button Style, Section Spacing, and Hero Style with the currently selected template's suggested defaults. It does not change your pages, content blocks, logo, site title, tagline, or domains.
+When you choose a font of your own, the headings take it too. When you keep the design's own font, a design with
+its own heading font (the serif headings of the Classic and Editorial layouts) keeps it.
 
 ## Upload a Logo
 
@@ -545,7 +518,7 @@ What the three designs do for visitors who use a keyboard, a screen reader or a 
 
 - **Keyboard:** the first Tab offers "Skip to main content". A menu item with pages under it has a small arrow button beside it; Enter opens the drop-down and Escape closes it (on a desktop as on a phone). The photo viewer keeps keyboard focus inside it until it is closed. "Read More" on a Did You Know block moves to the form it opens, and "Back to articles" returns.
 - **Forms:** when a form is turned down (a wrong answer to the security question, a missing field) it comes back as the visitor left it, except the security answer, with a message above it naming each field to fix, and the cursor on that message. Only that form shows the message. Typed details are kept on the server for 15 minutes and never in the page address.
-- **Reading:** text is readable on every color (see Change the Theme Color), pictures can be described (see Describe a picture), calculator results are read out when they appear, and with a sticky header a focused item is never hidden under it.
+- **Reading:** text is readable on every color (see Make a Design Yours), pictures can be described (see Describe a picture), calculator results are read out when they appear, and with a sticky header a focused item is never hidden under it.
 
 What stays the website owner's: describing pictures that carry information, captions on videos they embed, accessible PDFs they offer for download, link and button wording that says where it goes, and marking a French page.
 

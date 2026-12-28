@@ -64,6 +64,8 @@ public static class HelpLinks
         ["Website"] = new(StringComparer.OrdinalIgnoreCase)
         {
             ["*"] = Article("website-builder", "Help: your website", "open-website-management"),
+            // 808 (decision 83): the Design page, its gallery and its live view.
+            ["Design"] = Article("website-builder", "Help: choosing a design", "choose-a-design"),
             ["Domains"] = Article("domains-leads", "Help: domains", "add-a-custom-domain"),
             // 595: the ticket "I need help" opens from a domain's guide.
             ["DomainHelp"] = Article("domains-leads", "Help: connecting a domain", "connect-your-domain-step-by-step"),

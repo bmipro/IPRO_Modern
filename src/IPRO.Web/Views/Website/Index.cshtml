@@ -19,31 +19,9 @@
     var siteTitle = Model?.SiteTitle ?? "";
     var tagLine = Model?.TagLine ?? "";
     var customDomain = Model?.CustomDomain ?? "";
-    var themeColor = string.IsNullOrWhiteSpace(Model?.ThemeColor) ? "#1457d9" : Model!.ThemeColor;
     var selectedTemplateId = Model?.TemplateId ?? templates.FirstOrDefault()?.Id ?? 0;
-    var selectedTemplate = templates.FirstOrDefault(t => t.Id == selectedTemplateId);
-    var fontFamilyOverride = Model?.FontFamilyOverride ?? "";
-    var chosenFont = IPRO.Web.Infrastructure.WebsiteFontChoices.Selected(fontFamilyOverride);
-    var headingFontSizeOverride = Model?.HeadingFontSizeOverride ?? 0;
-    var bodyFontSizeOverride = Model?.BodyFontSizeOverride ?? 0;
-    var backgroundColorOverride = Model?.BackgroundColorOverride ?? "";
-    var buttonStyleOverride = Model?.ButtonStyleOverride ?? "";
-    var sectionSpacingOverride = Model?.SectionSpacingOverride ?? "";
-    var heroStyleOverride = Model?.HeroStyleOverride ?? "";
-    var selectedDesign = IPRO.Entities.WebsiteTemplateDesign.FromTemplate(selectedTemplate, new IPRO.Entities.AgentDesignOverrides
-    {
-        ThemeColor = themeColor,
-        FontFamily = fontFamilyOverride,
-        HeadingFontSize = headingFontSizeOverride,
-        BodyFontSize = bodyFontSizeOverride,
-        BackgroundColor = backgroundColorOverride,
-        ButtonStyle = buttonStyleOverride,
-        SectionSpacing = sectionSpacingOverride,
-        HeroStyle = heroStyleOverride
-    });
     var isPublished = Model?.IsPublished == true;
     var liveDomain = string.IsNullOrWhiteSpace(customDomain) ? temporaryDomain : customDomain;
-    var templateDesigns = templates.ToDictionary(t => t.Id, t => IPRO.Entities.WebsiteTemplateDesign.FromTemplate(t));
     var primaryDomain = ViewBag.PrimaryDomain as IPRO.Entities.AgentDomain;
     var agentDomains = (ViewBag.AgentDomains as IEnumerable<IPRO.Entities.AgentDomain> ?? Enumerable.Empty<IPRO.Entities.AgentDomain>()).ToList();
     var domainAccess = ViewBag.DomainAccess as IPRO.Business.Interfaces.PackageFeatureAccess;
@@ -260,7 +238,7 @@
         <h5 class="fw-bold mb-3"><i class="fas fa-list-check me-2 text-success"></i>Checklist</h5>
         <ul class="list-unstyled small mb-0">
           <li class="mb-2 @(string.IsNullOrWhiteSpace(siteTitle) ? "text-muted" : "text-success")"><i class="fas @(string.IsNullOrWhiteSpace(siteTitle) ? "fa-circle" : "fa-circle-check") me-2"></i>Site title set</li>
-          <li class="mb-2 @(selectedTemplateId <= 0 ? "text-muted" : "text-success")"><i class="fas @(selectedTemplateId <= 0 ? "fa-circle" : "fa-circle-check") me-2"></i>Template selected</li>
+          <li class="mb-2 @(selectedTemplateId <= 0 ? "text-muted" : "text-success")"><i class="fas @(selectedTemplateId <= 0 ? "fa-circle" : "fa-circle-check") me-2"></i>Design chosen</li>
           <li class="mb-2 @(string.IsNullOrWhiteSpace(temporaryDomain) ? "text-muted" : "text-success")"><i class="fas @(string.IsNullOrWhiteSpace(temporaryDomain) ? "fa-circle" : "fa-circle-check") me-2"></i>Temporary domain assigned</li>
           <li class="@(isPublished ? "text-success" : "text-muted")"><i class="fas @(isPublished ? "fa-circle-check" : "fa-circle") me-2"></i>Website published</li>
         </ul>

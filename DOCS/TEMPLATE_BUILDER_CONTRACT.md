@@ -1395,8 +1395,9 @@ from iPro, and takes nothing but iPro's own answer, as described below, for an a
      their own ("" or absent: the design's own heading font stays). Display only, like the rest of `look`; a builder
      that does not know it draws the headings as before. The banner heading's size follows `headingSize`: its own
      size times `headingSize / 22`, held between 0.7 and 1.5.
-   - `fonts`: the font lists an adviser may choose besides a design's own (`name` for the control, `list`
-     for `design.font`).
+   - `fonts`: at most 40; the font lists an adviser may choose besides a design's own (`name` for the
+     control, `list` for `design.font`). A font iPro serves itself (its list starts with a quoted family name
+     such as `'Open Sans'`) is drawn from the builder's own copy of the file.
    - With `designs`, step 2's `look` also carries `template` (the `key` of the site's design now, `""`
      when it is none of `items`), `spacing`, `heroStyle`, `headerStyle`, `logoPosition` and `logoSize`:
      the values of §2.1 as the site has them, so the builder's controls start where the site stands.

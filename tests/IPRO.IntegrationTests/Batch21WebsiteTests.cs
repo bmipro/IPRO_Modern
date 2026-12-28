@@ -95,12 +95,16 @@ public class Batch21WebsiteTests
         Assert.Equal(string.Empty, WebsiteFontChoices.Selected(""));
         Assert.Equal(string.Empty, WebsiteFontChoices.Selected(null));
 
-        // The four options are the theme cards' fonts, and the list marks them from the helper, never by "contains".
+        // 808 (decision 83): the font is chosen on the Design page, from the one list of fonts; My Website has no font
+        // list of its own any more, and its form keeps the look as it is.
         var view = Read(@"src\IPRO.Web\Views\Website\Index.cshtml");
-        Assert.DoesNotContain("fontFamilyOverride.Contains(", view);
+        Assert.DoesNotContain("fontFamilyOverride", view);
+        Assert.DoesNotContain("name=\"FontFamilyOverride\"", view);
+        Assert.Contains("<input type=\"hidden\" name=\"keepLook\" value=\"true\" />", view);
+        // A font iPro serves marks itself too, by its whole list.
+        Assert.Equal("'Open Sans', Arial, Helvetica, sans-serif", WebsiteFontChoices.Selected("'Open Sans', Arial, Helvetica, sans-serif"));
         foreach (var font in new[] { WebsiteFontChoices.CleanSans, WebsiteFontChoices.EditorialSerif, WebsiteFontChoices.ModernUi, WebsiteFontChoices.TimesNewRoman })
-            Assert.Contains($"<option value=\"{font}\" selected=\"@(chosenFont == IPRO.Web.Infrastructure.WebsiteFontChoices.", view);
-        Assert.Contains("data-font=\"Georgia, 'Times New Roman', serif\"", view);
+            Assert.Contains(IPRO.Business.SiteImport.SiteDesigns.Fonts, f => f.List == font);
     }
 
     // ---------------------------------------------------------------- W08-11
@@ -211,13 +215,19 @@ public class Batch21WebsiteTests
     [Fact]
     public void Open_full_preview_keeps_the_portal_address_and_the_advisers_colours_after_a_design_is_picked()
     {
+        // 808 (decision 83): the quick preview and its link left My Website with the Template list. The Design page's
+        // live view asks the address the server made (under /portal on every host), never one put together in script,
+        // and sends the whole choice, so the adviser's own colours are in what they see.
         var view = Read(@"src\IPRO.Web\Views\Website\Index.cshtml");
-        var start = view.IndexOf("function updateTemplatePreviewLink()", StringComparison.Ordinal);
-        Assert.True(start >= 0);
-        var body = view[start..view.IndexOf("\n}", start, StringComparison.Ordinal)];
-        Assert.Contains("link.href = `/portal/Website/PreviewTemplate?templateId=${encodeURIComponent(select.value)}`;", body);
-        Assert.DoesNotContain("useDefaults", body);
-        Assert.DoesNotContain("`/Website/PreviewTemplate", body);
+        Assert.DoesNotContain("PreviewTemplate", view);
+        Assert.DoesNotContain("updateTemplatePreviewLink", view);
+        Assert.DoesNotContain("PreviewTemplate(int templateId", Read(@"src\IPRO.Web\Controllers\WebsiteController.cs"));
+        var design = Read(@"src\IPRO.Web\Views\Website\Design.cshtml");
+        Assert.Contains("data-preview=\"@Url.Action(\"DesignPreview\", \"Website\")\"", design);
+        var script = Read(@"src\IPRO.Web\wwwroot\js\design-page.js");
+        Assert.Contains("\"?choice=\" + encodeURIComponent(", script);
+        Assert.DoesNotContain("/Website/DesignPreview", script);
+        Assert.DoesNotContain("useDefaults", script);
     }
 
     // ---------------------------------------------------------------- W08-20
@@ -491,7 +501,7 @@ public class Batch21WebsiteTests
     }
 
     // A paying adviser with a website and no pages (as Batch19WebsiteTests seeds one).
-    private static async Task<(int AgentId, int WebsiteId)> AdviserAsync(IPRODbContext db)
+    internal static async Task<(int AgentId, int WebsiteId)> AdviserAsync(IPRODbContext db)
     {
         var rule = new BillingRule { PackageName = ($"B21-{Guid.NewGuid():N}")[..20], MonthlyPrice = 60m, AnnualPrice = 600m };
         var template = new WebsiteTemplate { Name = "Modern", TemplateKey = ($"b21-{Guid.NewGuid():N}")[..16], BusinessType = "All", IsActive = true };
@@ -540,7 +550,7 @@ public class Batch21WebsiteTests
         await db.Database.ExecuteSqlRawAsync("SET SESSION sql_mode = CONCAT_WS(',', NULLIF(@@SESSION.sql_mode, ''), 'STRICT_TRANS_TABLES')");
     }
 
-    private static WebsiteController Website(IPRODbContext db, int agentId)
+    internal static WebsiteController Website(IPRODbContext db, int agentId)
     {
         var controller = new WebsiteController(
             new WebsiteService(new UnitOfWork(db)), new NullBlob(), new PackageEntitlementService(new UnitOfWork(db), db),

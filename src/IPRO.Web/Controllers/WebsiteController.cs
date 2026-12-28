@@ -684,19 +684,6 @@ public class WebsiteController : Controller
         return RedirectToAction(nameof(Index));
     }
 
-    [HttpGet]
-    public async Task<IActionResult> PreviewTemplate(int templateId, bool useDefaults = false)
-    {
-        var gate = await RequireWebsiteAccessAsync();
-        if (gate != null) return gate;
-
-        var model = await TemplatePreviewBuilder.BuildAsync(_db, AgentId, templateId, useDefaults);
-        if (model == null) return NotFound();
-
-        ViewBag.IsTemplatePreview = true;
-        return View("~/Views/PublicWebsite/Index.cshtml", model);
-    }
-
     // 678 (audit 2026-11-24 A-1, the owner 2026-11-25): keeping one's own website, switching back (which charges the
     // setup fee) and the domains are the owner's alone; the middleware (OwnerOnlyAreas) refuses team members first.
     private IActionResult? OwnerOnlyGate()

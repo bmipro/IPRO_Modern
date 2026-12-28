@@ -361,7 +361,7 @@ public class BuilderImportScreens571Tests
         foreach (var design in new[] { "_ModernProfessional", "_ClassicSidebar", "_EditorialVisual" })
         {
             var view = File.ReadAllText(Path.Combine(RepoRoot(), "src", "IPRO.Web", "Views", "PublicWebsite", design + ".cshtml"));
-            Assert.Contains("@(ViewBag.PreviewBanner as string ?? \"Template preview using your current pages and content. Nothing has been changed.\")", view);
+            Assert.Contains("@(ViewBag.PreviewBanner as string ?? \"Design preview using your current pages and content. Nothing has been changed.\")", view);
         }
 
         Assert.False(BuilderImportService.LookKeyLooksRight("../../etc/passwd"));
