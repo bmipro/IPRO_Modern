@@ -49,7 +49,7 @@
         var branchIsCurrent = isCurrent
             || children.Any(child => child.Id == currentId)
             || grandchildren.Values.Any(list => list.Any(grandchild => grandchild.Id == currentId));
-        <div class="public-site-nav__item@(hasGrandchildren ? " public-site-nav__item--mega" : "")">
+        <div class="public-site-nav__item@(hasGrandchildren ? " public-site-nav__item--mega" : "")" data-branch-current="@(branchIsCurrent && children.Any() ? "true" : null)">
           <a href="@Href(sitePage.Slug, sitePage.IsHomePage)" class="@(branchIsCurrent ? "is-active" : "")" aria-current="@(isCurrent ? "page" : null)">@sitePage.NavigationLabel</a>
           @if (children.Any())
           {
@@ -128,6 +128,11 @@
   var nav = document.getElementById('publicSiteNav');
   if (!navToggle || !nav) return;
   var desktop = window.matchMedia('(min-width: 801px)');
+  // 808: the side rail (the header as a column at the left, 901px and wider). There a submenu is opened and
+  // closed by its arrow alone: several may stay open, nothing opens on hover, and a click elsewhere on the
+  // page leaves them as they are.
+  var railWidth = window.matchMedia('(min-width: 901px)');
+  function rail() { return railWidth.matches && document.body.classList.contains('header-sidebar'); }
 
   function setExpanded(el, open) {
     el.setAttribute('aria-expanded', open ? 'true' : 'false');
@@ -156,7 +161,7 @@
       if (!item) return;
       var open = !item.classList.contains('is-open');
       // One desktop submenu at a time; the phone accordion may keep several open.
-      if (open && desktop.matches) openItems().forEach(function (other) { if (other !== item) setItemOpen(other, false); });
+      if (open && desktop.matches && !rail()) openItems().forEach(function (other) { if (other !== item) setItemOpen(other, false); });
       setItemOpen(item, open);
     });
   });
@@ -184,15 +189,18 @@
   });
 
   nav.addEventListener('focusout', function (event) {
-    if (!desktop.matches) return;
+    if (!desktop.matches || rail()) return;
     var item = event.target.closest('.public-site-nav__item.is-open');
     if (item && !item.contains(event.relatedTarget)) setItemOpen(item, false);
   });
 
   document.addEventListener('click', function (event) {
-    if (!desktop.matches) return;
+    if (!desktop.matches || rail()) return;
     openItems().forEach(function (item) { if (!item.contains(event.target)) setItemOpen(item, false); });
   });
+
+  // 808: in the rail the submenu the page being read is in starts open, so the reader sees where they are.
+  if (rail()) nav.querySelectorAll('.public-site-nav__item[data-branch-current="true"]').forEach(function (item) { setItemOpen(item, true); });
 
   // 578: a sticky header covers the top of the page, so focus moving up the page must stop below it.
   var header = nav.closest('.public-site-header');
@@ -216,7 +224,7 @@
   nav.querySelectorAll('.public-site-nav__item').forEach(function (item) {
     if (!item.querySelector('.public-site-nav__mega, .public-site-nav__children')) return;
     item.addEventListener('mouseenter', function () {
-      if (!desktop.matches) return;
+      if (!desktop.matches || rail()) return;
       clearTimeout(closeTimer);
       if (openItem && openItem !== item) openItem.classList.remove('is-hover');
       openItems().forEach(function (other) { if (other !== item) setItemOpen(other, false); });
@@ -224,7 +232,7 @@
       openItem = item;
     });
     item.addEventListener('mouseleave', function () {
-      if (!desktop.matches) return;
+      if (!desktop.matches || rail()) return;
       item.classList.remove('is-dismissed');
       clearTimeout(closeTimer);
       closeTimer = setTimeout(function () {

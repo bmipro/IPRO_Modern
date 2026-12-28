@@ -164,15 +164,20 @@
     .header-sidebar .public-site-brand { margin: 0 0 24px; }
     .header-sidebar .public-site-nav { flex-direction: column; }
     .header-sidebar .public-site-nav__children { position: static; box-shadow: none; }
-    /* 578: in the rail a submenu opens below its link, and the always-open third tier needs no toggle. */
+    /* 578: in the rail a submenu opens below its link. */
     .header-sidebar .public-site-nav__item { flex-wrap: wrap; }
     .header-sidebar .public-site-nav__item > a { flex: 1 1 auto; }
     .header-sidebar .public-site-nav__children, .header-sidebar .public-site-nav__mega { flex-basis: 100%; }
-    .header-sidebar .public-site-nav__item--mega > .public-site-nav__toggle { display: none; }
-    /* A full-width hover panel makes no sense inside a 240px rail -- render the third tier as a
-       always-expanded indented tree instead. */
+    /* A full-width hover panel makes no sense inside a 240px rail -- the third tier is an indented tree
+       below its link instead. */
     .header-sidebar .public-site-nav__item--mega { position: relative; }
-    .header-sidebar .public-site-nav__mega { display: block; position: static; padding: 0 0 6px 10px; border-top: 0; box-shadow: none; }
+    .header-sidebar .public-site-nav__mega { position: static; padding: 0 0 6px 10px; border-top: 0; box-shadow: none; }
+    /* 808 (the owner, 2026-12-27: the sub-menus "should be collapsable"): in the rail a submenu, tree or
+       plain, is closed until its arrow opens it (a click or the keyboard; the script in
+       _PublicNavigation.cshtml opens the one the page being read is in). Hovering does not open it there:
+       a rail that grows and shrinks under the pointer pushes every link below it up and down. */
+    .header-sidebar .public-site-nav__item:not(.is-open) > .public-site-nav__children,
+    .header-sidebar .public-site-nav__item--mega:not(.is-open) > .public-site-nav__mega { display: none; }
     .header-sidebar .public-site-nav__mega-inner { width: 100%; display: block; }
     .header-sidebar .public-site-nav__mega-title { padding: 8px 0 6px; }
     .header-sidebar .public-site-nav__mega-links { padding-left: 10px; }
