@@ -1391,6 +1391,10 @@ from iPro, and takes nothing but iPro's own answer, as described below, for an a
    - each item's `look` is that design with its own values and nothing of the site's: `accent`,
      `background`, `font`, `headingSize`, `bodySize`, `buttons`, `spacing`, `heroStyle`, and what draws it
      (`design`, `siteFont`, `vars`, `bodyClass`), with the meanings step 2's `look` gives them.
+     Since 808 a `look` may also carry `headingFont`: the font list the headings take when the adviser chose a font of
+     their own ("" or absent: the design's own heading font stays). Display only, like the rest of `look`; a builder
+     that does not know it draws the headings as before. The banner heading's size follows `headingSize`: its own
+     size times `headingSize / 22`, held between 0.7 and 1.5.
    - `fonts`: the font lists an adviser may choose besides a design's own (`name` for the control, `list`
      for `design.font`).
    - With `designs`, step 2's `look` also carries `template` (the `key` of the site's design now, `""`

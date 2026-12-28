@@ -370,6 +370,9 @@ public static class BuilderBeta
         // the browser dropped the declaration (this said "" then, the browser's default); since 618 they
         // write CssFontList.Safe's list as it is, and the builder is given the same list.
         look["siteFont"] = CssFontList.Safe(design.FontFamily);
+        // 808: the font the headings take when the adviser chose a font of their own (WebsiteTemplateDesign.HeadingVars);
+        // "" when the site keeps its design's font, whose banner heading then keeps the design's own heading font.
+        look["headingFont"] = string.IsNullOrWhiteSpace(site.FontFamilyOverride) ? string.Empty : CssFontList.Safe(site.FontFamilyOverride);
         look["vars"] = vars;
         look["bodyClass"] = $"header-{design.HeaderStyle} hero-{design.HeroLayout} hero-style-{design.HeroStyle} buttons-{design.ButtonStyle}";
         look["headerClass"] = $"style-{header.Style} logo-{header.LogoPosition} logo-size-{header.LogoSize}" + (header.Sticky ? " is-sticky" : string.Empty);

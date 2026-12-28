@@ -188,7 +188,7 @@ public class WebsiteTemplateDesign
     {
         var scale = Math.Clamp((headingSize <= 0 ? UsualHeadingSize : headingSize) / (double)UsualHeadingSize, 0.7, 1.5);
         var vars = "--heading-scale: " + scale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + ";";
-        if (!string.IsNullOrWhiteSpace(chosenFont)) vars += " --heading-font: " + CssFontList.Safe(chosenFont) + ";";
+        if (!string.IsNullOrWhiteSpace(chosenFont)) vars += " --site-heading-font: " + CssFontList.Safe(chosenFont) + ";";
         return vars;
     }
 
