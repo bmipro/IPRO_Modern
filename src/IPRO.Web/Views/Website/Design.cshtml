@@ -29,7 +29,7 @@
   .design-view { border:1px solid #dbe3ee; border-radius:12px; background:#e9eef5; padding:10px; overflow:hidden; }
   .design-view iframe { display:block; width:100%; height:72vh; border:0; border-radius:8px; background:#fff; transform-origin:top left; }
   #designPage [data-width][aria-pressed="true"] { background:var(--bs-primary); border-color:var(--bs-primary); color:#fff; }
-  @@media (max-width: 1250px) { .design-adjust { grid-template-columns:1fr; } #designControls { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:0 14px; } }
+  @@media (max-width: 1250px) { .design-adjust { grid-template-columns:minmax(0,1fr); } #designControls { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:0 14px; } }
 </style>
 
 <div id="designPage" data-preview="@Url.Action("DesignPreview", "Website")" data-open="@Model.Open" data-family="@Model.FamilyName">
@@ -85,7 +85,7 @@
         <div class="design-adjust">
           <div>
             <h3 class="h6 fw-bold">Make it yours</h3>
-            <p class="small text-muted">Each change shows on your pages at the right. We adjust text on your colour so it stays readable.</p>
+            <p class="small text-muted">Each change shows on your own pages in the live view. We adjust text on your colour so it stays readable.</p>
             <div id="designControls"></div>
             <button type="button" id="designOwn" class="btn btn-sm btn-outline-secondary"><i class="fas fa-rotate-left me-1" aria-hidden="true"></i>Reset to this design's look</button>
             <p class="small text-muted mt-2 mb-0">Puts the colours, font and shapes back to the design's own.</p>

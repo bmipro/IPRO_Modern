@@ -421,6 +421,8 @@ public class DesignPath808Tests
         var frame = page.IndexOf("id=\"designFrame\"", StringComparison.Ordinal);
         Assert.True(gallery > 0 && adjust > gallery && controls > adjust && frame > controls);
         Assert.Contains("title=\"Your own website in this design\"", page);
+        // A narrow window: the controls wrap above the live view and nothing runs off the side (my walk, 2026-12-27).
+        Assert.Contains("@@media (max-width: 1250px) { .design-adjust { grid-template-columns:minmax(0,1fr); }", page);
         Assert.Contains("Reset to this design's look</button>", page);   // the owner's wording, 2026-12-27
         Assert.Contains("Puts the colours, font and shapes back to the design's own.", page);
         Assert.Contains("Use this design", page);

@@ -43,7 +43,7 @@ keep it.
    - **Heading size** and **Text size**. Heading size changes the section headings and the large banner heading
      together.
    - **Buttons** (Rounded, Square or Pill), **Space between sections** and **Top banner style**.
-3. Each change shows on your pages at the right within a moment.
+3. Each change shows on your own pages in the live view within a moment.
 4. **Reset to this design's look** puts the colours, font and shapes back to the design's own.
 5. Click **Use this design** to keep what you see. Until then nothing on your website changes.
 
