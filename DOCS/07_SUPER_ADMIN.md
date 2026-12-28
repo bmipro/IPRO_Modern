@@ -706,8 +706,8 @@ The builder can be offered to a customer, who then edits their own website in it
 It is switched on one customer at a time, on the agent's **Template Builder** screen, in the panel
 **The new builder (Beta) for this customer**:
 
-- **On** shows them a **New website builder (Beta)** card on My Website with **Try the new builder
-  (Beta)**. They get in with no second password: iPro gives their browser a pass that works once, for
+- **On** shows them an **Edit your pages in the builder** card on My Website with **Edit my
+  pages**. They get in with no second password: iPro gives their browser a pass that works once, for
   ten minutes, and the builder's server trades it for a session of at most twelve hours.
 - **They publish what they send themselves** (off by default). Off: what they send arrives in the
   list on this screen as **Sent by the customer from the new builder**, waiting for review; iPro's

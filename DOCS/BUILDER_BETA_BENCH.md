@@ -37,15 +37,14 @@ Drafts made in the builder stay for next time (its database `ipro_builder_bench`
 2. Still in SuperAdmin, on the agent's page, use **Reset Password** to get a temporary password for that
    test agent (the local test accounts only).
 3. **Portal** (http://localhost:5110/portal): sign in as that agent with the temporary password (it asks
-   for a new one). Open **My Website**: the card **New website builder (Beta)** is there. Press **Try the
-   new builder (Beta)**.
+   for a new one). Open **My Website**: the card **Edit your pages in the builder** is there. Press **Edit my pages**.
 4. **In the builder:** the top says whose website it is. Change a heading on the page, add a section,
    press **Undo** and **Redo**, **Save**. Press **See it on my site**: a new tab shows the page in the
    site's real design. Press **Send to iPro**.
 5. **Back in SuperAdmin**, the agent's Template Builder list shows **Sent by the customer from the new
    builder**. Review it, look at the pages, **Bring it in**. (The "it is live" email goes nowhere from
    this PC unless your local settings send mail.)
-6. **On My Website** the card now offers **Put my previous site back**, and **Continue my draft**:
+6. **On My Website** the card now offers **Put my previous site back**, and **Edit my pages**:
    press it, and the builder opens your website as it is now (with your published changes) and says the
    draft you sent is kept under **Versions**, as **Kept draft**.
 7. To try the other path, tick **They publish what they send themselves** in SuperAdmin, open the
@@ -54,7 +53,7 @@ Drafts made in the builder stay for next time (its database `ipro_builder_bench`
 Things to try on purpose: open the builder, then change the same page in the page editor (the page list
 warns you, and publishing replaces that change); add a section in the page editor while a draft is
 open (it is kept, on the look too); switch the Beta off while the builder is open (within five minutes
-the builder says the session ended); close the builder and press **Continue my draft** the next day;
-press **Start again from my live site** and restore your old draft from **Versions** (it can be sent);
-put your previous site back, then **Continue my draft** (the builder says so and keeps your draft);
+the builder says the session ended); close the builder and press **Edit my pages** the next day;
+press **Start over from my website as it is now** and restore your old draft from **Versions** (it can be sent);
+put your previous site back, then **Edit my pages** (the builder says so and keeps your draft);
 leave the editor alone for ten minutes with a change unsaved (it saves it).

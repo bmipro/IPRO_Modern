@@ -413,34 +413,55 @@ public class BuilderBeta585Tests
         Task<string> Card(BuilderBeta.State state, bool available = true, params string[] changed) =>
             RenderPortalAsync("~/Views/Website/_BuilderBetaCard.cshtml", new WebsiteBuilderCardViewModel(state, available, changed, BuilderBeta.KeepDays));
 
+        // 810 (decision 85, the owner 2026-12-28): ONE door, Edit my pages, in every state. The words "Continue my
+        // draft", "Start again from my live site" and "Try the new builder" are gone from the adviser's way in.
         var fresh = await Card(new BuilderBeta.State(beta, null, null, null));
-        Assert.Contains("Try the new builder (Beta)", fresh);
+        Assert.Contains("Edit your pages in the builder", fresh);
+        Assert.Contains("Edit my pages", fresh);
         Assert.Contains("action=\"/portal/WebsiteBuilder/Open\"", fresh);
+        Assert.Contains("name=\"auto\" value=\"true\"", fresh);
         Assert.DoesNotContain("Continue my draft", fresh);
+        Assert.DoesNotContain("Try the new builder", fresh);
+        Assert.DoesNotContain("Start over from my website as it is now", fresh);   // nothing in the builder to drop
         Assert.Contains("made for a computer", fresh);
         Assert.Contains("90 days", fresh);
 
+        // Work in the builder, and the website as it was when that work was started: it opens where they left off.
         var open = await Card(new BuilderBeta.State(beta, draft, null, null) { HasDraft = true });
-        Assert.Contains("Continue my draft", open);
+        Assert.Contains("Edit my pages", open);
+        Assert.DoesNotContain("Continue my draft", open);
+        Assert.Contains("The builder opens where you left off on October 1, 2026.", open);
         Assert.Contains("name=\"startFresh\" value=\"true\"", open);
-        Assert.Contains("The draft you have is kept there, under Versions.", open);
-        Assert.Contains("October 1, 2026", open);
+        Assert.Contains("Start over from my website as it is now", open);
+        Assert.Contains("What you have in the builder is kept there, under Versions.", open);
         Assert.Contains("a section you add in the page editor meanwhile is kept", open);
-        Assert.DoesNotContain("Your draft still has the changes you put back", open);
+        Assert.DoesNotContain("Your website has changed since you last worked in the builder", open);
 
-        // 612: a package put back after the draft was made from the site with it on.
+        // 612: a package put back after the builder work was started: the website moved, so it opens as it is now.
         var afterPutBack = await Card(new BuilderBeta.State(beta, draft, null, null) { HasDraft = true, PutBackSinceDraft = new DateTime(2026, 10, 4, 12, 0, 0, DateTimeKind.Utc) });
-        Assert.Contains("Your draft still has the changes you put back on October 4, 2026.", afterPutBack);
-        Assert.Contains("use <strong>Start again from my live site</strong>", afterPutBack);
+        Assert.Contains("Your website has changed since you last worked in the builder, so the builder opens your website as it is now.", afterPutBack);
+        Assert.Contains("What you had there is kept in the builder, under Versions.", afterPutBack);
+        Assert.DoesNotContain("Start over from my website as it is now", afterPutBack);
+        Assert.DoesNotContain("The builder opens where you left off", afterPutBack);
 
-        // A draft whose changes went onto the website: the builder opens the website as it is now and keeps the earlier
-        // draft under Versions, so the button does not promise a draft (808, the owner's walk of 2026-12-27).
+        // 810 (the owner's local test: "when i went to continue my draft the logo is not showing anymore"): what
+        // changed on the website since is named.
+        var moved = await RenderPortalAsync("~/Views/Website/_BuilderBetaCard.cshtml",
+            new WebsiteBuilderCardViewModel(new BuilderBeta.State(beta, draft, null, null) { HasDraft = true }, true, Array.Empty<string>(), BuilderBeta.KeepDays)
+            {
+                ChangedSinceDraft = new[] { "your logo", "Home" }
+            });
+        Assert.Contains("Your website has changed since you last worked in the builder (your logo, Home), so the builder opens your website as it is now.", moved);
+        Assert.Contains("name=\"auto\" value=\"true\"", moved);
+        Assert.DoesNotContain("name=\"startFresh\"", moved);
+
+        // Builder work whose changes went onto the website: nothing is open there, and the door is the same.
         var kept = await Card(new BuilderBeta.State(beta, null, null, applied) { HasDraft = true });
-        Assert.Contains("Open the builder", kept);
+        Assert.Contains("Edit my pages", kept);
         Assert.DoesNotContain("Continue my draft", kept);
-        Assert.Contains("Start again from my live site", kept);
+        Assert.DoesNotContain("Start over from my website as it is now", kept);
         Assert.DoesNotContain("Try the new builder", kept);
-        Assert.Contains("under Your website's design; the menu is set under Header &amp; Menu.", kept);
+        Assert.Contains("under Your website's design; the builder shows your pages in it. The menu is set under Header &amp; Menu.", kept);
         Assert.DoesNotContain("under Website Settings", kept);
 
         var staff = await Card(new BuilderBeta.State(beta, draft, waiting, null) { HasDraft = true });

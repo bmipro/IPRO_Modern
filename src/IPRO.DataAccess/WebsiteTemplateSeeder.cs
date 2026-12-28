@@ -137,7 +137,7 @@ public static class WebsiteTemplateSeeder
         new("evidence-first", "Evidence First", "Charcoal on white, compact and factual. The numbers speak first.", "modern-professional", "#272c30", "#ffffff", "Arial, Helvetica, sans-serif", "square", "compact", "light", new[] { "offices" }),
         new("local-counsel", "Local Counsel", "A side menu and a friendly green-grey page. A neighbourhood office.", "classic-sidebar", "#2f6f5e", "#f0f5f3", "Arial, Helvetica, sans-serif", "soft", "comfortable", "classic", new[] { "offices" }),
         new("private-brief", "Private Brief", "A large picture and a quiet sage page with serif headings. Discreet.", "editorial-visual", "#4f5d43", "#f2f4ed", "Georgia, 'Times New Roman', serif", "pill", "spacious", "clean", new[] { "offices" }),
-        new("studio", "Studio", "A large picture and a rich berry accent with serif headings. For work that is shown.", "editorial-visual", "#9d174d", "#fbf7f8", "Georgia, 'Times New Roman', serif", "pill", "spacious", "clean", new[] { "creative" }),
+        new("studio", "Studio", "A large picture and a rich berry accent with serif headings. For work that is shown.", "editorial-visual", "#9d174d", "#fbf7f8", "Georgia, 'Times New Roman', serif", "pill", "spacious", "classic", new[] { "creative" }),
         new("gallery", "Gallery", "Light and modern with a violet accent. For designers and planners.", "modern-professional", "#6d28d9", "#faf8ff", "'Segoe UI', Arial, Helvetica, sans-serif", "pill", "spacious", "bright", new[] { "creative" }),
     };
 

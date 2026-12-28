@@ -27,7 +27,7 @@
             <input type="hidden" name="agentId" value="@Model.Agent.Id" />
             <div class="form-check">
                 <input class="form-check-input" type="checkbox" id="betaEnabled" name="enabled" value="true" @(Model.Beta?.Enabled == true ? "checked" : "") />
-                <label class="form-check-label" for="betaEnabled">On: they see "Try the new builder (Beta)" under My Website</label>
+                <label class="form-check-label" for="betaEnabled">On: they see "Edit my pages" in the builder card under My Website</label>
             </div>
             <div class="form-check">
                 <input class="form-check-input" type="checkbox" id="betaAdviserPublishes" name="adviserPublishes" value="true" @(Model.Beta?.AdviserPublishes == true ? "checked" : "") />

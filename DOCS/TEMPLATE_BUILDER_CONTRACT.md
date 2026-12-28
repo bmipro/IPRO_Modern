@@ -194,7 +194,7 @@ Exactly these twelve keys, always all of them.
 | `bodySize` | integer 12–24 (pixels) |
 | `buttons` | `"rounded"`, `"square"` or `"pill"` |
 | `spacing` | `"compact"`, `"comfortable"` or `"spacious"` |
-| `heroStyle` | `"gradient"`, `"clean"` or `"classic"`, or the chosen design's own `look.heroStyle` |
+| `heroStyle` | `"gradient"`, `"clean"`, `"classic"`, `"bright"` or `"light"` (the last two are drawn by the Modern layout only; the other layouts draw their default for them), or the chosen design's own `look.heroStyle` |
 | `headerStyle` | `"standard"`, `"compact"` or `"transparent"` |
 | `logoPosition` | `"left"` or `"center"` |
 | `logoSize` | `"small"`, `"medium"` or `"large"` |
@@ -1325,8 +1325,8 @@ addresses answer `404`: they exist for the builder's server alone. Neither token
 address, a log or the browser. iPro keeps only the SHA-256 of each. The builder follows no redirect
 from iPro, and takes nothing but iPro's own answer, as described below, for an answer.
 
-1. **Open.** On My Website the adviser presses "Try the new builder (Beta)", "Continue my draft" or
-   "Start again from my live site". iPro answers with a page whose form posts itself to
+1. **Open.** On My Website the adviser presses "Edit my pages" (or "Start over from my website as it is
+   now"). iPro answers with a page whose form posts itself to
    `POST <builder>/open` with one field, `pass`: 32 random bytes, base64url without padding (43
    characters). A pass works **once**, for **10 minutes**, and not at all once the Beta was switched
    off after it was issued. The builder takes the post only from iPro's own page: the browser's
@@ -1342,7 +1342,7 @@ from iPro, and takes nothing but iPro's own answer, as described below, for an a
    | `sessionToken` | 43 characters; the only credential the builder holds from here on |
    | `sessionExpiresAt` | ISO 8601 UTC, 12 hours after issue: the latest the session lasts |
    | `current` | `{ handoverId, state, at }`: the site's newest hand-over (`""` when there is none), and where it stands: `"open"` (a package of it can still be sent), `"published"` (a package of it is on the website since `at`) or `"putBack"` (one went on and was taken back off at `at`) |
-   | `startFresh` | `true`: the adviser chose "Start again from my live site" |
+   | `startFresh` | `true`: the builder opens the website as it is now. The adviser chose "Start over from my website as it is now", or pressed "Edit my pages" after the website was changed since their work in the builder was started |
    | `adviser` | the business name, for the editor's bar when `site` is missing ("<name>'s website") |
    | `publishing` | `"staff"` (iPro's staff review what is sent) or `"adviser"` (the adviser reviews and publishes it) |
    | `returnTo` | the address of My Website on iPro's host, for the bar's "My Website" |
@@ -1454,7 +1454,7 @@ from iPro, and takes nothing but iPro's own answer, as described below, for an a
 Rules for the builder: it never asks the browser who the adviser is (the tenant comes from step 2
 only); a request without a session it opened gets nothing of any adviser; it keeps an adviser's draft
 for 90 days after their last visit and then deletes it (iPro counts the same 90 days from the same
-visit, for "Continue my draft"); it offers no picture collection whose licence the owner has not
+visit, for "Edit my pages"); it offers no picture collection whose licence the owner has not
 confirmed; addresses iPro gives (`returnTo`, `previewUrl`, `reviewUrl`) are followed only when they are
 on iPro's own host; it loads no script or style from another server.
 

@@ -133,7 +133,7 @@ public class SetupController : Controller
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            HttpContext.RequestServices.GetService<ILogger<SetupController>>()?.LogError(ex, "The set-up could not store a logo for agent {AgentId}", AgentId);
+            HttpContext.RequestServices?.GetService<ILogger<SetupController>>()?.LogError(ex, "The set-up could not store a logo for agent {AgentId}", AgentId);
             return "Your logo could not be stored just now.";
         }
         site.UpdatedAt = DateTime.UtcNow;

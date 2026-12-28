@@ -15,15 +15,23 @@ three steps, about five minutes. You can stop at any step; the card then says **
 step 2 of 3** and takes you back to where you were.
 
 1. **Your business.** Give your line of work (the one answer that is needed) and, if you like, your services, the
-   area you cover and what sets you apart. **Add more detail** has two more questions. Click **Next: your look**.
-2. **Your look.** Three designs for your kind of business are shown, each on your own website. Click **Choose** on
-   one, or **See all designs** for the rest. You then see your website in it at full size. **Fine-tune the colour
-   and font** is there if you want it. Click **Use this design and go on**, or **Keep the design I have and go on**.
+   area you cover and what sets you apart. **Your logo** can be added here too: it is stored at once, and the designs
+   in the next step already show it. **Add more detail** has two more questions. Click **Next: your look**.
+2. **Your look.** Three designs for your kind of business are shown, each on your own website. A line above them says
+   when your pages have been written from your answers; from then on each design shows your own words. Click
+   **Choose** on one, or **See all designs** for the rest. You then see your website in it at full size, and its menu
+   opens your other pages in the same design. **Fine-tune the colour and font** is there if you want it. Click
+   **Use this design and go on**, or **Keep the design I have and go on**.
 3. **Your pages.** The wording written from your answers is shown page by page beside what the page says now.
    Click **Use this** or **Keep what I have** on each page, or **Use all pages and finish**.
 
-The last screen, **Your website is ready**, has a button for each thing you may want next: **See my website**,
-**Edit a page** and **Use my own domain**.
+The last screen is a short list read from your website itself: your design, your first pages, your logo, a
+picture on your Home page and, if you want one, your own domain. Each line says whether it is done and has its own
+button, and the logo is added right there. The list stays on your Dashboard under **Finish your website** until
+everything on it is done or you click **Hide this**, so you can leave it and come back. **See my website** opens your
+website, and **Edit my pages** opens your pages for editing.
+
+The set-up changes your website itself. You do not need the builder for any of it.
 
 After the set-up your design has one home: **My Website**, **Your website's design** (see Choose a Design). Your
 words and pictures are changed under **Pages**.
@@ -46,8 +54,8 @@ are whichever design you choose.
 6. Click **Use this design** to put it on your website, or **All designs** to go back and try another. **My Website**
    opens again and the card says **Done. ... is on your website now**, with **See my website** beside it.
 
-The drawing in the list gives the idea; step 2 shows the real thing. The same list, names and drawings are in the new
-builder, under **Site styles** (see Try the New Builder (Beta)).
+The drawing in the list gives the idea; step 2 shows the real thing. The builder shows your pages in the design you
+chose here: its **Styles** tab names the design, and **Change it** there brings you back to this page.
 
 ## Make a Design Yours
 
@@ -625,9 +633,9 @@ The block always shows the same links as the footer, so there is nothing to keep
 
 ## Try the New Builder (Beta)
 
-The new website builder lets you change your pages visually: type on the page itself, add, move and hide sections, and see each page as it looks on a computer, a tablet and a phone. It is a Beta: iPro switches it on for you. When it is on, **My Website** has a **New website builder (Beta)** card.
+The new website builder lets you change your pages visually: type on the page itself, add, move and hide sections, and see each page as it looks on a computer, a tablet and a phone. It is a Beta: iPro switches it on for you. When it is on, **My Website** has an **Edit your pages in the builder** card.
 
-1. On **My Website**, click **Try the new builder (Beta)**. The builder opens with your website as it is now. You do not sign in again. Its bar names your website and its address; **Help** opens this page, and **My Website** takes you back.
+1. On **My Website**, click **Edit my pages**. The first time, the builder opens with your website as it is now; after that it opens where you left off. You do not sign in again. Its bar names your website and its address; **Help** opens this page, and **My Website** takes you back.
 2. Change your pages. **Save** keeps your draft; **Undo** and **Redo** (or Ctrl+Z and Ctrl+Y) step back and forward. Your draft stays in the builder between visits. If you step away with unsaved changes, the builder saves them after ten minutes; a session lasts at most 12 hours, and the builder tells you a quarter of an hour before it ends.
 3. Click **Preview** to see a page exactly as your website would show it, in its own colours, fonts, header and menu. It opens in a new tab, works for an hour, and changes nothing.
 4. Click **Send for review**. Nothing on your website changes yet. While the Beta is new, iPro's team checks what you send and publishes it, and you get an email when it is live (or an email saying it was not published, if they drop it). If iPro has let you publish yourself, the button says **Review and publish** and takes you to a review: each page says what will happen, with a **Look** at each, and **Publish** makes it live.
@@ -639,10 +647,10 @@ Good to know:
 - **While you have a draft in the builder**, changes you make in the page editor to the sections your draft has are replaced when the draft is published (the Pages list reminds you). A section you add in the page editor meanwhile is kept, at the end of its page. (Not on a page that had no sections when your draft started, or whose sections were all deleted since; there, the page as your draft has it is what goes on the website.)
 - **Your logo.** A logo you set or change on **My Website** while you have a draft is kept when the draft is published.
 - **A section you removed in the builder** is named on the review, under its page, before you publish.
-- **Continue my draft** reopens your draft. **Start again from my live site** opens your website as it is now; the draft you had is kept under **Versions** in the builder, as **Kept draft**, and what you sent and is still waiting is withdrawn.
+- **Edit my pages** is the one way in. It opens the builder where you left off. If your website was changed after you last worked in the builder (wording you used from the set-up, a new logo, your previous site put back), it opens your website as it is now instead, and what you had in the builder is kept under **Versions**, as **Kept draft**. The card says which of the two will happen. **Start over from my website as it is now** is there for when you want to drop unpublished work in the builder on purpose; what you sent and is still waiting is then withdrawn.
 - **Your draft is never thrown away.** When the builder cannot carry on with your draft as it is (its changes are already on your website, you put your previous site back, or your site was opened for the builder again since), it opens your website as it is now, says why, and keeps your draft under **Versions** as **Kept draft** (the three newest kept drafts stay, however many times you save). Restore it there to carry on with it: it comes back on your website as it is now, and sections and pages added on your website since it was started are added to it, at the end of their pages, for you to look at before you send. After you publish, the builder opens your website as it is now the next time, with your published changes in it.
 - **If iPro cannot be reached** for a quarter of an hour, the builder closes; a save you made at that moment is kept.
-- **Your website's design.** Under **Site styles** the builder shows the design your website has and a few recommended for your business. **See all designs** opens a larger window with a small drawing of every design in its own colours and font, the recommended ones first; you may pick any of them, and a search box helps once the list is long. The drawing gives the idea; picking a design shows your own pages in it. Under **Make it yours** you can then change the accent and background colour, the font, the heading and text size, the button shape, the space between sections, the top banner style, the header style and the logo's position and size. The page is redrawn as your website would show it. Nothing of the look changes until you publish: the review names each change ("Design: from Professional Adviser to Classic Sidebar"), and **Put my previous site back** brings the old look back with the pages. If you pick no design, your website keeps the look it has, including anything you set on **My Website** meanwhile. **Keep my website's present look** takes a choice back. The menu is still set on **My Website**, where the same designs, colours and fonts can also be chosen.
+- **Your website's design.** The design, its colours and its font are chosen in iPro, on **My Website** under **Your website's design** (see Choose a Design). The builder draws your pages in that design; its **Styles** tab names it, and **Change it** takes you to the Design page. **Put my previous site back** still brings back the look your website had before your changes from the builder.
 - Sections the builder does not have (a calculator, a map, a gallery, reviews and others) show as locked boxes: you can move, hide or remove them there, and change what they say in the page editor.
 - The builder offers your own pictures, the shared starter banners and a few pictures made for the builder. A new picture you upload counts against your storage.
 - The builder is made for a computer. On a phone, use the page editor.
