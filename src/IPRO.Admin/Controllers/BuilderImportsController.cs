@@ -107,7 +107,7 @@ public class BuilderImportsController : Controller
         var capacity = await _entitlements.GetAccessAsync(agentId, PackageFeatureCodes.FileUploadCapacity);
         var blob = Storage();
         if (blob == null) return RedirectToAction(nameof(Index), new { agentId });
-        var handover = await SiteHandoverService.BuildAsync(_db, blob, site, allowed, AgentStorage.LimitBytes(capacity.LimitValue), ReadStarterBannerAsync);
+        var handover = await SiteHandoverService.BuildAsync(_db, blob, site, allowed, AgentStorage.LimitBytes(capacity.LimitValue), ReadStarterBannerAsync, ReadPortalImageAsync);
         if (!handover.CanHandOver)
         {
             await _auditLog.LogAsync(CurrentAdminId, CurrentAdminUsername, "BuilderHandoverRefused",
@@ -489,13 +489,19 @@ public class BuilderImportsController : Controller
     // One of the page editor's starter banners. They are files of the portal, not of storage, so the
     // hand-over asks the portal for the file by its name (which SiteHandoverService has already matched
     // against the list the editor offers: nothing a customer typed reaches this address).
-    private async Task<byte[]?> ReadStarterBannerAsync(string fileName)
+    private Task<byte[]?> ReadStarterBannerAsync(string fileName) => ReadPortalFileAsync("starter-banners/" + Uri.EscapeDataString(fileName), fileName);
+
+    // 810: a stock picture that ships with the portal ("stock/<file>", already checked by
+    // SiteHandoverService.StockPictureFile: letters, digits, dot, dash and underscore only).
+    private Task<byte[]?> ReadPortalImageAsync(string relative) => ReadPortalFileAsync(relative, relative);
+
+    private async Task<byte[]?> ReadPortalFileAsync(string underImages, string fileName)
     {
         try
         {
             using var client = _services.GetRequiredService<IHttpClientFactory>().CreateClient();
             client.Timeout = TimeSpan.FromSeconds(15);
-            using var response = await client.GetAsync($"{PortalBaseUrl()}/images/starter-banners/{Uri.EscapeDataString(fileName)}", HttpCompletionOption.ResponseHeadersRead);
+            using var response = await client.GetAsync($"{PortalBaseUrl()}/images/{underImages}", HttpCompletionOption.ResponseHeadersRead);
             if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > BuilderContract.MaxAssetBytes) return null;
             await using var stream = await response.Content.ReadAsStreamAsync();
             using var buffer = new MemoryStream();

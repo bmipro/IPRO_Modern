@@ -307,6 +307,24 @@ public static class BuilderBeta
             .ToListAsync();
     }
 
+    // 810 (the owner's local test, 2026-12-28: "when i went to continue my draft the logo is not showing anymore"): what
+    // was changed on the website AFTER the draft in the builder was started. The draft is a copy taken at the
+    // hand-over, so it has none of it (a logo added since, wording used since). The card says so and offers the
+    // website as it is now first; the draft is kept under Versions either way.
+    public static async Task<IReadOnlyList<string>> ChangedSinceDraftAsync(IPRODbContext db, AgentWebsite site, WebsiteBuilderHandover draft)
+    {
+        var changed = new List<string>();
+        if (!string.Equals((site.LogoUrl ?? string.Empty).Trim(), (draft.LogoUrl ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase))
+            changed.Add("your logo");
+        changed.AddRange(await db.WebsitePages.AsNoTracking()
+            .Where(p => p.AgentWebsiteId == site.Id
+                && (p.UpdatedAt > draft.IssuedAt || p.CreatedAt > draft.IssuedAt || p.Blocks.Any(b => b.UpdatedAt > draft.IssuedAt)))
+            .OrderBy(p => p.SortOrder)
+            .Select(p => p.Title)
+            .ToListAsync());
+        return changed;
+    }
+
     // ---- the site's look, for the builder's canvas (decision 5 A) ----
 
     // The colours, font and sizes the public site really uses: the template's own, with the adviser's

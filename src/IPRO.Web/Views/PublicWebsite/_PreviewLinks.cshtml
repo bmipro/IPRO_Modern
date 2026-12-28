@@ -1,0 +1,48 @@
+@using System.Text.Json
+@{
+    // 810 (the owner's local test, 2026-12-28: "when I clicked on About it gave a error 404"). A preview drawn inside
+    // the portal carries the public site's menu, whose links are the public addresses (/about); the portal does not
+    // answer on those. In the portal's page preview and in the Design page's view, a click on one of the site's own
+    // pages opens that page in the same preview. Other links are left as they are.
+    var previewed = ViewData.Model as IPRO.Web.Models.PublicWebsiteViewModel;
+    var requestPath = (Context.Request.Path.Value ?? string.Empty).ToLowerInvariant();
+    var inDesign = requestPath.EndsWith("/website/designpreview");
+    var inPage = requestPath.Contains("/websitepages/preview/");
+    var links = new Dictionary<string, int>();
+    if (previewed != null && (inDesign || inPage))
+    {
+        foreach (var one in previewed.Pages.Where(p => !string.IsNullOrWhiteSpace(p.Slug)))
+        {
+            links["/" + one.Slug.Trim('/').ToLowerInvariant()] = one.Id;
+            if (one.IsHomePage) { links["/"] = one.Id; }
+        }
+    }
+}
+@if (links.Count > 0)
+{
+  <script nonce="@Context.GetCspNonce()">
+    (function () {
+      var pages = @Html.Raw(JsonSerializer.Serialize(links));
+      var inDesign = @(inDesign ? "true" : "false");
+      document.addEventListener("click", function (e) {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+        var a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+        if (!a) return;
+        var href = a.getAttribute("href") || "";
+        if (href.charAt(0) !== "/" || href.charAt(1) === "/") return;
+        var path = href.split("#")[0].split("?")[0].replace(/\/+$/, "").toLowerCase() || "/";
+        var id = pages[path];
+        if (!id) return;
+        e.preventDefault();
+        if (inDesign) {
+          var here = new URL(window.location.href);
+          here.searchParams.set("page", id);
+          window.location.href = here.toString();
+        } else {
+          // The page preview's address ends in the page's number: the same address with the other page's.
+          window.location.href = window.location.pathname.replace(/\/[^\/]*$/, "/" + id);
+        }
+      });
+    })();
+  </script>
+}

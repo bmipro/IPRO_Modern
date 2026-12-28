@@ -39,7 +39,8 @@ public static class SiteHandoverService
     // read and the site is not handed over.
     public static async Task<SiteHandover> BuildAsync(
         IPRODbContext db, IBlobStorageService blob, AgentWebsite site, IReadOnlySet<string> allowedBlockTypes, long storageLimitBytes,
-        Func<string, Task<byte[]?>>? readStarterBanner = null)
+        Func<string, Task<byte[]?>>? readStarterBanner = null,
+        Func<string, Task<byte[]?>>? readPortalImage = null)
     {
         var agent = site.AgentUser ?? await db.AgentUsers.AsNoTracking().FirstAsync(a => a.Id == site.AgentUserId);
         var template = site.Template ?? await db.WebsiteTemplates.AsNoTracking().FirstOrDefaultAsync(t => t.Id == site.TemplateId);
@@ -84,7 +85,9 @@ public static class SiteHandoverService
             return await SiteHandoverBuilder.BuildAsync(input, url =>
                 StarterBannerFile(url) is { } banner
                     ? (readStarterBanner == null ? Task.FromResult<byte[]?>(null) : readStarterBanner(banner))
-                    : FetchImageAsync(blob, url));
+                    : StockPictureFile(url) is { } stock
+                        ? (readPortalImage == null ? Task.FromResult<byte[]?>(null) : readPortalImage(stock))
+                        : FetchImageAsync(blob, url));
         }
         catch (StorageDidNotAnswerException)
         {
@@ -147,6 +150,25 @@ public static class SiteHandoverService
     }
 
     public static readonly JsonSerializerOptions AddressesAsWritten = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    // 810 (found in the owner's local test, 2026-12-28): a stock picture that ships with the portal
+    // ("/images/stock/<file>", or its banner strip "/images/stock/banner/<file>"; StockPictureSeed, December 2026).
+    // Like the starter banners it is a file of the portal, not of storage, and nothing read it: a site with one on a
+    // page could not be opened in the builder at all ("could not be read from iPro's storage"). Returns its place
+    // under the portal's images folder ("stock/<file>"), else null. Only a plain picture file name passes.
+    public static string? StockPictureFile(string? url)
+    {
+        const string root = "/images/stock/";
+        var address = (url ?? string.Empty).Trim();
+        if (!address.StartsWith(root, StringComparison.Ordinal)) return null;
+        var rest = address[root.Length..];
+        var folder = "stock/";
+        if (rest.StartsWith("banner/", StringComparison.Ordinal)) { rest = rest["banner/".Length..]; folder = "stock/banner/"; }
+        return System.Text.RegularExpressions.Regex.IsMatch(rest, @"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(jpg|jpeg|png|webp|gif)$", System.Text.RegularExpressions.RegexOptions.CultureInvariant)
+            && !rest.Contains("..", StringComparison.Ordinal)
+            ? folder + rest
+            : null;
+    }
 
     // "/images/starter-banners/<file>" for a file the page editor really offers: its name, else null.
     public static string? StarterBannerFile(string? url) =>

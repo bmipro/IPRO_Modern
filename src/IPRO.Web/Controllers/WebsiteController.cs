@@ -111,7 +111,12 @@ public class WebsiteController : Controller
             : await IPRO.Business.SiteImport.BuilderBeta.ChangedSinceAsync(_db, state.PutBack);
         var zone = (await _db.AgentUsers.AsNoTracking().Where(a => a.Id == website.AgentUserId).Select(a => a.TimeZone).FirstOrDefaultAsync()) ?? string.Empty;
         return new IPRO.Web.Models.WebsiteBuilderCardViewModel(state, WebsiteBuilderController.BuilderBaseUrl(_configuration) != null,
-            changed, IPRO.Business.SiteImport.BuilderBeta.KeepDays, zone);
+            changed, IPRO.Business.SiteImport.BuilderBeta.KeepDays, zone)
+        {
+            ChangedSinceDraft = state.OpenDraft == null
+                ? Array.Empty<string>()
+                : await IPRO.Business.SiteImport.BuilderBeta.ChangedSinceDraftAsync(_db, website, state.OpenDraft)
+        };
     }
 
     [HttpPost, ValidateAntiForgeryToken]
@@ -657,7 +662,7 @@ public class WebsiteController : Controller
 
     // The adviser's own pages in the choice they are trying (the Design page's live view). Reads only; nothing is stored.
     [HttpGet]
-    public async Task<IActionResult> DesignPreview(string? choice, bool draft = false)
+    public async Task<IActionResult> DesignPreview(string? choice, bool draft = false, int page = 0)
     {
         var gate = await RequireWebsiteAccessAsync();
         if (gate != null) return gate;
@@ -673,6 +678,8 @@ public class WebsiteController : Controller
         // 810 (the owner's local test, 2026-12-28: he typed Toronto and the look step still showed the page as it was):
         // in the set-up the view shows the wording written from the answers, laid over this copy only; nothing is stored.
         if (draft) await SetupController.ShowDraftAsync(_db, AgentId, model.Pages);
+        // 810: the view's own menu opens the site's other pages in the same design (_PreviewLinks), by their id.
+        if (page > 0) model.CurrentPage = model.Pages.FirstOrDefault(p => p.Id == page) ?? model.CurrentPage;
         ViewBag.IsTemplatePreview = true;
         ViewBag.PreviewBanner = "Your own pages in this design. Nothing on your website has changed.";
         return View("~/Views/PublicWebsite/Index.cshtml", model);

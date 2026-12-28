@@ -15,6 +15,9 @@ public sealed record WebsiteBuilderReviewViewModel(WebsiteBuilderImport Import, 
 // 585: the "New builder (Beta)" card on My Website. Null State = the Beta is not on for this adviser.
 public sealed record WebsiteBuilderCardViewModel(BuilderBeta.State State, bool Available, IReadOnlyList<string> ChangedSincePublish, int KeepDays, string TimeZone = "")
 {
+    // 810: what changed on the website after the open draft was started ("your logo", page names); empty when nothing.
+    public IReadOnlyList<string> ChangedSinceDraft { get; init; } = Array.Empty<string>();
+
     // A day as the adviser reads it: their own time zone (AgentLocalTime), not the server's.
     public string Day(DateTime utc) =>
         IPRO.DataAccess.AgentLocalTime.FromUtc(utc, TimeZone).ToString("MMMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture);

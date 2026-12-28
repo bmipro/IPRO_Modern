@@ -56,8 +56,31 @@
         {
           <div class="alert alert-warning border-0 small mb-3" role="note">Your draft still has the changes you put back on @Model.Day(putBackAt). To start from your website as it is now, use <strong>Start again from my live site</strong>.</div>
         }
+        @* 810 (the owner's local test, 2026-12-28): the draft is a copy of the website from when it was started. When
+           the website was changed afterwards (a logo added, wording used), the draft has none of it; say so, and offer
+           the website as it is now first. Nothing is lost either way: the draft stays in the builder, under Versions. *@
+        var stale = state.OpenDraft != null && Model.ChangedSinceDraft.Count > 0 && waiting == null;
+        @if (stale)
+        {
+          <div class="alert alert-warning border-0 small mb-3" role="note" data-stale-draft>
+            <strong>Your website has changed since your draft was started:</strong> @string.Join(", ", Model.ChangedSinceDraft.Take(8))@(Model.ChangedSinceDraft.Count > 8 ? " and more" : string.Empty).
+            Your draft does not have these changes. Open your website as it is now to work with them; your draft is kept in the builder, under Versions.
+          </div>
+        }
         <div class="d-flex flex-wrap gap-2">
-          @if (state.HasDraft)
+          @if (stale)
+          {
+            <form method="post" action="/portal/WebsiteBuilder/Open">
+              @Html.AntiForgeryToken()
+              <input type="hidden" name="startFresh" value="true" />
+              <button type="submit" class="btn btn-primary"><i class="fas fa-pen-ruler me-1"></i>Open my website as it is now</button>
+            </form>
+            <form method="post" action="/portal/WebsiteBuilder/Open">
+              @Html.AntiForgeryToken()
+              <button type="submit" class="btn btn-outline-secondary">Continue my older draft</button>
+            </form>
+          }
+          else if (state.HasDraft)
           {
             <form method="post" action="/portal/WebsiteBuilder/Open">
               @Html.AntiForgeryToken()

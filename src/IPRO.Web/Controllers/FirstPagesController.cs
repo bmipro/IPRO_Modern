@@ -235,6 +235,9 @@ public class FirstPagesController : Controller
                 // cards each name sat alone in a tall empty box. The check list is a layout the page editor already has;
                 // a layout the adviser picked there other than the cards is left alone.
                 block.LayoutVariant = LayoutAfterUse(block.BlockType, block.LayoutVariant);
+                // 810: stamped as the page editor stamps a section it saves, so the builder card can tell that the
+                // website changed after a draft was started (BuilderBeta.ChangedSinceDraftAsync).
+                block.UpdatedAt = DateTime.UtcNow;
             }
         }
         page.Decision = decision;

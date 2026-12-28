@@ -184,7 +184,7 @@ public class BuilderApiController : Controller
         if (blob == null) return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = "iPro's file storage did not answer. Try again in a minute." });
 
         var full = await _db.AgentWebsites.AsNoTracking().Include(w => w.AgentUser).Include(w => w.Template).FirstAsync(w => w.Id == site.Id);
-        var handover = await SiteHandoverService.BuildAsync(_db, blob, full, allowed, AgentStorage.LimitBytes(capacity.LimitValue), ReadStarterBannerAsync);
+        var handover = await SiteHandoverService.BuildAsync(_db, blob, full, allowed, AgentStorage.LimitBytes(capacity.LimitValue), ReadStarterBannerAsync, ReadPortalImageAsync);
         // 683 (audit 2026-11-26, W09-17): storage not answering is "try again in a minute" (503, as when there is no
         // storage at all), not a 422 that reads as something to change in the page editor first.
         if (handover.StorageDidNotAnswer) return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = "iPro's file storage did not answer. Try again in a minute." });
@@ -487,6 +487,17 @@ public class BuilderApiController : Controller
     private async Task<byte[]?> ReadStarterBannerAsync(string fileName)
     {
         var path = Path.Combine(_environment.WebRootPath, "images", "starter-banners", Path.GetFileName(fileName));
+        if (!System.IO.File.Exists(path) || new FileInfo(path).Length > BuilderContract.MaxAssetBytes) return null;
+        return await System.IO.File.ReadAllBytesAsync(path);
+    }
+
+    // 810: a stock picture that ships with the portal, by its place under the images folder ("stock/<file>", already
+    // checked by SiteHandoverService.StockPictureFile). The path must stay inside that folder.
+    private async Task<byte[]?> ReadPortalImageAsync(string relative)
+    {
+        var root = Path.GetFullPath(Path.Combine(_environment.WebRootPath, "images", "stock"));
+        var path = Path.GetFullPath(Path.Combine(_environment.WebRootPath, "images", relative.Replace('/', Path.DirectorySeparatorChar)));
+        if (!path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return null;
         if (!System.IO.File.Exists(path) || new FileInfo(path).Length > BuilderContract.MaxAssetBytes) return null;
         return await System.IO.File.ReadAllBytesAsync(path);
     }
