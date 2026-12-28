@@ -125,7 +125,17 @@ public class SetupController : Controller
         var picture = IPRO.Utility.UploadedPicture.Of(header);
         if (picture == null) return IPRO.Utility.UploadedPicture.Refusal(header);
         var replaced = site.LogoUrl;
-        site.LogoUrl = await _blob.UploadAsync(stream, IPRO.Utility.UploadedPicture.StoredName(logo.FileName, picture), "agent-logos", picture.ContentType, isPrivate: false);
+        // The owner's local test, 2026-12-28: with the picture store not answering, the step hung on its retries and then
+        // showed an error page. A logo that cannot be stored never holds the set-up back: say so and go on.
+        try
+        {
+            site.LogoUrl = await _blob.UploadAsync(stream, IPRO.Utility.UploadedPicture.StoredName(logo.FileName, picture), "agent-logos", picture.ContentType, isPrivate: false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            HttpContext.RequestServices.GetService<ILogger<SetupController>>()?.LogError(ex, "The set-up could not store a logo for agent {AgentId}", AgentId);
+            return "Your logo could not be stored just now.";
+        }
         site.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
         // Only after the new address is stored, and only when nothing else still uses the old file (as My Website does).
