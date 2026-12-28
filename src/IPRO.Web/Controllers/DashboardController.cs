@@ -46,6 +46,8 @@ public class DashboardController : Controller
         // 730: a new account is offered its first pages; one whose draft is ready is told it waits.
         ViewBag.FirstPagesWaiting = await FirstPagesController.WaitingAsync(_db, agentId);
         ViewBag.FirstPagesOffered = !(bool)ViewBag.FirstPagesWaiting && await FirstPagesController.OfferedAsync(_db, agentId, DateTime.UtcNow);
+        // 810 (decision 84): the guided set-up's one card: 1 = a new account that has not begun, 2 or 3 = left midway.
+        ViewBag.SetupStep = await SetupController.ResumeStepAsync(_db, agentId, DateTime.UtcNow);
         ViewBag.FeatureAccess = await LoadFeatureAccessAsync(agentId);
 
         // 523: the adviser's money at a glance, only where the package includes client invoicing;

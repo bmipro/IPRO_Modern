@@ -8,6 +8,26 @@
    **Domain** button at the top, or **Domain** in the menu), with a step-by-step guide for each (see
    [05_DOMAINS_AND_LEADS.md](05_DOMAINS_AND_LEADS.md)).
 
+## Set Up Your Website
+
+A new account's Dashboard shows one card, **Set up your website**. It takes you from a starter website to your own in
+three steps, about five minutes. You can stop at any step; the card then says **Continue setting up your website:
+step 2 of 3** and takes you back to where you were.
+
+1. **Your business.** Give your line of work (the one answer that is needed) and, if you like, your services, the
+   area you cover and what sets you apart. **Add more detail** has two more questions. Click **Next: your look**.
+2. **Your look.** Three designs for your kind of business are shown, each on your own website. Click **Choose** on
+   one, or **See all designs** for the rest. You then see your website in it at full size. **Fine-tune the colour
+   and font** is there if you want it. Click **Use this design and go on**, or **Keep the design I have and go on**.
+3. **Your pages.** The wording written from your answers is shown page by page beside what the page says now.
+   Click **Use this** or **Keep what I have** on each page, or **Use all pages and finish**.
+
+The last screen, **Your website is ready**, has a button for each thing you may want next: **See my website**,
+**Edit a page** and **Use my own domain**.
+
+After the set-up your design has one home: **My Website**, **Your website's design** (see Choose a Design). Your
+words and pictures are changed under **Pages**.
+
 ## Choose a Design
 
 A design is how your website looks: its layout, colours, font and shapes. Your pages, words and pictures stay as they

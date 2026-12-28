@@ -595,7 +595,7 @@ public class WebsiteController : Controller
     // adviser's OWN pages in the design they picked, with the colours, font and shapes beside that live view. Nothing is
     // stored until Use this design. `design` opens step 2 on that design ("current" = the one on the website).
     [HttpGet]
-    public async Task<IActionResult> Design(string? design = null)
+    public async Task<IActionResult> Design(string? design = null, bool setup = false)
     {
         var gate = await RequireWebsiteAccessAsync();
         if (gate != null) return gate;
@@ -609,8 +609,17 @@ public class WebsiteController : Controller
         var agent = await _agents.GetByIdAsync(AgentId);
         var catalog = await IPRO.Business.SiteImport.SiteDesigns.CatalogAsync(_db, agent);
         var current = IPRO.Business.SiteImport.SiteDesigns.Current(site, catalog);
+        // 810 (decision 84): step 2 of the guided set-up shows three designs first, on the adviser's own pages: the ones
+        // recommended for their line of work, then the one the site has, then the next in the list, up to three.
+        setup = setup && await SetupController.InSetupAsync(_db, AgentId);
+        var firstThree = catalog.Items.Where(i => i.Recommended).Select(i => i.Key)
+            .Append(current.Template).Concat(catalog.Items.Select(i => i.Key))
+            .Where(k => catalog.Find(k) != null).Distinct().Take(3).ToList();
         return View(new IPRO.Web.Models.WebsiteDesignViewModel
         {
+            Setup = setup,
+            FirstJson = JsonSerializer.Serialize(firstThree),
+
             DesignsJson = JsonSerializer.Serialize(IPRO.Business.SiteImport.SiteDesigns.Designs(catalog)),
             CurrentJson = JsonSerializer.Serialize(ChoiceValues(current)),
             Open = (design ?? string.Empty).Trim(),
@@ -662,7 +671,7 @@ public class WebsiteController : Controller
 
     // Use this design: the website takes the design and the choices made beside the live view, at once.
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> DesignApply(string? choice)
+    public async Task<IActionResult> DesignApply(string? choice, bool setup = false)
     {
         var gate = await RequireWebsiteAccessAsync();
         if (gate != null) return gate;
@@ -676,10 +685,16 @@ public class WebsiteController : Controller
         if (offer == null || read == null)
         {
             TempData["Error"] = problem;
-            return RedirectToAction(nameof(Design));
+            return setup ? RedirectToAction(nameof(Design), new { setup = true }) : RedirectToAction(nameof(Design));
         }
         IPRO.Business.SiteImport.SiteDesigns.Apply(site, offer, read);
         await _websites.UpdateAsync(site);
+        // 810 (decision 84): in the guided set-up the choice leads straight to the next step, never back to My Website.
+        if (setup && await SetupController.InSetupAsync(_db, AgentId))
+        {
+            await SetupController.MarkAsync(_db, AgentId, SetupSteps.Pages);
+            return RedirectToAction("Pages", "Setup");
+        }
         // The owner's local test of 2026-12-28 ("it brings me back to here"): the usual message closes by itself after
         // five seconds, so the design card says it instead, where the eye is, and keeps saying it.
         TempData["DesignApplied"] = offer.Template.Name;

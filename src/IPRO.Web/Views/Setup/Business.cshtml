@@ -1,0 +1,74 @@
+@using IPRO.Entities
+@model IPRO.Web.Controllers.SetupController.Screen
+@{
+    // 810 (decision 84): step 1. The questions "Write my first pages" asked (730), with the line of work the only one
+    // required and the two least-used ones behind "Add more detail". The same answers, limits and privacy line.
+    ViewData["Title"] = "Set up your website";
+    var more = Model.Form.YearsInBusiness != null || !string.IsNullOrWhiteSpace(Model.Form.WhoYouHelp);
+}
+<div class="mx-auto" style="max-width:820px">
+  <h1 class="h3 fw-bold mb-3">Set up your website</h1>
+  <partial name="_SetupSteps" model="1" />
+
+  <form method="post" action="@Url.Action("Business", "Setup")" class="card border-0 shadow-sm">
+    @Html.AntiForgeryToken()
+    <div class="card-body p-4">
+      <h2 class="h5 fw-bold mb-1">Your business</h2>
+      <p class="text-muted mb-4">Only the first answer is needed. The more you tell us, the more the wording is about you.</p>
+
+      <div class="mb-4">
+        <label for="suProfession" class="form-label fw-semibold">What is your line of work? <span class="text-danger" aria-hidden="true">*</span></label>
+        <input id="suProfession" name="Profession" class="form-control form-control-lg" maxlength="@Professions.MaxLength" list="suProfessions" value="@Model.Form.Profession" autocomplete="off" required autofocus placeholder="Start typing, such as Plumber, Accountant or Lawyer" />
+        <datalist id="suProfessions">
+          @foreach (var name in Professions.NamesFor(Model.Edition))
+          {
+            <option value="@name"></option>
+          }
+        </datalist>
+        <div class="form-text">Pick one from the list or type your own. We use it to suggest designs for your kind of business.</div>
+      </div>
+
+      <div class="mb-3">
+        <label for="suServices" class="form-label fw-semibold">What services do you offer? <span class="text-muted fw-normal">(optional)</span></label>
+        <textarea id="suServices" name="Services" class="form-control" rows="4" maxlength="@FirstPagesAnswers.ServicesMax" placeholder="One a line, in your own words">@Model.Form.Services</textarea>
+        <div class="form-text">Only what you list here is named on your pages.</div>
+      </div>
+      <div class="mb-3">
+        <label for="suArea" class="form-label fw-semibold">What area do you cover? <span class="text-muted fw-normal">(optional)</span></label>
+        <input id="suArea" name="Area" class="form-control" maxlength="@FirstPagesAnswers.AreaMax" placeholder="Such as Halifax and the South Shore" value="@Model.Form.Area" />
+      </div>
+      <div class="mb-3">
+        <label for="suApart" class="form-label fw-semibold">What sets you apart? <span class="text-muted fw-normal">(optional)</span></label>
+        <textarea id="suApart" name="SetsYouApart" class="form-control" rows="2" maxlength="@FirstPagesAnswers.TextMax" placeholder="Such as same-day call-backs, or a licence or award you hold">@Model.Form.SetsYouApart</textarea>
+        <div class="form-text">A licence, award or guarantee is only mentioned on your pages if you write it here.</div>
+      </div>
+
+      <details class="mb-4" @(more ? "open" : null)>
+        <summary class="fw-semibold text-primary" style="cursor:pointer">Add more detail</summary>
+        <div class="row g-3 mt-1">
+          <div class="col-md-4">
+            <label for="suYears" class="form-label fw-semibold">Years in business</label>
+            <input id="suYears" name="YearsInBusiness" type="number" min="1" max="@FirstPagesAnswers.YearsMax" class="form-control" inputmode="numeric" value="@Model.Form.YearsInBusiness" />
+          </div>
+          <div class="col-md-8">
+            <label for="suWho" class="form-label fw-semibold">Who are your customers?</label>
+            <input id="suWho" name="WhoYouHelp" class="form-control" maxlength="@FirstPagesAnswers.TextMax" placeholder="Such as homeowners and small landlords" value="@Model.Form.WhoYouHelp" />
+          </div>
+        </div>
+      </details>
+
+      @if (Model.AiOff)
+      {
+        <div class="alert alert-secondary border-0 small" role="note">AI is switched off for this account, so your pages keep their starter wording. You still choose your look in the next step.</div>
+      }
+      else
+      {
+        <p class="small text-muted mb-3"><i class="fas fa-circle-info me-1" aria-hidden="true"></i>Your answers are sent to our AI provider, Anthropic (United States), to draft your pages. Nothing is published until you approve it.</p>
+      }
+      <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center">
+        <button type="submit" class="btn btn-primary btn-lg"><i class="fas fa-arrow-right me-2" aria-hidden="true"></i>Next: your look</button>
+        <span class="small text-muted">Step 1 of 3. While you choose your look, your pages are written.</span>
+      </div>
+    </div>
+  </form>
+</div>

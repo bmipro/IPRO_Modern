@@ -30,6 +30,17 @@
   const choiceField = document.getElementById("designChoice");
   const nameOut = document.getElementById("designName");
   const controls = document.getElementById("designControls");
+  // 810 (decision 84): the page as step 2 of the guided set-up. Three designs are shown first, each on the adviser's
+  // own website; the rest are one click away; the colour and the font are a few ready choices.
+  const setup = root.dataset.setup === "1";
+  let firstKeys = [];
+  try { firstKeys = JSON.parse(root.dataset.first || "[]"); } catch { firstKeys = []; }
+  const firstBox = document.getElementById("designFirst");
+  const allBox = document.getElementById("designAll");
+  const seeAll = document.getElementById("designSeeAll");
+  // Colours that read well as a main colour on a light page, offered beside the design's own.
+  const READY_COLOURS = ["#1457d9", "#0b5cab", "#0f766e", "#276749", "#b42318", "#c2410c", "#8a5a2b", "#6d28d9", "#1b3a5c", "#272c30"];
+  const READY_FONTS = ["Open Sans", "Lato", "Montserrat", "Merriweather", "Playfair Display"];
 
   const layoutWord = (item) => (item.layout === "classic" ? "Classic layout" : item.layout === "editorial" ? "Editorial layout" : "Modern layout");
   const fontName = (list) => (fonts.find((f) => f.list === list) || {}).name || "";
@@ -90,6 +101,39 @@
   let item = null;
   let timer = 0;
 
+  // A design as the website would wear it: the site's own values when it is the design on the website now.
+  function startOf(one) {
+    return one.key === current.template ? Object.assign({}, current) : own(one);
+  }
+
+  function renderFirst() {
+    if (!firstBox) return;
+    const first = firstKeys.map((k) => items.find((i) => i.key === k)).filter(Boolean);
+    firstBox.innerHTML = first.map((one) => {
+      const now = one.key === current.template;
+      const src = root.dataset.preview + "?choice=" + encodeURIComponent(JSON.stringify(startOf(one)));
+      return `<div class="design-live${now ? " is-current" : ""}">
+        <div class="design-live__view" data-design="${escapeHtml(one.key)}"><iframe src="${escapeHtml(src)}" title="Your website in ${escapeHtml(one.name)}" loading="lazy" tabindex="-1" aria-hidden="true"></iframe></div>
+        <div class="design-live__body">
+          <div class="design-live__name">${escapeHtml(one.name)}</div>
+          <div class="small text-muted">${now ? "On your website now" : (one.recommended ? "Recommended for your business" : escapeHtml(layoutWord(one)))}</div>
+          <button type="button" class="btn btn-primary mt-1" data-design="${escapeHtml(one.key)}">Choose ${escapeHtml(one.name)}</button>
+        </div>
+      </div>`;
+    }).join("");
+    fitFirst();
+  }
+
+  // Each small view is the real page at a computer's width, made smaller to fit its card.
+  function fitFirst() {
+    if (!firstBox) return;
+    firstBox.querySelectorAll(".design-live__view").forEach((view) => {
+      const scale = view.clientWidth / 1280;
+      const inner = view.querySelector("iframe");
+      if (inner && scale > 0) inner.style.transform = "scale(" + scale.toFixed(4) + ")";
+    });
+  }
+
   function previewUrl() {
     return root.dataset.preview + "?choice=" + encodeURIComponent(JSON.stringify(choice));
   }
@@ -115,28 +159,45 @@
   }
 
   function renderControls() {
+    // The finer controls stay open once the adviser has opened them, through every redraw.
+    const moreOpen = !!(document.getElementById("dc-more") || {}).open;
     const ownFont = (item.look || {}).font || "";
     const fontOptions = [[ownFont, "The design's own"]].concat(fonts.filter((f) => f.list !== ownFont).map((f) => [f.list, f.name]));
     if (choice.font && !fontOptions.some((o) => o[0] === choice.font)) fontOptions.push([choice.font, "Your website's present font"]);
+    if (setup) {
+      const ownAccent = ((item.look || {}).accent || "").toLowerCase();
+      const colours = [ownAccent].concat(READY_COLOURS.filter((c) => c !== ownAccent)).filter(Boolean).slice(0, 8);
+      if (choice.accent && !colours.includes(String(choice.accent).toLowerCase())) colours.push(String(choice.accent).toLowerCase());
+      const few = fontOptions.filter((o, index) => index === 0 || READY_FONTS.includes(o[1]) || o[0] === choice.font);
+      controls.innerHTML = `
+        <div class="design-field"><div class="form-label" id="dc-colours">Main colour</div>
+          <div class="design-swatches" role="group" aria-labelledby="dc-colours">${colours.map((c, index) =>
+            `<button type="button" class="design-swatch" data-accent="${escapeHtml(c)}" style="background:${escapeHtml(c)}" aria-pressed="${String(choice.accent).toLowerCase() === c ? "true" : "false"}" aria-label="${index === 0 ? "The design's own colour" : "Colour " + escapeHtml(c)}" title="${index === 0 ? "The design's own colour" : escapeHtml(c)}"></button>`).join("")}</div></div>
+        ${select("dc-font", "Font", "font", few)}
+        <p class="small text-muted">More colours, sizes and shapes are under My Website, Design, whenever you want them.</p>`;
+      return;
+    }
     controls.innerHTML = `
       <div class="design-field"><label class="form-label" for="dc-accent">Main colour</label>
         <input type="color" class="form-control form-control-color w-100" id="dc-accent" data-key="accent" value="${escapeHtml(choice.accent)}"></div>
       <div class="design-field"><label class="form-label" for="dc-background">Page background</label>
         <input type="color" class="form-control form-control-color w-100" id="dc-background" data-key="background" value="${escapeHtml(choice.background)}"></div>
       ${select("dc-font", "Font", "font", fontOptions)}
+      <details class="mb-2"${moreOpen ? " open" : ""} id="dc-more"><summary class="small fw-semibold text-primary mb-2" style="cursor:pointer">More options: sizes, buttons, spacing</summary>
       <div class="design-field"><label class="form-label" for="dc-heading">Heading size (14 to 40)</label>
         <input type="number" class="form-control form-control-sm" id="dc-heading" data-key="headingSize" data-number="1" min="14" max="40" value="${Number(choice.headingSize)}"></div>
       <div class="design-field"><label class="form-label" for="dc-body">Text size (12 to 24)</label>
         <input type="number" class="form-control form-control-sm" id="dc-body" data-key="bodySize" data-number="1" min="12" max="24" value="${Number(choice.bodySize)}"></div>
       ${select("dc-buttons", "Buttons", "buttons", [["rounded", "Rounded"], ["square", "Square"], ["pill", "Pill"]])}
       ${select("dc-spacing", "Space between sections", "spacing", [["compact", "Compact"], ["comfortable", "Comfortable"], ["spacious", "Spacious"]])}
-      ${select("dc-hero", "Top banner style", "heroStyle", [["gradient", "Colour gradient"], ["clean", "Clean"], ["classic", "Classic"]])}`;
+      ${select("dc-hero", "Top banner style", "heroStyle", [["gradient", "Colour gradient"], ["clean", "Clean"], ["classic", "Classic"]])}
+      </details>`;
   }
 
   function open(key, start) {
     item = items.find((i) => i.key === key);
     if (!item) return false;
-    choice = start || (key === current.template ? Object.assign({}, current) : own(item));
+    choice = start || startOf(item);
     nameOut.textContent = item.name;
     renderControls();
     gallery.hidden = true;
@@ -153,6 +214,7 @@
     gallery.hidden = false;
     frame.src = "about:blank";
     renderGallery();
+    fitFirst();
     const again = item && grid.querySelector(`[data-design="${CSS.escape(item.key)}"]`);
     if (again) again.focus();
   }
@@ -162,6 +224,22 @@
     if (button) open(button.dataset.design);
   });
   if (search) search.addEventListener("input", renderGallery);
+  if (firstBox) firstBox.addEventListener("click", (event) => {
+    const picked = event.target.closest("[data-design]");
+    if (picked) open(picked.dataset.design);
+  });
+  if (seeAll && allBox) seeAll.addEventListener("click", () => {
+    allBox.hidden = !allBox.hidden;
+    seeAll.setAttribute("aria-expanded", allBox.hidden ? "false" : "true");
+    if (!allBox.hidden) allBox.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  controls.addEventListener("click", (event) => {
+    const swatch = event.target.closest("[data-accent]");
+    if (!swatch) return;
+    choice.accent = swatch.dataset.accent;
+    controls.querySelectorAll("[data-accent]").forEach((b) => b.setAttribute("aria-pressed", b === swatch ? "true" : "false"));
+    later();
+  });
 
   controls.addEventListener("change", (event) => {
     const field = event.target.closest("[data-key]");
@@ -215,10 +293,11 @@
     root.querySelectorAll("[data-width]").forEach((b) => b.setAttribute("aria-pressed", b === button ? "true" : "false"));
     fit();
   }));
-  window.addEventListener("resize", fit);
+  window.addEventListener("resize", () => { fit(); fitFirst(); });
 
   if (searchRow) searchRow.hidden = items.length < SEARCH_FROM;
   renderGallery();
+  renderFirst();
   const first = root.dataset.open === "current" ? current.template : root.dataset.open;
   if (first) open(first);
 })();

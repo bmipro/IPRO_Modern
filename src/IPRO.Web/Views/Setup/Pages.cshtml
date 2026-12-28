@@ -1,0 +1,136 @@
+@using IPRO.Entities
+@model IPRO.Web.Controllers.SetupController.Screen
+@{
+    // 810 (decision 84): step 3. The wording written from the answers of step 1, page by page. A page changes only on
+    // Use this (decision 74); the last page decided ends the set-up by itself, and Finish does it at any time.
+    ViewData["Title"] = "Set up your website";
+    var waiting = Model.Pages.Where(p => p.Proposed.Decision.Length == 0).ToList();
+    var decided = Model.Pages.Count - waiting.Count;
+}
+<div class="mx-auto" style="max-width:1100px">
+  <h1 class="h3 fw-bold mb-3">Set up your website</h1>
+  <partial name="_SetupSteps" model="3" />
+
+  @if (!string.IsNullOrWhiteSpace(Model.DesignName))
+  {
+    <div class="alert alert-success border-0 d-flex flex-wrap gap-2 align-items-center" role="status">
+      <span><i class="fas fa-circle-check me-2" aria-hidden="true"></i><strong>Your look is @Model.DesignName.</strong> You can change your design at any time under My Website. Your words and pictures stay.</span>
+    </div>
+  }
+
+  @if (Model.Status == FirstPagesStatus.Writing)
+  {
+    <div class="card border-0 shadow-sm" id="setupWriting" data-status="@Url.Action("Writing", "Setup")">
+      <div class="card-body p-5 text-center" role="status" aria-live="polite">
+        <div class="spinner-border text-primary mb-3" aria-hidden="true"></div>
+        <h2 class="h4 fw-bold mb-2">Writing your pages...</h2>
+        <p class="text-muted mb-1">We are writing your Home, About and Contact pages from your answers. This usually takes under a minute.</p>
+        <p class="small text-muted mb-0">This page moves on by itself. Nothing on your website has changed.</p>
+      </div>
+    </div>
+  }
+  else if (Model.Status == FirstPagesStatus.Ready)
+  {
+    <div class="card border-0 shadow-sm mb-4">
+      <div class="card-body p-4 d-flex flex-wrap gap-3 justify-content-between align-items-center">
+        <div>
+          <h2 class="h5 fw-bold mb-1">Your pages</h2>
+          <p class="text-muted mb-0">Written from your answers and nothing else. Please check the facts. A page changes only when you choose <strong>Use this</strong>; you can edit every word afterwards.@(decided > 0 ? $" {decided} of {Model.Pages.Count} pages decided." : string.Empty)</p>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          @if (waiting.Count > 0)
+          {
+            <form method="post" action="@Url.Action("UseAll", "Setup")">
+              @Html.AntiForgeryToken()
+              <button type="submit" class="btn btn-primary btn-lg"><i class="fas fa-check-double me-2" aria-hidden="true"></i>Use all @(waiting.Count == Model.Pages.Count ? string.Empty : "the remaining ")pages and finish</button>
+            </form>
+          }
+        </div>
+      </div>
+    </div>
+
+    @foreach (var sitePage in waiting)
+    {
+      <section class="card border-0 shadow-sm mb-4" aria-label="@sitePage.Proposed.Title page">
+        <div class="card-header bg-white d-flex justify-content-between align-items-center gap-3 flex-wrap">
+          <h3 class="h5 fw-bold mb-0">@sitePage.Proposed.Title</h3>
+          <div class="d-flex gap-2">
+            <form method="post" action="@Url.Action("Use", "Setup")">
+              @Html.AntiForgeryToken()
+              <input type="hidden" name="pageId" value="@sitePage.Proposed.PageId" />
+              <button type="submit" class="btn btn-primary btn-sm">Use this<span class="visually-hidden"> wording on the @sitePage.Proposed.Title page</span></button>
+            </form>
+            <form method="post" action="@Url.Action("Keep", "Setup")">
+              @Html.AntiForgeryToken()
+              <input type="hidden" name="pageId" value="@sitePage.Proposed.PageId" />
+              <button type="submit" class="btn btn-outline-secondary btn-sm">Keep what I have<span class="visually-hidden"> on the @sitePage.Proposed.Title page</span></button>
+            </form>
+          </div>
+        </div>
+        <div class="card-body">
+          @foreach (var block in sitePage.Blocks)
+          {
+            <div class="row g-3 mb-3">
+              <div class="col-md-6 d-flex flex-column">
+                <div class="small text-uppercase text-muted fw-semibold mb-1">The page now</div>
+                <div class="border rounded p-3 bg-light flex-grow-1">
+                  <div class="fw-bold">@block.Now.Heading</div>
+                  @if (!string.IsNullOrWhiteSpace(block.Now.Subheading)) { <div class="text-muted">@block.Now.Subheading</div> }
+                  <div class="mt-2" style="white-space:pre-line">@block.Now.Body</div>
+                </div>
+              </div>
+              <div class="col-md-6 d-flex flex-column">
+                <div class="small text-uppercase text-primary fw-semibold mb-1">New wording</div>
+                <div class="border border-primary rounded p-3 flex-grow-1">
+                  <div class="fw-bold">@block.Proposed.Heading</div>
+                  @if (!string.IsNullOrWhiteSpace(block.Proposed.Subheading)) { <div class="text-muted">@block.Proposed.Subheading</div> }
+                  <div class="mt-2" style="white-space:pre-line">@block.Proposed.Body</div>
+                </div>
+              </div>
+            </div>
+          }
+        </div>
+      </section>
+    }
+
+    <form method="post" action="@Url.Action("Finish", "Setup")" class="d-flex flex-wrap gap-2 align-items-center">
+      @Html.AntiForgeryToken()
+      <button type="submit" class="btn btn-outline-primary"><i class="fas fa-flag-checkered me-1" aria-hidden="true"></i>Finish</button>
+      <span class="small text-muted">A page you have not decided keeps the wording it has now.</span>
+    </form>
+  }
+  else
+  {
+    <div class="card border-0 shadow-sm">
+      <div class="card-body p-4">
+        <h2 class="h5 fw-bold mb-2">Your pages</h2>
+        @if (Model.Status == FirstPagesStatus.Failed)
+        {
+          <p class="mb-3">We could not write your pages this time, so your website keeps its starter pages. Nothing is lost: you can have them written later under <strong>My Website</strong>, <strong>Write my pages with AI</strong>, or write them yourself under <strong>Pages</strong>.</p>
+        }
+        else if (Model.AiOff)
+        {
+          <p class="mb-3">AI is switched off for this account, so your website keeps its starter pages. You can change every word under <strong>Pages</strong>.</p>
+        }
+        else
+        {
+          <p class="mb-3">You gave your line of work and no other detail, so there was nothing to write from and your website keeps its starter pages. You can add the detail now, or finish and change the wording yourself under <strong>Pages</strong>.</p>
+        }
+        <div class="d-flex flex-wrap gap-2">
+          <form method="post" action="@Url.Action("Finish", "Setup")">
+            @Html.AntiForgeryToken()
+            <button type="submit" class="btn btn-primary btn-lg"><i class="fas fa-flag-checkered me-2" aria-hidden="true"></i>Finish</button>
+          </form>
+          @if (!Model.AiOff && Model.Status != FirstPagesStatus.Failed)
+          {
+            <a href="@Url.Action("Business", "Setup")" class="btn btn-outline-primary btn-lg">Add detail about my business</a>
+          }
+        </div>
+      </div>
+    </div>
+  }
+</div>
+
+@section Scripts {
+<script src="~/js/setup-pages.js" asp-append-version="true"></script>
+}

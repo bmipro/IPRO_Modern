@@ -1,0 +1,45 @@
+@model IPRO.Web.Controllers.SetupController.Screen
+@{
+    // 810 (decision 84): the finish. The set-up ends on the result, with one named button for each thing that can come
+    // next; nothing has to be found by scrolling.
+    ViewData["Title"] = "Your website is ready";
+}
+<div class="mx-auto" style="max-width:860px">
+  <partial name="_SetupSteps" model="4" />
+  <div class="card border-0 shadow-sm">
+    <div class="card-body p-4 p-md-5 text-center">
+      <div class="display-5 text-success mb-3" aria-hidden="true"><i class="fas fa-circle-check"></i></div>
+      <h1 class="h2 fw-bold mb-2">Your website is ready</h1>
+      <p class="lead text-muted mb-4">
+        @if (!string.IsNullOrWhiteSpace(Model.DesignName)) { <text>It uses the <strong>@Model.DesignName</strong> design</text> } else { <text>Your design is set</text> }@(Model.Used > 0 ? $", and {Model.Used} of your pages {(Model.Used == 1 ? "has" : "have")} the new wording" : string.Empty).
+      </p>
+      <div class="d-flex flex-wrap gap-2 justify-content-center mb-4">
+        @if (!string.IsNullOrWhiteSpace(Model.SiteAddress))
+        {
+          <a href="@Model.SiteAddress" target="_blank" rel="noopener" class="btn btn-primary btn-lg"><i class="fas fa-up-right-from-square me-2" aria-hidden="true"></i>See my website</a>
+        }
+        @if (Model.BuilderOn)
+        {
+          <form method="post" action="/portal/WebsiteBuilder/Open">
+            @Html.AntiForgeryToken()
+            <button type="submit" class="btn btn-outline-primary btn-lg"><i class="fas fa-pen-ruler me-2" aria-hidden="true"></i>Edit a page</button>
+          </form>
+        }
+        else
+        {
+          <a href="/portal/WebsitePages" class="btn btn-outline-primary btn-lg"><i class="fas fa-pen-ruler me-2" aria-hidden="true"></i>Edit a page</a>
+        }
+        <a href="/portal/Website/Domains" class="btn btn-outline-primary btn-lg"><i class="fas fa-globe me-2" aria-hidden="true"></i>Use my own domain</a>
+      </div>
+      <div class="text-start mx-auto" style="max-width:560px">
+        <h2 class="h6 fw-bold">Good next steps, when you have a minute</h2>
+        <ul class="mb-0">
+          <li><a href="/portal/Website">Add your logo</a> under My Website.</li>
+          <li><a href="/portal/WebsitePages">Put your own picture on the Home page's banner</a>.</li>
+          <li><a href="@Url.Action("Design", "Website", new { design = "current" })">Change your colours or font</a>: your design has one home, My Website, Design.</li>
+        </ul>
+      </div>
+      <p class="mt-4 mb-0"><a href="/portal/Dashboard" class="btn btn-link">Go to my Dashboard</a></p>
+    </div>
+  </div>
+</div>

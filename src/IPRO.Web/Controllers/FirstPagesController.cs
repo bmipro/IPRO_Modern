@@ -122,15 +122,7 @@ public class FirstPagesController : Controller
             TempData["Error"] = AiDraftAllowance.AiOffMessage;
             return RedirectToAction(nameof(Index));
         }
-        var answers = new FirstPagesAnswers
-        {
-            Profession = Professions.Clean(form.Profession),
-            Services = Cut(form.Services, FirstPagesAnswers.ServicesMax, keepLines: true),
-            Area = Cut(form.Area, FirstPagesAnswers.AreaMax),
-            YearsInBusiness = form.YearsInBusiness is > 0 and <= FirstPagesAnswers.YearsMax ? form.YearsInBusiness : null,
-            WhoYouHelp = Cut(form.WhoYouHelp, FirstPagesAnswers.TextMax),
-            SetsYouApart = Cut(form.SetsYouApart, FirstPagesAnswers.TextMax),
-        };
+        var answers = Clean(form);
         if (answers.IsEmpty)
         {
             TempData["Error"] = "Answer at least one of the questions so there is something to write from, or choose Skip.";
@@ -140,6 +132,7 @@ public class FirstPagesController : Controller
 
         if (draft == null) _db.FirstPagesDrafts.Add(draft = new FirstPagesDraft { AgentUserId = AgentId });
         draft.Status = FirstPagesStatus.Writing;
+        answers.Setup = draft.Answers().Setup;   // 810: where the guided set-up stands is kept
         draft.Set(answers);
         draft.Set(new List<FirstPagesProposedPage>());   // an earlier draft's wording is not offered again
         draft.UpdatedAt = DateTime.UtcNow;
@@ -155,6 +148,17 @@ public class FirstPagesController : Controller
         _jobs?.Enqueue<IPRO.Scheduler.FirstPagesJob>(job => job.WriteAsync(draft.Id));
         return RedirectToAction(nameof(Index));
     }
+
+    // What a posted form says, held to the limits (shared with the guided set-up, 810).
+    public static FirstPagesAnswers Clean(AnswersForm form) => new()
+    {
+        Profession = Professions.Clean(form.Profession),
+        Services = Cut(form.Services, FirstPagesAnswers.ServicesMax, keepLines: true),
+        Area = Cut(form.Area, FirstPagesAnswers.AreaMax),
+        YearsInBusiness = form.YearsInBusiness is > 0 and <= FirstPagesAnswers.YearsMax ? form.YearsInBusiness : null,
+        WhoYouHelp = Cut(form.WhoYouHelp, FirstPagesAnswers.TextMax),
+        SetsYouApart = Cut(form.SetsYouApart, FirstPagesAnswers.TextMax),
+    };
 
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Skip()
@@ -198,11 +202,21 @@ public class FirstPagesController : Controller
 
     private async Task<IActionResult> DecideAsync(int pageId, string decision)
     {
+        var title = await DecideAsync(_db, AgentId, pageId, decision);
+        if (title != null && decision == FirstPagesProposedPage.Used)
+            TempData["Success"] = $"Your {title} page now uses the new wording. You can change any of it under Pages.";
+        return RedirectToAction(nameof(Index));
+    }
+
+    // One page of the waiting draft is used or kept; the page's title when that happened, null when there was nothing to
+    // decide (shared with the guided set-up, 810).
+    public static async Task<string?> DecideAsync(IPRODbContext _db, int AgentId, int pageId, string decision)
+    {
         var draft = await _db.FirstPagesDrafts.FirstOrDefaultAsync(d => d.AgentUserId == AgentId && d.Status == FirstPagesStatus.Ready);
-        if (draft == null) return RedirectToAction(nameof(Index));
+        if (draft == null) return null;
         var proposal = draft.Proposal();
         var page = proposal.FirstOrDefault(p => p.PageId == pageId && p.Decision.Length == 0);
-        if (page == null) return RedirectToAction(nameof(Index));
+        if (page == null) return null;
 
         if (decision == FirstPagesProposedPage.Used)
         {
@@ -222,17 +236,18 @@ public class FirstPagesController : Controller
                 // a layout the adviser picked there other than the cards is left alone.
                 block.LayoutVariant = LayoutAfterUse(block.BlockType, block.LayoutVariant);
             }
-            TempData["Success"] = $"Your {page.Title} page now uses the new wording. You can change any of it under Pages.";
         }
         page.Decision = decision;
         draft.Set(proposal);
         if (proposal.All(p => p.Decision.Length > 0)) draft.Status = FirstPagesStatus.Done;
         draft.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
-        return RedirectToAction(nameof(Index));
+        return page.Title;
     }
 
-    private async Task<List<ReviewPage>> ReviewAsync(FirstPagesDraft draft)
+    private Task<List<ReviewPage>> ReviewAsync(FirstPagesDraft draft) => ReviewAsync(_db, AgentId, draft);
+
+    public static async Task<List<ReviewPage>> ReviewAsync(IPRODbContext _db, int AgentId, FirstPagesDraft draft)
     {
         var proposal = draft.Proposal();
         var ids = proposal.SelectMany(p => p.Blocks).Select(b => b.BlockId).ToList();

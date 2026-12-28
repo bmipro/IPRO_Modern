@@ -6,7 +6,10 @@
     // (decision 82). Step 2: the adviser's OWN pages in the design they picked, and only there the colours, font and
     // shapes, beside that live view. Nothing is stored until Use this design. The list, the names and the drawings are
     // the builder's (one list, decision 79).
-    ViewData["Title"] = "Design";
+    // 810 (decision 84, the owner 2026-12-28): the same page is step 2 of the guided set-up (Model.Setup). There it
+    // shows three designs first, each on the adviser's own website, the rest one click away; the colours and fonts are
+    // a few ready choices folded under Fine-tune; and Use this design leads straight to step 3.
+    ViewData["Title"] = Model.Setup ? "Set up your website" : "Design";
 }
 <style>
   .design-steps { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 18px; padding:0; list-style:none; }
@@ -29,10 +32,27 @@
   .design-view { border:1px solid #dbe3ee; border-radius:12px; background:#e9eef5; padding:10px; overflow:hidden; }
   .design-view iframe { display:block; width:100%; height:72vh; border:0; border-radius:8px; background:#fff; transform-origin:top left; }
   #designPage [data-width][aria-pressed="true"] { background:var(--bs-primary); border-color:var(--bs-primary); color:#fff; }
+  .design-first { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:18px; }
+  .design-live { display:flex; flex-direction:column; background:#fff; border:1px solid #dbe3ee; border-radius:14px; overflow:hidden; }
+  .design-live.is-current { border-color:#1f7a4d; }
+  .design-live__view { position:relative; width:100%; aspect-ratio:1280/900; overflow:hidden; background:#f4f7fb; border-bottom:1px solid #e5ebf3; cursor:pointer; }
+  .design-live__view iframe { position:absolute; top:0; left:0; width:1280px; height:900px; border:0; transform-origin:top left; pointer-events:none; background:#fff; }
+  .design-live__body { padding:12px 16px 16px; display:grid; gap:6px; }
+  .design-live__name { font-weight:700; font-size:1.05rem; color:#0f172a; }
+  .design-swatches { display:flex; flex-wrap:wrap; gap:8px; }
+  .design-swatch { width:38px; height:38px; border-radius:50%; border:3px solid #fff; box-shadow:0 0 0 1px #cbd5e1; cursor:pointer; padding:0; }
+  .design-swatch[aria-pressed="true"] { box-shadow:0 0 0 3px var(--bs-primary); }
   @@media (max-width: 1250px) { .design-adjust { grid-template-columns:minmax(0,1fr); } #designControls { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:0 14px; } }
 </style>
 
-<div id="designPage" data-preview="@Url.Action("DesignPreview", "Website")" data-open="@Model.Open" data-family="@Model.FamilyName">
+<div id="designPage" data-preview="@Url.Action("DesignPreview", "Website")" data-open="@Model.Open" data-family="@Model.FamilyName" data-setup="@(Model.Setup ? "1" : "0")" data-first="@Model.FirstJson">
+  @if (Model.Setup)
+  {
+    <h1 class="h3 fw-bold mb-3">Set up your website</h1>
+    <partial name="_SetupSteps" model="2" />
+  }
+  else
+  {
   <div class="d-flex flex-wrap gap-2 justify-content-between align-items-start mb-3">
     <div>
       <h1 class="h2 fw-bold mb-1"><i class="fas fa-swatchbook me-2 text-primary" aria-hidden="true"></i>Design</h1>
@@ -40,16 +60,37 @@
     </div>
     <a href="@Url.Action("Index", "Website")" class="btn btn-outline-secondary"><i class="fas fa-arrow-left me-1" aria-hidden="true"></i>My Website</a>
   </div>
+  }
 
   <section id="designGallery" aria-labelledby="designGalleryHeading">
+    @if (!Model.Setup)
+    {
     <ol class="design-steps" aria-label="Steps">
       <li class="is-here">1. Pick a design</li>
       <li>2. See your own website in it and make it yours</li>
       <li>3. Use it</li>
     </ol>
-    <div class="card border-0 shadow-sm">
+    }
+    @if (Model.Setup)
+    {
+    <div class="card border-0 shadow-sm mb-4">
       <div class="card-body p-4">
-        <h2 id="designGalleryHeading" class="h5 fw-bold mb-1">Pick a design</h2>
+        <h2 class="h5 fw-bold mb-1">Your look</h2>
+        <p class="text-muted mb-3">@(string.IsNullOrWhiteSpace(Model.FamilyName) ? "Three designs to start from" : $"Three designs for {Model.FamilyName.ToLowerInvariant()}"), each shown on <strong>your own website</strong>. Pick the one you like. Nothing changes until you say so.</p>
+        <div id="designFirst" class="design-first"></div>
+        <div class="d-flex flex-wrap gap-2 align-items-center mt-4">
+          <button type="button" id="designSeeAll" class="btn btn-outline-primary" aria-expanded="false" aria-controls="designAll"><i class="fas fa-table-cells-large me-1" aria-hidden="true"></i>See all @Model.Count designs</button>
+          <form method="post" action="@Url.Action("KeepLook", "Setup")">
+            @Html.AntiForgeryToken()
+            <button type="submit" class="btn btn-link text-muted">Keep the design I have and go on</button>
+          </form>
+        </div>
+      </div>
+    </div>
+    }
+    <div class="card border-0 shadow-sm" id="designAll" @(Model.Setup ? "hidden" : null)>
+      <div class="card-body p-4">
+        <h2 id="designGalleryHeading" class="h5 fw-bold mb-1">@(Model.Setup ? "All designs" : "Pick a design")</h2>
         <p class="text-muted mb-3">Each picture is a small drawing of the design with its own colours and font. Pick one to see your own website in it. Nothing changes until you say so.</p>
         <div id="designSearchRow" class="row g-2 align-items-center mb-2" hidden>
           <div class="col-md-5">
@@ -64,31 +105,41 @@
   </section>
 
   <section id="designAdjust" aria-labelledby="designAdjustHeading" hidden>
+    @if (!Model.Setup)
+    {
     <ol class="design-steps" aria-label="Steps">
       <li>1. Pick a design</li>
       <li class="is-here">2. See your own website in it and make it yours</li>
       <li>3. Use it</li>
     </ol>
+    }
     <div class="card border-0 shadow-sm">
       <div class="card-body p-4">
         <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
           <h2 id="designAdjustHeading" class="h5 fw-bold mb-0" tabindex="-1">Your website in <span id="designName"></span></h2>
           <div class="d-flex flex-wrap gap-2">
-            <button type="button" id="designBack" class="btn btn-outline-secondary"><i class="fas fa-arrow-left me-1" aria-hidden="true"></i>All designs</button>
+            <button type="button" id="designBack" class="btn btn-outline-secondary"><i class="fas fa-arrow-left me-1" aria-hidden="true"></i>@(Model.Setup ? "Other designs" : "All designs")</button>
             <form method="post" action="@Url.Action("DesignApply", "Website")" class="d-inline">
               @Html.AntiForgeryToken()
               <input type="hidden" name="choice" id="designChoice" value="" />
-              <button type="submit" class="btn btn-primary"><i class="fas fa-check me-1" aria-hidden="true"></i>Use this design</button>
+              @if (Model.Setup) { <input type="hidden" name="setup" value="true" /> }
+              <button type="submit" class="btn btn-primary @(Model.Setup ? "btn-lg" : null)"><i class="fas fa-check me-1" aria-hidden="true"></i>@(Model.Setup ? "Use this design and go on" : "Use this design")</button>
             </form>
           </div>
         </div>
         <div class="design-adjust">
           <div>
-            <h3 class="h6 fw-bold">Make it yours</h3>
+            @if (Model.Setup)
+            {
+              <p class="mb-2"><strong>This is your own website in this design.</strong> Happy with it? Press <strong>Use this design and go on</strong>.</p>
+            }
+            <details id="designFine" @(Model.Setup ? null : "open")>
+            <summary class="h6 fw-bold mb-2" style="cursor:pointer">@(Model.Setup ? "Fine-tune the colour and font (optional)" : "Make it yours")</summary>
             <p class="small text-muted">Each change shows on your own pages in the live view. We adjust text on your colour so it stays readable.</p>
             <div id="designControls"></div>
             <button type="button" id="designOwn" class="btn btn-sm btn-outline-secondary"><i class="fas fa-rotate-left me-1" aria-hidden="true"></i>Reset to this design's look</button>
             <p class="small text-muted mt-2 mb-0">Puts the colours, font and shapes back to the design's own.</p>
+            </details>
           </div>
           <div>
             <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-2">

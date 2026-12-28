@@ -1,0 +1,25 @@
+@model int
+@{
+    // 810 (decision 84): the guided set-up's three steps, shown on every screen of it with the present one marked, so
+    // the adviser always sees how far they are and what is left. The model is the step being shown (1 to 3; 4 = all done).
+    var names = new[] { "Your business", "Your look", "Your pages" };
+}
+<style>
+  .setup-steps { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 18px; padding:0; list-style:none; counter-reset:none; }
+  .setup-steps li { display:flex; align-items:center; gap:8px; padding:8px 14px; border:1px solid #dbe3ee; border-radius:999px; background:#fff; color:#475569; font-size:.95rem; }
+  .setup-steps li .setup-steps__n { display:inline-flex; align-items:center; justify-content:center; width:24px; height:24px; border-radius:50%; background:#e2e8f0; color:#334155; font-weight:700; font-size:.85rem; }
+  .setup-steps li.is-here { border-color:var(--bs-primary); color:#0f172a; font-weight:700; box-shadow:0 0 0 3px rgba(20,87,217,.12); }
+  .setup-steps li.is-here .setup-steps__n { background:var(--bs-primary); color:#fff; }
+  .setup-steps li.is-done { color:#14532d; border-color:#b7dfc6; background:#f1faf4; }
+  .setup-steps li.is-done .setup-steps__n { background:#1f7a4d; color:#fff; }
+</style>
+<ol class="setup-steps" aria-label="Setting up your website: @(Model > 3 ? "all 3 steps done" : $"step {Model} of 3")">
+  @for (var i = 1; i <= names.Length; i++)
+  {
+    var state = i < Model ? "is-done" : i == Model ? "is-here" : string.Empty;
+    <li class="@state" @(i == Model ? Html.Raw("aria-current=\"step\"") : null)>
+      <span class="setup-steps__n" aria-hidden="true">@if (i < Model) { <i class="fas fa-check"></i> } else { @i }</span>
+      <span>@names[i - 1]@(i < Model ? " (done)" : string.Empty)</span>
+    </li>
+  }
+</ol>

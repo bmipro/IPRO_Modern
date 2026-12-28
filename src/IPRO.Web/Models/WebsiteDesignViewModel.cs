@@ -10,6 +10,9 @@ public sealed class WebsiteDesignViewModel
     public string FamilyName { get; init; } = string.Empty;
     public string SiteTitle { get; init; } = string.Empty;
     public int Count { get; init; }
+    // 810 (decision 84): the page as step 2 of the guided set-up, and the three designs it shows first.
+    public bool Setup { get; init; }
+    public string FirstJson { get; init; } = "[]";
 }
 
 // My Website's one card for the design: its name, what the drawing is made from, and whether a builder draft is open.

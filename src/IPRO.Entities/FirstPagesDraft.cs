@@ -46,6 +46,14 @@ public static class FirstPagesStatus
     public const int MaxLength = 20;
 }
 
+// 810 (decision 84, the owner 2026-12-28): the guided set-up's three steps. Look = the business questions are
+// answered and the look is next; Pages = the look is chosen and the pages are next; Done = finished.
+public static class SetupSteps
+{
+    public const string Look = "look", Pages = "pages", Done = "done";
+    public const int Count = 3;
+}
+
 // What the adviser typed. Every field is optional; only these, the business name and the profession reach the AI.
 public class FirstPagesAnswers
 {
@@ -56,6 +64,9 @@ public class FirstPagesAnswers
     public int? YearsInBusiness { get; set; }
     public string WhoYouHelp { get; set; } = string.Empty;
     public string SetsYouApart { get; set; } = string.Empty;
+    // 810 (decision 84): where the guided set-up stands, "" when the account never used it. Not an answer: the
+    // writer reads the named fields above and nothing else.
+    public string Setup { get; set; } = string.Empty;
 
     public bool IsEmpty => string.IsNullOrWhiteSpace(Services) && string.IsNullOrWhiteSpace(Area) && YearsInBusiness == null
         && string.IsNullOrWhiteSpace(WhoYouHelp) && string.IsNullOrWhiteSpace(SetsYouApart);
