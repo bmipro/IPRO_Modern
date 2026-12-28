@@ -228,7 +228,7 @@ public class WebsiteController : Controller
             model.BackgroundColorOverride = NormalizeOptionalColor(model.BackgroundColorOverride);
             model.ButtonStyleOverride = NormalizeOptionalOption(model.ButtonStyleOverride, "square", "soft", "pill");
             model.SectionSpacingOverride = NormalizeOptionalOption(model.SectionSpacingOverride, "compact", "comfortable", "spacious");
-            model.HeroStyleOverride = NormalizeOptionalOption(model.HeroStyleOverride, "gradient", "clean", "classic");
+            model.HeroStyleOverride = NormalizeOptionalOption(model.HeroStyleOverride, "gradient", "clean", "classic", "bright", "light");
         }
 
         // Same claim check as AddDomain -- this path writes AgentWebsites.CustomDomain and inserts an
@@ -615,9 +615,15 @@ public class WebsiteController : Controller
         var firstThree = catalog.Items.Where(i => i.Recommended).Select(i => i.Key)
             .Append(current.Template).Concat(catalog.Items.Select(i => i.Key))
             .Where(k => catalog.Find(k) != null).Distinct().Take(3).ToList();
+        // 810: in the set-up the views show the wording written from the answers; while it is being written the page asks.
+        var draftStatus = setup
+            ? await _db.FirstPagesDrafts.AsNoTracking().Where(d => d.AgentUserId == AgentId).Select(d => d.Status).FirstOrDefaultAsync()
+            : null;
         return View(new IPRO.Web.Models.WebsiteDesignViewModel
         {
             Setup = setup,
+            Writing = draftStatus == FirstPagesStatus.Writing,
+            Written = draftStatus == FirstPagesStatus.Ready,
             FirstJson = JsonSerializer.Serialize(firstThree),
 
             DesignsJson = JsonSerializer.Serialize(IPRO.Business.SiteImport.SiteDesigns.Designs(catalog)),
@@ -651,7 +657,7 @@ public class WebsiteController : Controller
 
     // The adviser's own pages in the choice they are trying (the Design page's live view). Reads only; nothing is stored.
     [HttpGet]
-    public async Task<IActionResult> DesignPreview(string? choice)
+    public async Task<IActionResult> DesignPreview(string? choice, bool draft = false)
     {
         var gate = await RequireWebsiteAccessAsync();
         if (gate != null) return gate;
@@ -664,6 +670,9 @@ public class WebsiteController : Controller
         var model = await TemplatePreviewBuilder.BuildAsync(_db, AgentId, offer.Template.Id, useDefaults: false,
             preview => IPRO.Business.SiteImport.SiteDesigns.Apply(preview, offer, read));
         if (model == null) return NotFound();
+        // 810 (the owner's local test, 2026-12-28: he typed Toronto and the look step still showed the page as it was):
+        // in the set-up the view shows the wording written from the answers, laid over this copy only; nothing is stored.
+        if (draft) await SetupController.ShowDraftAsync(_db, AgentId, model.Pages);
         ViewBag.IsTemplatePreview = true;
         ViewBag.PreviewBanner = "Your own pages in this design. Nothing on your website has changed.";
         return View("~/Views/PublicWebsite/Index.cshtml", model);

@@ -48,7 +48,7 @@ public static class SiteDesigns
 
     public static readonly string[] Buttons = { "rounded", "square", "pill" };                 // the builder's words (look.buttons)
     public static readonly string[] Spacings = { "compact", "comfortable", "spacious" };
-    public static readonly string[] HeroStyles = { "gradient", "clean", "classic" };
+    public static readonly string[] HeroStyles = { "gradient", "clean", "classic", "bright", "light" };
     public static readonly string[] HeaderStyles = { "standard", "compact", "transparent" };
     public static readonly string[] LogoPositions = { "left", "center" };
     public static readonly string[] LogoSizes = { "small", "medium", "large" };

@@ -99,6 +99,21 @@
     }
   </div>
 }
+else if (ViewBag.SetupFinishDone is int finishDone && ViewBag.SetupFinishCount is int finishCount)
+{
+  @* 810 (the owner's local test, 2026-12-28): the finish list is reachable from here until it is done or hidden, so
+     leaving it to add a logo or a picture loses nothing. *@
+  <div class="alert alert-primary border-0 shadow-sm d-flex justify-content-between align-items-center gap-3 flex-wrap mb-4" role="region" aria-label="Finish your website">
+    <div><i class="fas fa-list-check me-2" aria-hidden="true"></i><strong>Finish your website: @finishDone of @finishCount done.</strong> Your design and first pages are in place. The list shows what is left to make it yours.</div>
+    <div class="d-flex gap-2 align-items-center">
+      <a href="/portal/Setup/Done" class="btn btn-primary">Finish my website</a>
+      <form method="post" action="/portal/Setup/Hide" class="m-0">
+        @Html.AntiForgeryToken()
+        <button type="submit" class="btn btn-link btn-sm text-muted">Hide this</button>
+      </form>
+    </div>
+  </div>
+}
 else if (ViewBag.FirstPagesWaiting == true)
 {
   @* 730: the AI's draft waits to be read. *@

@@ -48,6 +48,10 @@ public class DashboardController : Controller
         ViewBag.FirstPagesOffered = !(bool)ViewBag.FirstPagesWaiting && await FirstPagesController.OfferedAsync(_db, agentId, DateTime.UtcNow);
         // 810 (decision 84): the guided set-up's one card: 1 = a new account that has not begun, 2 or 3 = left midway.
         ViewBag.SetupStep = await SetupController.ResumeStepAsync(_db, agentId, DateTime.UtcNow);
+        // 810: after the set-up, what the new website still lacks (a logo, a banner picture), counted from the site.
+        var finish = await SetupController.FinishCardAsync(_db, agentId);
+        ViewBag.SetupFinishDone = finish?.Done;
+        ViewBag.SetupFinishCount = finish?.Count;
         ViewBag.FeatureAccess = await LoadFeatureAccessAsync(agentId);
 
         // 523: the adviser's money at a glance, only where the package includes client invoicing;

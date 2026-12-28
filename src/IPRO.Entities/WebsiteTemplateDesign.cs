@@ -166,7 +166,7 @@ public class WebsiteTemplateDesign
 
         if (!string.IsNullOrWhiteSpace(overrides.HeroStyle))
         {
-            design.HeroStyle = NormalizeOption(overrides.HeroStyle, new[] { "gradient", "clean", "classic" }, design.HeroStyle);
+            design.HeroStyle = NormalizeOption(overrides.HeroStyle, new[] { "gradient", "clean", "classic", "bright", "light" }, design.HeroStyle);
         }
 
         if (!string.IsNullOrWhiteSpace(overrides.SidebarPosition))

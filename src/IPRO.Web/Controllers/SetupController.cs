@@ -26,11 +26,13 @@ public class SetupController : Controller
     private readonly IPRODbContext _db;
     private readonly IConfiguration _configuration;
     private readonly Hangfire.IBackgroundJobClient? _jobs;
+    private readonly IBlobStorageService _blob;
     private int AgentId => int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
-    public SetupController(IPRODbContext db, IConfiguration configuration, Hangfire.IBackgroundJobClient? jobs = null)
+    public SetupController(IPRODbContext db, IConfiguration configuration, IBlobStorageService blob, Hangfire.IBackgroundJobClient? jobs = null)
     {
         _db = db;
+        _blob = blob;
         _configuration = configuration;
         _jobs = jobs;
     }
@@ -47,6 +49,91 @@ public class SetupController : Controller
         public string DesignName { get; set; } = string.Empty;
         public string SiteAddress { get; set; } = string.Empty;   // what See my website opens; "" when there is none
         public bool BuilderOn { get; set; }
+        public string LogoUrl { get; set; } = string.Empty;
+        public int HomePageId { get; set; }
+        public string Domain { get; set; } = string.Empty;       // the address the site answers on now
+        public bool OwnDomain { get; set; }
+        public List<Todo> Todos { get; set; } = new();
+    }
+
+    // One line of the finish list. Done is read from the website itself, never ticked by hand.
+    public sealed record Todo(string Key, string Title, string Detail, bool Done);
+
+    // The finish list (the owner's local test, 2026-12-28: "from the page that says your website is ready it is not
+    // ready", and leaving it for the logo lost the other choices). What a new site still lacks is read from the site,
+    // so the same list can be shown on the finish page and counted on the Dashboard, and coming back loses nothing.
+    public static async Task<List<Todo>> TodosAsync(IPRODbContext db, int agentId)
+    {
+        var list = new List<Todo>();
+        var site = await db.AgentWebsites.AsNoTracking().Include(w => w.Template).FirstOrDefaultAsync(w => w.AgentUserId == agentId);
+        if (site == null) return list;
+        var draft = await db.FirstPagesDrafts.AsNoTracking().FirstOrDefaultAsync(d => d.AgentUserId == agentId);
+        var used = draft?.Proposal().Count(p => p.Decision == FirstPagesProposedPage.Used) ?? 0;
+        var banner = await db.WebsiteContentBlocks.AsNoTracking()
+            .AnyAsync(b => b.BlockType == WebsiteBlockTypes.Hero && b.ImageUrl != null && b.ImageUrl != ""
+                && db.WebsitePages.Any(p => p.Id == b.WebsitePageId && p.AgentWebsiteId == site.Id && p.IsHomePage));
+        list.Add(new Todo("design", "Your design", site.Template?.Name ?? string.Empty, true));
+        list.Add(new Todo("pages", "Your first pages",
+            used > 0 ? $"{used} of your pages have the wording written from your answers." : "Your pages have their starter wording. You can change any of it.", true));
+        list.Add(new Todo("logo", "Your logo",
+            string.IsNullOrWhiteSpace(site.LogoUrl) ? "Without one, your business name is shown in its place." : "Your logo is on your website.", !string.IsNullOrWhiteSpace(site.LogoUrl)));
+        list.Add(new Todo("banner", "A picture on your Home page",
+            banner ? "Your Home page's banner has a picture." : "The banner at the top of your Home page shows a placeholder until it has a picture.", banner));
+        return list;
+    }
+
+    // The Dashboard's "Finish your website" card: how many of the list are done, or null when there is no card to show
+    // (the set-up is not finished, everything is done, or the adviser hid it).
+    public static async Task<(int Done, int Count)?> FinishCardAsync(IPRODbContext db, int agentId)
+    {
+        var draft = await db.FirstPagesDrafts.AsNoTracking().FirstOrDefaultAsync(d => d.AgentUserId == agentId);
+        if (draft?.Answers().Setup != SetupSteps.Done) return null;
+        var todos = await TodosAsync(db, agentId);
+        var done = todos.Count(t => t.Done);
+        return todos.Count > 0 && done < todos.Count ? (done, todos.Count) : null;
+    }
+
+    // The look step shows the adviser's own words: the drafted wording laid over the preview's copy of the pages. The
+    // pages given are untracked copies; nothing is stored. A page already decided is shown as the website has it.
+    public static async Task ShowDraftAsync(IPRODbContext db, int agentId, IEnumerable<WebsitePage> pages)
+    {
+        var draft = await db.FirstPagesDrafts.AsNoTracking().FirstOrDefaultAsync(d => d.AgentUserId == agentId && d.Status == FirstPagesStatus.Ready);
+        if (draft == null) return;
+        var words = draft.Proposal().Where(p => p.Decision.Length == 0).SelectMany(p => p.Blocks)
+            .GroupBy(b => b.BlockId).ToDictionary(g => g.Key, g => g.First());
+        foreach (var block in pages.SelectMany(p => p.Blocks))
+        {
+            if (!words.TryGetValue(block.Id, out var proposed)) continue;
+            block.Heading = proposed.Heading;
+            block.Subheading = proposed.Subheading;
+            block.Body = proposed.Body;
+            block.LayoutVariant = FirstPagesController.LayoutAfterUse(block.BlockType, block.LayoutVariant);
+        }
+    }
+
+    // A logo is stored the moment it is sent (on My Website it is kept only by Save, further down the page). Returns
+    // what to tell the adviser when it is refused, or null.
+    private async Task<string?> StoreLogoAsync(IFormFile? logo)
+    {
+        if (logo == null || logo.Length == 0) return null;
+        if (logo.Length > 8 * 1024 * 1024) return "Logo images must be 8 MB or smaller.";
+        var site = await _db.AgentWebsites.FirstOrDefaultAsync(w => w.AgentUserId == AgentId);
+        if (site == null) return "Your website could not be found.";
+        // 585: judged by what it is, not by its name (UploadedPicture), as My Website does.
+        await using var stream = logo.OpenReadStream();
+        var header = await IPRO.Utility.UploadedPicture.HeaderAsync(stream);
+        var picture = IPRO.Utility.UploadedPicture.Of(header);
+        if (picture == null) return IPRO.Utility.UploadedPicture.Refusal(header);
+        var replaced = site.LogoUrl;
+        site.LogoUrl = await _blob.UploadAsync(stream, IPRO.Utility.UploadedPicture.StoredName(logo.FileName, picture), "agent-logos", picture.ContentType, isPrivate: false);
+        site.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        // Only after the new address is stored, and only when nothing else still uses the old file (as My Website does).
+        if (!string.IsNullOrWhiteSpace(replaced) && replaced != site.LogoUrl && !await BlobReferences.IsReferencedAsync(_db, replaced))
+        {
+            try { await _blob.DeleteAsync(replaced); } catch (Exception) { /* the old file stays; the new logo is in place */ }
+        }
+        return null;
     }
 
     // The step the Dashboard's card resumes at: 1 for a new account that has not begun (the card then says Set up your
@@ -114,6 +201,7 @@ public class SetupController : Controller
         return View(new Screen
         {
             Step = 1, Edition = agent.BusinessType, AiOff = agent.AiDisabled,
+            LogoUrl = await _db.AgentWebsites.AsNoTracking().Where(w => w.AgentUserId == AgentId).Select(w => w.LogoUrl).FirstOrDefaultAsync() ?? string.Empty,
             Form = new FirstPagesController.AnswersForm
             {
                 Profession = earlier.Profession.Length > 0 ? earlier.Profession : agent.Profession,
@@ -124,7 +212,7 @@ public class SetupController : Controller
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Business(FirstPagesController.AnswersForm form)
+    public async Task<IActionResult> Business(FirstPagesController.AnswersForm form, IFormFile? logo = null)
     {
         var answers = FirstPagesController.Clean(form);
         if (answers.Profession.Length == 0)
@@ -158,6 +246,10 @@ public class SetupController : Controller
             return RedirectToAction(nameof(Index));   // a double-pressed button: the other request made the draft
         }
         if (write) _jobs?.Enqueue<IPRO.Scheduler.FirstPagesJob>(job => job.WriteAsync(draft.Id));
+        // The logo, when one was chosen, is on the website before the look step draws it. A refused file does not hold
+        // the set-up back: the answers are saved, and the finish list offers the logo again.
+        var refused = await StoreLogoAsync(logo);
+        if (refused != null) TempData["Error"] = refused + " Your answers are saved; you can add your logo at the end.";
         return RedirectToAction(nameof(Look));
     }
 
@@ -298,8 +390,43 @@ public class SetupController : Controller
         {
             Step = 4, DesignName = await DesignNameAsync(), SiteAddress = address,
             Used = draft?.Proposal().Count(p => p.Decision == FirstPagesProposedPage.Used) ?? 0,
-            BuilderOn = beta?.Enabled == true && WebsiteBuilderController.BuilderBaseUrl(_configuration) != null
+            BuilderOn = beta?.Enabled == true && WebsiteBuilderController.BuilderBaseUrl(_configuration) != null,
+            LogoUrl = site?.LogoUrl ?? string.Empty,
+            HomePageId = site == null ? 0 : await _db.WebsitePages.AsNoTracking().Where(x => x.AgentWebsiteId == site.Id && x.IsHomePage).Select(x => x.Id).FirstOrDefaultAsync(),
+            Domain = string.IsNullOrWhiteSpace(site?.CustomDomain) ? agent.DomainName ?? string.Empty : site!.CustomDomain,
+            OwnDomain = !string.IsNullOrWhiteSpace(site?.CustomDomain),
+            Todos = await TodosAsync(_db, AgentId)
         });
+    }
+
+    // The logo from the finish list: stored at once, and the list is shown again with it ticked.
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Logo(IFormFile? logo)
+    {
+        if (logo == null || logo.Length == 0) TempData["Error"] = "Choose your logo's file first.";
+        else
+        {
+            var refused = await StoreLogoAsync(logo);
+            if (refused != null) TempData["Error"] = refused;
+            else TempData["Success"] = "Your logo is on your website.";
+        }
+        return RedirectToAction(nameof(Done));
+    }
+
+    // "Hide this" on the Dashboard's Finish card. The list itself stays where it is, under My Website.
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Hide()
+    {
+        var draft = await _db.FirstPagesDrafts.FirstOrDefaultAsync(d => d.AgentUserId == AgentId);
+        if (draft != null && draft.Answers().Setup == SetupSteps.Done)
+        {
+            var answers = draft.Answers();
+            answers.Setup = SetupSteps.Closed;
+            draft.Set(answers);
+            draft.UpdatedAt = DateTime.UtcNow;
+            await _db.SaveChangesAsync();
+        }
+        return Redirect("/portal/Dashboard");
     }
 
     private async Task<string> DesignNameAsync() =>

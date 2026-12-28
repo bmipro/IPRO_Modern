@@ -45,7 +45,7 @@
   @@media (max-width: 1250px) { .design-adjust { grid-template-columns:minmax(0,1fr); } #designControls { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:0 14px; } }
 </style>
 
-<div id="designPage" data-preview="@Url.Action("DesignPreview", "Website")" data-open="@Model.Open" data-family="@Model.FamilyName" data-setup="@(Model.Setup ? "1" : "0")" data-first="@Model.FirstJson">
+<div id="designPage" data-preview="@Url.Action("DesignPreview", "Website")" data-open="@Model.Open" data-family="@Model.FamilyName" data-setup="@(Model.Setup ? "1" : "0")" data-first="@Model.FirstJson" data-writing="@(Model.Writing ? "1" : "0")" data-writing-url="@Url.Action("Writing", "Setup")">
   @if (Model.Setup)
   {
     <h1 class="h3 fw-bold mb-3">Set up your website</h1>
@@ -77,6 +77,14 @@
       <div class="card-body p-4">
         <h2 class="h5 fw-bold mb-1">Your look</h2>
         <p class="text-muted mb-3">@(string.IsNullOrWhiteSpace(Model.FamilyName) ? "Three designs to start from" : $"Three designs for {Model.FamilyName.ToLowerInvariant()}"), each shown on <strong>your own website</strong>. Pick the one you like. Nothing changes until you say so.</p>
+        @if (Model.Writing)
+        {
+          <div id="designWriting" class="alert alert-info border-0 py-2 small" role="status"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>We are writing your pages from your answers. In a moment each design shows your own words.</div>
+        }
+        else if (Model.Written)
+        {
+          <div id="designWriting" class="alert alert-success border-0 py-2 small" role="status">Each design shows the wording written from your answers. Nothing is on your website yet.</div>
+        }
         <div id="designFirst" class="design-first"></div>
         <div class="d-flex flex-wrap gap-2 align-items-center mt-4">
           <button type="button" id="designSeeAll" class="btn btn-outline-primary" aria-expanded="false" aria-controls="designAll"><i class="fas fa-table-cells-large me-1" aria-hidden="true"></i>See all @Model.Count designs</button>

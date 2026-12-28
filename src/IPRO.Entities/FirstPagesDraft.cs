@@ -51,6 +51,8 @@ public static class FirstPagesStatus
 public static class SetupSteps
 {
     public const string Look = "look", Pages = "pages", Done = "done";
+    // 810: the set-up is finished and the adviser hid the Dashboard's Finish card.
+    public const string Closed = "closed";
     public const int Count = 3;
 }
 

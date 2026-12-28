@@ -10,7 +10,7 @@
   <h1 class="h3 fw-bold mb-3">Set up your website</h1>
   <partial name="_SetupSteps" model="1" />
 
-  <form method="post" action="@Url.Action("Business", "Setup")" class="card border-0 shadow-sm">
+  <form method="post" action="@Url.Action("Business", "Setup")" enctype="multipart/form-data" class="card border-0 shadow-sm">
     @Html.AntiForgeryToken()
     <div class="card-body p-4">
       <h2 class="h5 fw-bold mb-1">Your business</h2>
@@ -41,6 +41,34 @@
         <label for="suApart" class="form-label fw-semibold">What sets you apart? <span class="text-muted fw-normal">(optional)</span></label>
         <textarea id="suApart" name="SetsYouApart" class="form-control" rows="2" maxlength="@FirstPagesAnswers.TextMax" placeholder="Such as same-day call-backs, or a licence or award you hold">@Model.Form.SetsYouApart</textarea>
         <div class="form-text">A licence, award or guarantee is only mentioned on your pages if you write it here.</div>
+      </div>
+
+      @* 810 (the owner's local test, 2026-12-28): the logo is asked here, so the designs in the next step already wear it.
+
+         Optional; stored at once (SetupController.StoreLogoAsync). *@
+
+      <div class="mb-4">
+
+        <label for="suLogo" class="form-label fw-semibold">Your logo <span class="text-muted fw-normal">(optional)</span></label>
+
+        <input id="suLogo" type="file" name="logo" class="form-control" accept="image/png,image/jpeg,image/gif,image/webp,.jfif,.jpe" />
+
+        <div class="form-text">PNG, JPG, GIF or WebP, up to 8 MB. Without a logo your business name is shown in its place. You can add it later.</div>
+
+        @if (!string.IsNullOrWhiteSpace(Model.LogoUrl))
+
+        {
+
+          <div class="mt-2 d-flex align-items-center gap-2">
+
+            <img src="@Model.LogoUrl" style="height:42px;max-width:180px;object-fit:contain" alt="Your logo now" />
+
+            <span class="small text-muted">Your logo now. Choose a file only to replace it.</span>
+
+          </div>
+
+        }
+
       </div>
 
       <details class="mb-4" @(more ? "open" : null)>

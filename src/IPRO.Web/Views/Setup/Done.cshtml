@@ -1,45 +1,105 @@
 @model IPRO.Web.Controllers.SetupController.Screen
 @{
-    // 810 (decision 84): the finish. The set-up ends on the result, with one named button for each thing that can come
-    // next; nothing has to be found by scrolling.
-    ViewData["Title"] = "Your website is ready";
+    // 810 (decision 84; reworked after the owner's local test of 2026-12-28: "from the page that says your website is
+    // ready it is not ready", and "if I chose Add my logo ... I would not know how I could come back to this page").
+    // The finish is a short list read from the website itself: what is in place and what is still missing. The logo is
+    // added on this page; the list is also counted on the Dashboard (Finish your website), so leaving loses nothing.
+    var left = Model.Todos.Count(t => !t.Done);
+    var ready = left == 0;
+    ViewData["Title"] = ready ? "Your website is ready" : "Finish your website";
+    Func<string, IPRO.Web.Controllers.SetupController.Todo?> todo = key => Model.Todos.FirstOrDefault(t => t.Key == key);
 }
 <div class="mx-auto" style="max-width:860px">
   <partial name="_SetupSteps" model="4" />
   <div class="card border-0 shadow-sm">
-    <div class="card-body p-4 p-md-5 text-center">
-      <div class="display-5 text-success mb-3" aria-hidden="true"><i class="fas fa-circle-check"></i></div>
-      <h1 class="h2 fw-bold mb-2">Your website is ready</h1>
-      <p class="lead text-muted mb-4">
-        @if (!string.IsNullOrWhiteSpace(Model.DesignName)) { <text>It uses the <strong>@Model.DesignName</strong> design</text> } else { <text>Your design is set</text> }@(Model.Used > 0 ? $", and {Model.Used} of your pages {(Model.Used == 1 ? "has" : "have")} the new wording" : string.Empty).
+    <div class="card-body p-4 p-md-5">
+      <h1 class="h3 fw-bold mb-2">@(ready ? "Your website is ready" : "Your design and your first pages are in place")</h1>
+      <p class="text-muted mb-4">
+        @if (ready)
+        {
+          <text>Everything on this list is done. You can change any of it whenever you like.</text>
+        }
+        else
+        {
+          <text>@left more @(left == 1 ? "thing makes" : "things make") it yours. Do @(left == 1 ? "it" : "them") now or later: this list stays on your Dashboard, under <strong>Finish your website</strong>, until it is done.</text>
+        }
       </p>
-      <div class="d-flex flex-wrap gap-2 justify-content-center mb-4">
+
+      <div class="d-flex flex-wrap gap-2 mb-4">
         @if (!string.IsNullOrWhiteSpace(Model.SiteAddress))
         {
-          <a href="@Model.SiteAddress" target="_blank" rel="noopener" class="btn btn-primary btn-lg"><i class="fas fa-up-right-from-square me-2" aria-hidden="true"></i>See my website</a>
+          <a href="@Model.SiteAddress" target="_blank" rel="noopener" class="btn btn-primary"><i class="fas fa-up-right-from-square me-2" aria-hidden="true"></i>See my website</a>
         }
         @if (Model.BuilderOn)
         {
+          @* The builder opens the website as it is now (startFresh): the set-up has just changed its design and wording,
+             so a draft the builder kept from before is older than the site. That draft stays there, under Versions. *@
           <form method="post" action="/portal/WebsiteBuilder/Open">
             @Html.AntiForgeryToken()
-            <button type="submit" class="btn btn-outline-primary btn-lg"><i class="fas fa-pen-ruler me-2" aria-hidden="true"></i>Edit a page</button>
+            <input type="hidden" name="startFresh" value="true" />
+            <button type="submit" class="btn btn-outline-primary"><i class="fas fa-pen-ruler me-2" aria-hidden="true"></i>Edit my pages</button>
           </form>
         }
         else
         {
-          <a href="/portal/WebsitePages" class="btn btn-outline-primary btn-lg"><i class="fas fa-pen-ruler me-2" aria-hidden="true"></i>Edit a page</a>
+          <a href="/portal/WebsitePages" class="btn btn-outline-primary"><i class="fas fa-pen-ruler me-2" aria-hidden="true"></i>Edit my pages</a>
         }
-        <a href="/portal/Website/Domains" class="btn btn-outline-primary btn-lg"><i class="fas fa-globe me-2" aria-hidden="true"></i>Use my own domain</a>
       </div>
-      <div class="text-start mx-auto" style="max-width:560px">
-        <h2 class="h6 fw-bold">Good next steps, when you have a minute</h2>
-        <ul class="mb-0">
-          <li><a href="/portal/Website">Add your logo</a> under My Website.</li>
-          <li><a href="/portal/WebsitePages">Put your own picture on the Home page's banner</a>.</li>
-          <li><a href="@Url.Action("Design", "Website", new { design = "current" })">Change your colours or font</a>: your design has one home, My Website, Design.</li>
-        </ul>
-      </div>
-      <p class="mt-4 mb-0"><a href="/portal/Dashboard" class="btn btn-link">Go to my Dashboard</a></p>
+
+      <ul class="list-group mb-4" aria-label="What your website has and what it still needs">
+        @foreach (var item in Model.Todos)
+        {
+          <li class="list-group-item py-3" data-todo="@item.Key" data-done="@(item.Done ? "1" : "0")">
+            <div class="d-flex flex-wrap gap-3 align-items-start">
+              <div class="fs-4 @(item.Done ? "text-success" : "text-muted")" aria-hidden="true"><i class="fas @(item.Done ? "fa-circle-check" : "fa-circle")"></i></div>
+              <div class="flex-grow-1" style="min-width:220px">
+                <div class="fw-semibold">@item.Title<span class="visually-hidden">: @(item.Done ? "done" : "still to do")</span>@if (item.Key == "design" && item.Detail.Length > 0) { <span class="fw-normal text-muted">: @item.Detail</span> }</div>
+                @if (item.Key != "design")
+                {
+                  <div class="small text-muted">@item.Detail</div>
+                }
+                @if (item.Key == "logo")
+                {
+                  @if (item.Done)
+                  {
+                    <div class="mt-2"><img src="@Model.LogoUrl" style="height:42px;max-width:180px;object-fit:contain" alt="Your logo" /></div>
+                  }
+                  <form method="post" action="@Url.Action("Logo", "Setup")" enctype="multipart/form-data" class="d-flex flex-wrap gap-2 align-items-end mt-2">
+                    @Html.AntiForgeryToken()
+                    <div>
+                      <label for="doneLogo" class="form-label small fw-semibold mb-1">@(item.Done ? "Replace it" : "Add it here"): PNG, JPG, GIF or WebP, up to 8 MB</label>
+                      <input id="doneLogo" type="file" name="logo" class="form-control form-control-sm" accept="image/png,image/jpeg,image/gif,image/webp,.jfif,.jpe" required />
+                    </div>
+                    <button type="submit" class="btn btn-sm @(item.Done ? "btn-outline-secondary" : "btn-primary")">@(item.Done ? "Replace my logo" : "Add my logo")</button>
+                  </form>
+                }
+              </div>
+              <div>
+                @if (item.Key == "design")
+                {
+                  <a href="@Url.Action("Design", "Website", new { design = "current" })" class="btn btn-sm btn-outline-secondary">Change colours or font</a>
+                }
+                else if (item.Key == "banner" && Model.HomePageId > 0)
+                {
+                  <a href="/portal/WebsitePages/Edit/@Model.HomePageId#image-library" class="btn btn-sm @(item.Done ? "btn-outline-secondary" : "btn-primary")">@(item.Done ? "Change the picture" : "Choose a picture")</a>
+                }
+              </div>
+            </div>
+          </li>
+        }
+        <li class="list-group-item py-3" data-todo="domain">
+          <div class="d-flex flex-wrap gap-3 align-items-start">
+            <div class="fs-4 @(Model.OwnDomain ? "text-success" : "text-muted")" aria-hidden="true"><i class="fas @(Model.OwnDomain ? "fa-circle-check" : "fa-globe")"></i></div>
+            <div class="flex-grow-1" style="min-width:220px">
+              <div class="fw-semibold">Your own domain <span class="fw-normal text-muted">(optional)</span></div>
+              <div class="small text-muted">@(string.IsNullOrWhiteSpace(Model.Domain) ? "Your website has an address from iPro." : $"Your website's address now: {Model.Domain}.")</div>
+            </div>
+            <div><a href="/portal/Website/Domains" class="btn btn-sm btn-outline-secondary">@(Model.OwnDomain ? "Change it" : "Use my own domain")</a></div>
+          </div>
+        </li>
+      </ul>
+
+      <p class="small text-muted mb-0">Opening one of these takes you to its own page. To come back, choose <strong>Finish your website</strong> on your <a href="/portal/Dashboard">Dashboard</a>.</p>
     </div>
   </div>
 </div>

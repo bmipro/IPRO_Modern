@@ -13,6 +13,9 @@ public sealed class WebsiteDesignViewModel
     // 810 (decision 84): the page as step 2 of the guided set-up, and the three designs it shows first.
     public bool Setup { get; init; }
     public string FirstJson { get; init; } = "[]";
+    // 810: the set-up's pages are still being written (the look step then asks until they are), or are written.
+    public bool Writing { get; init; }
+    public bool Written { get; init; }
 }
 
 // My Website's one card for the design: its name, what the drawing is made from, and whether a builder draft is open.

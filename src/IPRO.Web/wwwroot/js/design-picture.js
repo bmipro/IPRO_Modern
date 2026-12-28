@@ -110,12 +110,17 @@
     } else {
       // A white top bar; a wide banner in the design's banner style with a picture at its side; three boxes; and a
       // closing band in the accent.
-      const style = look.heroStyle === "clean" || look.heroStyle === "classic" ? look.heroStyle : "gradient";
-      const banner = style === "clean" ? mix(background, accent, 0.1) : accent;
-      const onBanner = style === "gradient" ? "#ffffff" : inkOn(banner);
-      const fill = style === "gradient" ? `url(#${id})` : banner;
-      const button = style === "clean" ? accent : onBanner;
-      body = `${style === "gradient" ? shade : ""}<rect width="240" height="18" fill="#ffffff"/>
+      // 810: drawn as the layout really draws it. Its banner is dark navy (shading into the design's colour for
+      // "gradient") unless the design asks for "bright" (its own colour) or "light" (a light banner, dark words).
+      const hs = look.heroStyle;
+      const style = hs === "bright" || hs === "light" ? hs : hs === "clean" || hs === "classic" ? "deep" : "gradient";
+      const navy = "#07142f";
+      const banner = style === "bright" ? accent : style === "light" ? mix(background, accent, 0.1) : navy;
+      const onBanner = style === "bright" || style === "light" ? inkOn(banner) : "#ffffff";
+      const night = `<defs><linearGradient id="${id}n" x1="0" y1="0" x2="1" y2="0"><stop offset=".45" stop-color="${navy}"/><stop offset="1" stop-color="${accent}"/></linearGradient></defs>`;
+      const fill = style === "gradient" ? `url(#${id}n)` : banner;
+      const button = style === "light" ? accent : "#ffffff";
+      body = `${style === "gradient" ? night : ""}<rect width="240" height="18" fill="#ffffff"/>
         <rect x="12" y="7" width="34" height="5" rx="2" fill="${accent}"/>${menu}
         <rect y="18" width="240" height="${62 + gap}" fill="${fill}"/>
         <text x="14" y="43" font-size="15" font-weight="700" fill="${onBanner}"${family}>Your business</text>

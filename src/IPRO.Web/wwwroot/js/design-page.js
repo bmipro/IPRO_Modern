@@ -33,6 +33,8 @@
   // 810 (decision 84): the page as step 2 of the guided set-up. Three designs are shown first, each on the adviser's
   // own website; the rest are one click away; the colour and the font are a few ready choices.
   const setup = root.dataset.setup === "1";
+  // In the set-up each view shows the wording written from the adviser's answers (laid over the view only).
+  const draftPart = setup ? "&draft=true" : "";
   let firstKeys = [];
   try { firstKeys = JSON.parse(root.dataset.first || "[]"); } catch { firstKeys = []; }
   const firstBox = document.getElementById("designFirst");
@@ -111,7 +113,7 @@
     const first = firstKeys.map((k) => items.find((i) => i.key === k)).filter(Boolean);
     firstBox.innerHTML = first.map((one) => {
       const now = one.key === current.template;
-      const src = root.dataset.preview + "?choice=" + encodeURIComponent(JSON.stringify(startOf(one)));
+      const src = root.dataset.preview + "?choice=" + encodeURIComponent(JSON.stringify(startOf(one))) + draftPart;
       return `<div class="design-live${now ? " is-current" : ""}">
         <div class="design-live__view" data-design="${escapeHtml(one.key)}"><iframe src="${escapeHtml(src)}" title="Your website in ${escapeHtml(one.name)}" loading="lazy" tabindex="-1" aria-hidden="true"></iframe></div>
         <div class="design-live__body">
@@ -135,7 +137,7 @@
   }
 
   function previewUrl() {
-    return root.dataset.preview + "?choice=" + encodeURIComponent(JSON.stringify(choice));
+    return root.dataset.preview + "?choice=" + encodeURIComponent(JSON.stringify(choice)) + draftPart;
   }
 
   function showPreview() {
@@ -190,7 +192,8 @@
         <input type="number" class="form-control form-control-sm" id="dc-body" data-key="bodySize" data-number="1" min="12" max="24" value="${Number(choice.bodySize)}"></div>
       ${select("dc-buttons", "Buttons", "buttons", [["rounded", "Rounded"], ["square", "Square"], ["pill", "Pill"]])}
       ${select("dc-spacing", "Space between sections", "spacing", [["compact", "Compact"], ["comfortable", "Comfortable"], ["spacious", "Spacious"]])}
-      ${select("dc-hero", "Top banner style", "heroStyle", [["gradient", "Colour gradient"], ["clean", "Clean"], ["classic", "Classic"]])}
+      ${select("dc-hero", "Top banner style", "heroStyle", [["gradient", "Colour gradient"], ["clean", "Clean"], ["classic", "Classic"]]
+        .concat(item.layout !== "classic" && item.layout !== "editorial" ? [["bright", "Bright: your main colour"], ["light", "Light: dark words on a light banner"]] : []))}
       </details>`;
   }
 
@@ -263,6 +266,35 @@
     choice[field.dataset.key] = field.value;
     later();
   });
+
+  // 810: while the pages are being written, ask every few seconds; when they are, draw the views again with them.
+  const writingNote = document.getElementById("designWriting");
+  if (setup && root.dataset.writing === "1" && root.dataset.writingUrl) {
+    let tries = 0;
+    const ask = window.setInterval(() => {
+      fetch(root.dataset.writingUrl, { credentials: "same-origin", cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((answer) => {
+          tries += 1;
+          if (answer && answer.writing && tries > 60) {
+            // Three minutes: stop asking. Step 3 shows the wording when it arrives, or says why it did not.
+            window.clearInterval(ask);
+            if (writingNote) { writingNote.className = "alert alert-secondary border-0 py-2 small"; writingNote.textContent = "Your pages are taking longer than usual. Pick your design and go on; the next step shows them."; }
+            return;
+          }
+          if (!answer || answer.writing) return;
+          window.clearInterval(ask);
+          root.dataset.writing = "0";
+          if (writingNote) {
+            writingNote.className = "alert alert-success border-0 py-2 small";
+            writingNote.textContent = "Your pages are written. Each design now shows your own words. Nothing is on your website yet.";
+          }
+          renderFirst();
+          if (choice) showPreview();
+        })
+        .catch(() => {});
+    }, 3000);
+  }
 
   frame.addEventListener("load", () => { if (frame.src !== "about:blank") status.textContent = "This is your own website in this design. Nothing has changed yet."; });
 
