@@ -32,11 +32,11 @@
         }
         @if (Model.BuilderOn)
         {
-          @* The builder opens the website as it is now (startFresh): the set-up has just changed its design and wording,
-             so a draft the builder kept from before is older than the site. That draft stays there, under Versions. *@
+          @* The same one door as My Website's (WebsiteBuilderController.Open, auto): the set-up has just changed the
+             design and the wording, so the builder opens the website as it is now; older work stays under Versions. *@
           <form method="post" action="/portal/WebsiteBuilder/Open">
             @Html.AntiForgeryToken()
-            <input type="hidden" name="startFresh" value="true" />
+            <input type="hidden" name="auto" value="true" />
             <button type="submit" class="btn btn-outline-primary"><i class="fas fa-pen-ruler me-2" aria-hidden="true"></i>Edit my pages</button>
           </form>
         }

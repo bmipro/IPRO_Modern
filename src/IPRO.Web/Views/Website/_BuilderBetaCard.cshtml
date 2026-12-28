@@ -9,12 +9,12 @@
     var waiting = state.Waiting;
     var draft = state.OpenDraft;
     var adviserPublishes = on && state.Beta?.AdviserPublishes == true;
-    var startAgain = "Start again from your live site? The builder opens your website as it is now. The draft you have is kept there, under Versions."
+    var startAgain = "Start over from your website as it is now? The builder opens your website as it is. What you have in the builder is kept there, under Versions."
         + (waiting != null ? " What you sent and is waiting is withdrawn." : string.Empty);
 }
 <div id="newBuilder" class="card border-0 shadow-sm mb-4">
   <div class="card-header bg-white border-0 pt-4 px-4">
-    <h5 class="fw-bold mb-0"><i class="fas fa-wand-magic-sparkles me-2 text-primary"></i>New website builder <span class="badge bg-warning text-dark align-middle ms-1">Beta</span></h5>
+    <h5 class="fw-bold mb-0"><i class="fas fa-wand-magic-sparkles me-2 text-primary"></i>Edit your pages in the builder <span class="badge bg-warning text-dark align-middle ms-1">Beta</span></h5>
   </div>
   <div class="card-body px-4 pb-4 pt-2">
     @if (on)
@@ -51,64 +51,40 @@
       }
       else
       {
-        @* 612: the draft was made while a package was on the site, and that package was put back since. *@
-        @if (state.PutBackSinceDraft is { } putBackAt)
-        {
-          <div class="alert alert-warning border-0 small mb-3" role="note">Your draft still has the changes you put back on @Model.Day(putBackAt). To start from your website as it is now, use <strong>Start again from my live site</strong>.</div>
-        }
-        @* 810 (the owner's local test, 2026-12-28): the draft is a copy of the website from when it was started. When
-           the website was changed afterwards (a logo added, wording used), the draft has none of it; say so, and offer
-           the website as it is now first. Nothing is lost either way: the draft stays in the builder, under Versions. *@
-        var stale = state.OpenDraft != null && Model.ChangedSinceDraft.Count > 0 && waiting == null;
-        @if (stale)
-        {
-          <div class="alert alert-warning border-0 small mb-3" role="note" data-stale-draft>
-            <strong>Your website has changed since your draft was started:</strong> @string.Join(", ", Model.ChangedSinceDraft.Take(8))@(Model.ChangedSinceDraft.Count > 8 ? " and more" : string.Empty).
-            Your draft does not have these changes. Open your website as it is now to work with them; your draft is kept in the builder, under Versions.
-          </div>
-        }
-        <div class="d-flex flex-wrap gap-2">
-          @if (stale)
+        @* 810 (decision 85, the owner 2026-12-28: "eliminating or combining the two so there is one sequence"). ONE
+           door: Edit my pages. It carries on where the adviser left off, unless the website was changed after that
+           work was started; then it opens the website as it is now (WebsiteBuilderController.Open, auto). The words
+           "draft", "Continue my draft" and "Start again from my live site" are gone from the adviser's way in. *@
+        var leftOff = draft != null;
+        var siteMoved = leftOff && waiting == null && (Model.ChangedSinceDraft.Count > 0 || state.PutBackSinceDraft != null);
+        <div class="d-flex flex-wrap gap-2 align-items-center">
+          <form method="post" action="/portal/WebsiteBuilder/Open">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="auto" value="true" />
+            <button type="submit" class="btn btn-primary"><i class="fas fa-pen-ruler me-1"></i>Edit my pages</button>
+          </form>
+          @if (leftOff && !siteMoved)
           {
             <form method="post" action="/portal/WebsiteBuilder/Open">
               @Html.AntiForgeryToken()
               <input type="hidden" name="startFresh" value="true" />
-              <button type="submit" class="btn btn-primary"><i class="fas fa-pen-ruler me-1"></i>Open my website as it is now</button>
-            </form>
-            <form method="post" action="/portal/WebsiteBuilder/Open">
-              @Html.AntiForgeryToken()
-              <button type="submit" class="btn btn-outline-secondary">Continue my older draft</button>
-            </form>
-          }
-          else if (state.HasDraft)
-          {
-            <form method="post" action="/portal/WebsiteBuilder/Open">
-              @Html.AntiForgeryToken()
-              @* 808: with nothing open to carry on with (what was sent has gone onto the website, or was put back) the builder opens the website as it is now and keeps the earlier draft under Versions, so the button does not promise a draft. *@
-              <button type="submit" class="btn btn-primary"><i class="fas fa-pen-ruler me-1"></i>@(state.OpenDraft != null ? "Continue my draft" : "Open the builder")</button>
-            </form>
-            <form method="post" action="/portal/WebsiteBuilder/Open">
-              @Html.AntiForgeryToken()
-              <input type="hidden" name="startFresh" value="true" />
-              <button type="submit" class="btn btn-outline-primary js-confirm-submit" data-confirm-message="@startAgain">Start again from my live site</button>
-            </form>
-          }
-          else
-          {
-            <form method="post" action="/portal/WebsiteBuilder/Open">
-              @Html.AntiForgeryToken()
-              <button type="submit" class="btn btn-primary"><i class="fas fa-wand-magic-sparkles me-1"></i>Try the new builder (Beta)</button>
+              <button type="submit" class="btn btn-link btn-sm text-muted js-confirm-submit" data-confirm-message="@startAgain">Start over from my website as it is now</button>
             </form>
           }
         </div>
         <ul class="small text-muted mt-3 mb-0 ps-3">
-          @if (draft != null)
+          @if (siteMoved)
           {
-            <li>Your draft was started on @Model.Day(draft.IssuedAt). When it is published, a section you add in the page editor meanwhile is kept, and changes you make there to the sections your draft has are replaced.</li>
+            <li data-site-moved>Your website has changed since you last worked in the builder@(Model.ChangedSinceDraft.Count > 0 ? " (" + string.Join(", ", Model.ChangedSinceDraft.Take(8)) + (Model.ChangedSinceDraft.Count > 8 ? " and more" : string.Empty) + ")" : string.Empty), so the builder opens your website as it is now. What you had there is kept in the builder, under Versions.</li>
           }
+          else if (leftOff)
+          {
+            <li data-left-off>The builder opens where you left off on @Model.Day(draft!.IssuedAt). When you publish from it, a section you add in the page editor meanwhile is kept, and changes you make there to the sections you worked on in the builder are replaced.</li>
+          }
+          <li>Nothing changes on your website until you press Review and publish in the builder.</li>
           <li>The builder is made for a computer. On a phone, use the page editor.</li>
           <li>Your design, colours and fonts are chosen on this page, under Your website's design; the builder shows your pages in it. The menu is set under Header &amp; Menu.</li>
-          <li>A draft you do not open for @Model.KeepDays days is deleted.</li>
+          <li>Work you leave in the builder unopened for @Model.KeepDays days is deleted.</li>
         </ul>
       }
     }
