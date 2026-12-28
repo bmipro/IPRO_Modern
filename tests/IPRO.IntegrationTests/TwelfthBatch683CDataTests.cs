@@ -97,6 +97,9 @@ public class TwelfthBatch683CDataTests
         Assert.Equal(0, await db.WebsiteStarterFormFields.CountAsync(f => f.WebsiteStarterFormId == deletedId));
     }
 
+    // 808: the first three designs and the eighteen put in with the design gallery (decisions 81 to 83).
+    private static readonly int ShippedDesigns = 3 + WebsiteTemplateSeeder.ShippedDesigns808.Count;
+
     [Fact]
     public async Task A_website_template_deleted_or_given_another_key_stays_so_at_the_next_start()
     {
@@ -104,7 +107,7 @@ public class TwelfthBatch683CDataTests
         await using var db = testDb.CreateContext();
         await WebsiteTemplateSeeder.SeedAsync(db);
         db.ChangeTracker.Clear();
-        Assert.Equal(3, await db.WebsiteTemplates.CountAsync());
+        Assert.Equal(ShippedDesigns, await db.WebsiteTemplates.CountAsync());
 
         await db.WebsiteTemplates.Where(t => t.TemplateKey == WebsiteTemplateSeeder.ClassicSidebarTemplateKey)
             .ExecuteUpdateAsync(u => u.SetProperty(t => t.TemplateKey, "classic-sidebar-green"));
@@ -114,7 +117,9 @@ public class TwelfthBatch683CDataTests
         await WebsiteTemplateSeeder.SeedAsync(db);   // the next start-up
         db.ChangeTracker.Clear();
 
-        var keys = (await db.WebsiteTemplates.AsNoTracking().Select(t => t.TemplateKey).ToListAsync()).OrderBy(k => k, StringComparer.Ordinal).ToArray();
+        var all = await db.WebsiteTemplates.AsNoTracking().Select(t => t.TemplateKey).ToListAsync();
+        Assert.Equal(ShippedDesigns - 1, all.Count);
+        var keys = all.Where(k => !WebsiteTemplateSeeder.ShippedDesigns808.Any(d => d.Key == k)).OrderBy(k => k, StringComparer.Ordinal).ToArray();
         Assert.Equal(new[] { "classic-sidebar-green", WebsiteTemplateSeeder.DefaultTemplateKey }, keys);
     }
 
@@ -135,7 +140,7 @@ public class TwelfthBatch683CDataTests
         var recordedForms = await db.SeededItems.CountAsync(s => s.Kind == SeedLedger.Forms);
         Assert.Equal(articleCount, recordedArticles);
         Assert.Equal(formCount, recordedForms);
-        Assert.Equal(3, await db.SeededItems.CountAsync(s => s.Kind == SeedLedger.Templates));
+        Assert.Equal(ShippedDesigns, await db.SeededItems.CountAsync(s => s.Kind == SeedLedger.Templates));
 
         // The database as the release finds it: nothing was ever recorded; one shipped article was deleted since
         // the last start, and one carries the owner's own words.
@@ -154,10 +159,10 @@ public class TwelfthBatch683CDataTests
         Assert.Equal("The owner's own words.", await db.WebsiteStarterArticles.Where(a => a.Title == edited).Select(a => a.Summary).SingleAsync());
         Assert.Equal(articleCount, await db.WebsiteStarterArticles.CountAsync());
         Assert.Equal(formCount, await db.WebsiteStarterForms.CountAsync());
-        Assert.Equal(3, await db.WebsiteTemplates.CountAsync());
+        Assert.Equal(ShippedDesigns, await db.WebsiteTemplates.CountAsync());
         Assert.Equal(recordedArticles, await db.SeededItems.CountAsync(s => s.Kind == SeedLedger.Articles));
         Assert.Equal(recordedForms, await db.SeededItems.CountAsync(s => s.Kind == SeedLedger.Forms));
-        Assert.Equal(3, await db.SeededItems.CountAsync(s => s.Kind == SeedLedger.Templates));
+        Assert.Equal(ShippedDesigns, await db.SeededItems.CountAsync(s => s.Kind == SeedLedger.Templates));
 
         // From then on a deletion stays.
         await db.WebsiteStarterArticles.Where(a => a.Title == missing).ExecuteDeleteAsync();
@@ -240,8 +245,8 @@ public class TwelfthBatch683CDataTests
         Assert.Equal(forms.Count, forms.Distinct().Count());
         Assert.Equal(forms.Count, await db.SeededItems.CountAsync(s => s.Kind == SeedLedger.Forms));
 
-        Assert.Equal(3, await db.WebsiteTemplates.CountAsync());
-        Assert.Equal(3, await db.SeededItems.CountAsync(s => s.Kind == SeedLedger.Templates));
+        Assert.Equal(ShippedDesigns, await db.WebsiteTemplates.CountAsync());
+        Assert.Equal(ShippedDesigns, await db.SeededItems.CountAsync(s => s.Kind == SeedLedger.Templates));
         Assert.Equal(1, await db.WebsiteTemplates.CountAsync(t => t.IsDefault));
 
         // Every record is there once (the table's unique key would have refused a second).
