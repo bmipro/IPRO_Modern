@@ -61,7 +61,8 @@
           {
             <form method="post" action="/portal/WebsiteBuilder/Open">
               @Html.AntiForgeryToken()
-              <button type="submit" class="btn btn-primary"><i class="fas fa-pen-ruler me-1"></i>Continue my draft</button>
+              @* 808: with nothing open to carry on with (what was sent has gone onto the website, or was put back) the builder opens the website as it is now and keeps the earlier draft under Versions, so the button does not promise a draft. *@
+              <button type="submit" class="btn btn-primary"><i class="fas fa-pen-ruler me-1"></i>@(state.OpenDraft != null ? "Continue my draft" : "Open the builder")</button>
             </form>
             <form method="post" action="/portal/WebsiteBuilder/Open">
               @Html.AntiForgeryToken()

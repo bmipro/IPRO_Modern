@@ -12,7 +12,8 @@ public static class WebsiteFontChoices
     public const string ModernUi = "'Segoe UI', Arial, Helvetica, sans-serif";
     public const string TimesNewRoman = "'Times New Roman', Times, serif";
 
-    private static readonly string[] All = { CleanSans, EditorialSerif, ModernUi, TimesNewRoman };
+    // 808: every font iPro offers (IPRO.Entities.SiteFonts): the four a device has, then the ones iPro serves.
+    private static readonly string[] All = IPRO.Entities.SiteFonts.All.Select(f => f.List).ToArray();
 
     // The option to mark chosen for a saved value; "" for none (the list then shows "Match template default").
     public static string Selected(string? saved)

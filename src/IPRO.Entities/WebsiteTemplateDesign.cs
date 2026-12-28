@@ -177,6 +177,21 @@ public class WebsiteTemplateDesign
         return design;
     }
 
+    // 808 (the owner, 2026-12-27: "When I reduce the font size for heading size I dont see it live changing"): Heading
+    // size used to reach the section headings only; the big banner heading kept its own fixed size, and on Classic
+    // and Editorial its own fixed font. The banner heading now grows and shrinks with Heading size (its own size
+    // times this scale: 1 at a design's usual 22, held between 0.7 and 1.5 so a banner never runs off the page), and
+    // when the adviser chose a font of their own the headings take it too (a design's own heading font stays
+    // otherwise). Written into a page's style as it is: numbers, and a font list held to its shape (CssFontList).
+    public const int UsualHeadingSize = 22;
+    public static string HeadingVars(int headingSize, string? chosenFont)
+    {
+        var scale = Math.Clamp((headingSize <= 0 ? UsualHeadingSize : headingSize) / (double)UsualHeadingSize, 0.7, 1.5);
+        var vars = "--heading-scale: " + scale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + ";";
+        if (!string.IsNullOrWhiteSpace(chosenFont)) vars += " --heading-font: " + CssFontList.Safe(chosenFont) + ";";
+        return vars;
+    }
+
     public string ToLayoutJson() => JsonSerializer.Serialize(new
     {
         renderer = Renderer,

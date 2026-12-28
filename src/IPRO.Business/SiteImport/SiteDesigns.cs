@@ -42,15 +42,9 @@ public static class SiteDesigns
     public const int MaxNameLength = 100;
     public const int MaxKeyLength = 80;            // WebsiteTemplate.TemplateKey's own length
 
-    // The fonts an adviser may choose besides a design's own: My Website's Font Family list (WebsiteFontChoices in
-    // IPRO.Web holds the same four; SiteDesigns808Tests keeps the two lists equal).
-    public static readonly IReadOnlyList<(string Name, string List)> Fonts = new[]
-    {
-        ("Clean Sans", "Arial, Helvetica, sans-serif"),
-        ("Editorial Serif", "Georgia, 'Times New Roman', serif"),
-        ("Modern UI", "'Segoe UI', Arial, Helvetica, sans-serif"),
-        ("Times New Roman", "'Times New Roman', Times, serif")
-    };
+    // The fonts an adviser may choose besides a design's own: the one list of SiteFonts (four a device has, and the
+    // open-licence families iPro serves itself).
+    public static readonly IReadOnlyList<(string Name, string List)> Fonts = SiteFonts.All.Select(f => (f.Name, f.List)).ToList();
 
     public static readonly string[] Buttons = { "rounded", "square", "pill" };                 // the builder's words (look.buttons)
     public static readonly string[] Spacings = { "compact", "comfortable", "spacious" };

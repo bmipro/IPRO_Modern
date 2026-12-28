@@ -44,6 +44,8 @@
   @await Html.PartialAsync("_PublicSeoHead", Model)
   <link href="@IPRO.Utility.LocalLibraries.BootstrapCss" rel="stylesheet" />
   <link href="@IPRO.Utility.LocalLibraries.FontAwesomeCss" rel="stylesheet" />
+  @* 808: the file of the site's font, when it is one iPro serves itself (SiteFonts); a device's own font needs none. *@
+  @Html.Raw(IPRO.Entities.SiteFonts.FaceStyle(design.FontFamily))
   <style>
     :root {
       --site-theme: @accent.Fill;
@@ -58,6 +60,7 @@
       --section-space: @sectionSpace;
       --button-radius: @buttonRadius;
       --heading-font-size: @(design.HeadingFontSize)px;
+      @Html.Raw(IPRO.Entities.WebsiteTemplateDesign.HeadingVars(design.HeadingFontSize, website.FontFamilyOverride))
       --body-font-size: @(design.BodyFontSize)px;
     }
     * { box-sizing: border-box; }
@@ -287,7 +290,7 @@
   }
   else if (ViewBag.IsTemplatePreview == true)
   {
-    <div class="template-preview-banner"><i class="fas fa-eye me-2"></i>@(ViewBag.PreviewBanner as string ?? "Template preview using your current pages and content. Nothing has been changed.")</div>
+    <div class="template-preview-banner"><i class="fas fa-eye me-2"></i>@(ViewBag.PreviewBanner as string ?? "Design preview using your current pages and content. Nothing has been changed.")</div>
   }
   else if (ViewBag.IsProspectPreview == true)
   {
