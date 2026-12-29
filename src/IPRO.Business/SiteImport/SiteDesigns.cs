@@ -76,12 +76,46 @@ public static class SiteDesigns
             .Select(d => new SiteDesignOffer(d.Template, d.Own,
                 (family.Length > 0 && d.Own.Families.Contains(family, StringComparer.Ordinal)) ||
                 (business.Length > 0 && string.Equals((d.Template.BusinessType ?? string.Empty).Trim(), business, StringComparison.OrdinalIgnoreCase))))
-            .OrderByDescending(o => o.Recommended)
+            .ToList();
+        // 811 (the owner on staging: "the blueprint and classic navy looks the same and maybe identical"): among the
+        // recommended, a design made for this family first (the family it names first) comes before one that only
+        // also suits it, then by name; and the first three, the ones the set-up shows, differ at a glance.
+        var recommended = FirstThreeDiffer(items.Where(o => o.Recommended)
+            .OrderByDescending(o => family.Length > 0 && o.Own.Families.Count > 0 && string.Equals(o.Own.Families[0], family, StringComparison.Ordinal))
             .ThenBy(o => o.Template.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(o => o.Key, StringComparer.Ordinal)
-            .Take(most)
-            .ToList();
-        return new SiteDesignCatalog { Items = items };
+            .ToList());
+        var rest = items.Where(o => !o.Recommended)
+            .OrderBy(o => o.Template.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(o => o.Key, StringComparer.Ordinal);
+        return new SiteDesignCatalog { Items = recommended.Concat(rest).Take(most).ToList() };
+    }
+
+    // What a design looks like at a glance, before anyone reads its name: the side-column layout, the editorial
+    // layout, or the Modern layout with a dark banner (gradient, clean and classic all draw one in the design's deep
+    // colour), a banner in the design's own colour (bright), or a light one.
+    public static string Glance(WebsiteTemplateDesign design) => design.Renderer switch
+    {
+        "classic-sidebar" => "side",
+        "editorial-visual" => "editorial",
+        _ => design.HeroStyle switch { "bright" => "colour", "light" => "light", _ => "dark" }
+    };
+
+    // The order kept, except that each of the first three is the next design that looks unlike the ones before it
+    // (when there is one).
+    private static List<SiteDesignOffer> FirstThreeDiffer(List<SiteDesignOffer> ordered)
+    {
+        var first = new List<SiteDesignOffer>();
+        var left = ordered.ToList();
+        while (first.Count < 3 && left.Count > 0)
+        {
+            var seen = first.Select(o => Glance(o.Own)).ToHashSet(StringComparer.Ordinal);
+            var next = left.FirstOrDefault(o => !seen.Contains(Glance(o.Own))) ?? left[0];
+            first.Add(next);
+            left.Remove(next);
+        }
+        first.AddRange(left);
+        return first;
     }
 
     // The builder says "rounded" where a template says "soft" (BuilderBeta.Look has always sent it so).

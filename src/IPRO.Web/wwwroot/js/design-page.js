@@ -82,8 +82,11 @@
   function renderGallery() {
     const words = (search && search.value ? search.value : "").trim().toLowerCase();
     const shown = items.filter((i) => matches(i, words));
-    const recommended = shown.filter((i) => i.recommended);
-    const rest = shown.filter((i) => !i.recommended);
+    // 811: in its group the design the website has now comes first (the owner: "shouldnt 'on your website now' be
+    // at the top instead of the middle"); the others keep their order.
+    const nowFirst = (a, b) => (b.key === current.template ? 1 : 0) - (a.key === current.template ? 1 : 0);
+    const recommended = shown.filter((i) => i.recommended).sort(nowFirst);
+    const rest = shown.filter((i) => !i.recommended).sort(nowFirst);
     const family = root.dataset.family || "";
     let html = "";
     if (recommended.length) {

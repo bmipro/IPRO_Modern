@@ -91,6 +91,8 @@
   .modern-page .mp-simple-list { list-style:none; padding:0; margin:24px 0 0; max-width:640px; }
   .modern-page .mp-simple-list li { display:flex; align-items:center; gap:12px; padding:14px 0; border-bottom:1px solid #dce5f1; font-weight:700; }
   .modern-page .mp-simple-list i { color:var(--site-theme); }
+  /* 811: a check list of six or more takes two columns on a wide screen, so it is not one long column down half the page. */
+  @@media (min-width:768px) { .modern-page .mp-simple-list:has(li:nth-child(6)) { max-width:none; column-count:2; column-gap:56px; } .modern-page .mp-simple-list:has(li:nth-child(6)) li { break-inside:avoid; } }
   .modern-page .mp-icon-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:24px; margin-top:30px; text-align:center; }
   .modern-page .mp-icon-grid i { font-size:34px; color:var(--site-theme); margin-bottom:14px; }
   .modern-page .mp-featured-quote { max-width:760px; margin:30px auto 0; text-align:center; font-size:24px; line-height:1.5; color:#17223a; }
