@@ -63,9 +63,10 @@ public class FrontDoorTruth496Tests
         var welcome = register.IndexOf("SignupWelcome.QueueAsync(_db, agent.Id)", StringComparison.Ordinal);
         Assert.True(provision > 0 && welcome > provision, "the site must exist before the email that links to it is sent");
         // A provisioning failure must never cost a sign-up: it is caught and logged.
-        var around = register[(provision - 400)..(provision + 600)];
-        Assert.Contains("try", around);
-        Assert.Contains("catch (Exception", around);
+        // 811: the same try also gives a new account the builder where it is on for everyone, so the catch is looked
+        // for between the provisioning and the welcome, not within a fixed number of characters.
+        Assert.Contains("try", register[(provision - 400)..provision]);
+        Assert.Contains("catch (Exception", register[provision..welcome]);
 
         Assert.Contains("WebsiteProvisioning.EnsurePublishedAsync(", File.ReadAllText(FindRepoFile(@"src\IPRO.Web\Controllers\WebsiteController.cs")));
     }
