@@ -259,7 +259,7 @@ public class DesignFixes811Tests
         Assert.Contains("if (/^(https?:)?\\/\\//i.test(href)) {\n          if (!newTab) { a.setAttribute(\"target\", \"_blank\"); a.setAttribute(\"rel\", \"noopener\"); }\n          return;\n        }", links);
         // A link from the site's root that is not one of its pages goes nowhere.
         Assert.Contains("if (!id) {", links);
-        Assert.Contains("if (!newTab) e.preventDefault();\n          return;\n        }", links);
+        Assert.Contains("if (inDesign && !newTab) e.preventDefault();\n          return;\n        }", links);
         // Email, phone and #anchor links are not touched, and the site's own pages open as before.
         Assert.Contains("if (href.charAt(0) !== \"/\") return;", links);
         Assert.Contains("here.searchParams.set(\"page\", id);", links);
@@ -367,7 +367,9 @@ public class DesignFixes811Tests
         Assert.Equal("Georgia, serif", WebsiteTemplateDesign.HeadingFallbackFont("", Sans, "Georgia, serif"));
         // Every other design: its own font, the newer ones and any made later.
         Assert.Equal(Sans, WebsiteTemplateDesign.HeadingFallbackFont("on-call", Sans, "Georgia, serif"));
-        Assert.Equal(Sans, WebsiteTemplateDesign.HeadingFallbackFont("made-next-year", Sans, "Georgia, serif"));
+        // The second read of the batch: only the designs on the list (the eighteen shipped with 808). A design made in
+        // SuperAdmin, earlier or later, keeps the layout's own heading font, as every such design always has.
+        Assert.Equal("Georgia, serif", WebsiteTemplateDesign.HeadingFallbackFont("made-next-year", Sans, "Georgia, serif"));
         Assert.Equal("Georgia, 'Times New Roman', serif", WebsiteTemplateDesign.HeadingFallbackFont("private-brief", "Georgia, 'Times New Roman', serif", "Georgia, serif"));
         // Nothing but a font list is ever written into the page.
         Assert.Equal(CssFontList.Fallback, WebsiteTemplateDesign.HeadingFallbackFont("on-call", "x; } body { display:none", "Georgia, serif"));

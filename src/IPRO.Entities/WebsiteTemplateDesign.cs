@@ -209,11 +209,20 @@ public class WebsiteTemplateDesign
     // the gallery shows (Clear Sky, On Call and Local Counsel are sans-serif designs and drew Georgia headings).
     // The design's font is held to the shape of a font list (CssFontList), as everything written into a style is.
     public static readonly string[] OriginalDesignKeys = { "modern-professional", "classic-sidebar", "editorial-visual" };
+    // The eighteen designs shipped with 808 (WebsiteTemplateSeeder.ShippedDesigns808; a test keeps the two lists the same).
+    public static readonly string[] OwnHeadingFontKeys =
+    {
+        "trades-bold", "service-blue", "on-call", "craftsman", "blueprint", "fresh-green", "clear-sky", "calm-care", "warm-welcome",
+        "heritage-green", "modern-minimal", "classic-navy", "planning-desk", "evidence-first", "local-counsel", "private-brief", "studio", "gallery"
+    };
 
     public static string HeadingFallbackFont(string? templateKey, string? designFont, string layoutFont)
     {
         var key = (templateKey ?? string.Empty).Trim();
-        if (key.Length == 0 || OriginalDesignKeys.Contains(key, StringComparer.OrdinalIgnoreCase)) return layoutFont;
+        // 811 (the second read of the batch): by the list of designs made with this rule in mind, not "every design
+        // but three". A design SuperAdmin made earlier on the Classic or Editorial layout, in use by a live site,
+        // keeps the headings it has always had.
+        if (key.Length == 0 || !OwnHeadingFontKeys.Contains(key, StringComparer.OrdinalIgnoreCase)) return layoutFont;
         return CssFontList.Safe(designFont);
     }
 

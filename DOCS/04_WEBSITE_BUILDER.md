@@ -13,7 +13,7 @@
 A new account's Dashboard shows one card, **Set up your website**. It takes you from a starter website to your own in
 three steps, about five minutes. You can stop at any step; the card then says **Continue setting up your website:
 step 2 of 3** and takes you back to where you were. The same set-up is under **My Website**, under your design, as
-**Set up my website step by step**, for as long as you have not finished it.
+**Set up my website step by step**, during your account's first 30 days and for as long as you are midway.
 
 1. **Your business.** Give your line of work (the one answer that is needed) and, if you like, your services, the
    area you cover and what sets you apart. **Your logo** can be added here too: it is stored at once, and the designs

@@ -188,9 +188,10 @@ public class SetupFixes811Tests
         await DraftAsync(db, agentId, FirstPagesStatus.Skipped, SetupSteps.Done);
         Assert.Null(await SetupController.FinishCardAsync(db, agentId));
 
-        // Back on iPro's website the finish list is on the Dashboard again (no logo, no banner picture yet).
+        // Back on iPro's website the finish list is on the Dashboard again (no logo yet; this site's Home page has no
+        // banner a visitor sees, so the list has no banner line: the second read of the batch).
         await OwnWebsitePreference.ClearAsync(db, agentId);
-        Assert.Equal((2, 4), await SetupController.FinishCardAsync(db, agentId));
+        Assert.Equal((2, 3), await SetupController.FinishCardAsync(db, agentId));
         await DraftAsync(db, agentId, FirstPagesStatus.Skipped, SetupSteps.Pages);
         Assert.Equal(3, await SetupController.ResumeStepAsync(db, agentId, now));
         Assert.Null(await GateAsync(db, agentId));
@@ -435,7 +436,9 @@ public class SetupFixes811Tests
 
         // "Use all pages and finish" takes Home and leaves About as the adviser wrote it, and says so.
         var all = Setup(db, agentId);
-        Assert.Equal("Done", Assert.IsType<RedirectToActionResult>(await all.UseAll()).ActionName);
+        // The second read of the batch: with a page left, Use all does not end the step. The adviser is shown that
+        // page again and decides it; its new wording stays on offer until they do.
+        Assert.Equal("Pages", Assert.IsType<RedirectToActionResult>(await all.UseAll()).ActionName);
         var told = (string)all.TempData["Warning"]!;
         Assert.Contains("Your About page was left as it is", told);
         Assert.Contains("because you changed it after its new wording was written", told);
@@ -443,9 +446,17 @@ public class SetupFixes811Tests
         Assert.Equal("Plumbing for Toronto and the GTA", (await db.WebsiteContentBlocks.AsNoTracking().SingleAsync(b => b.Id == site.HeroId)).Heading);
         Assert.Equal("My own words", (await db.WebsiteContentBlocks.AsNoTracking().SingleAsync(b => b.Id == site.AboutBlockId)).Heading);
         var draft = await RowAsync(db, agentId);
+        Assert.Equal(FirstPagesStatus.Ready, draft.Status);
+        Assert.Equal(SetupSteps.Pages, draft.Answers().Setup);
+        Assert.Equal(FirstPagesProposedPage.Used, draft.Proposal().Single(p => p.PageId == site.HomeId).Decision);
+        Assert.Equal(string.Empty, draft.Proposal().Single(p => p.PageId == site.AboutId).Decision);
+        // Finish then keeps the page as the adviser wrote it.
+        db.ChangeTracker.Clear();
+        Assert.Equal("Done", Assert.IsType<RedirectToActionResult>(await Setup(db, agentId).Finish()).ActionName);
+        db.ChangeTracker.Clear();
+        draft = await RowAsync(db, agentId);
         Assert.Equal(FirstPagesStatus.Done, draft.Status);
         Assert.Equal(SetupSteps.Done, draft.Answers().Setup);
-        Assert.Equal(FirstPagesProposedPage.Used, draft.Proposal().Single(p => p.PageId == site.HomeId).Decision);
         Assert.Equal(FirstPagesProposedPage.Kept, draft.Proposal().Single(p => p.PageId == site.AboutId).Decision);
 
         // Use this on the page itself still takes the new wording: the warning was in front of the adviser.

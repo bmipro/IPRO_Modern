@@ -110,7 +110,7 @@
       <p class="small mb-4" style="margin-top:-12px"><a href="/portal/Setup/Done"><i class="fas fa-list-check me-1" aria-hidden="true"></i>Your website's finish list (@setupFinish[0] of @setupFinish[1] done)</a></p>
     }
   }
-  else
+  else if (setupResume > 0 || ViewBag.SetupYoung == true)
   {
     <p class="small mb-4" style="margin-top:-12px"><a href="/portal/Setup"><i class="fas fa-wand-magic-sparkles me-1" aria-hidden="true"></i>@(setupResume == 2 || setupResume == 3 ? "Continue setting up my website" : "Set up my website step by step")</a></p>
   }

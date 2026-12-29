@@ -43,8 +43,14 @@
         var path = href.split("#")[0].split("?")[0].replace(/\/+$/, "").toLowerCase() || "/";
         var id = pages[path];
         if (!id) {
-          // Not one of the site's pages: the portal has nothing at that address, so the preview stays where it is.
-          if (!newTab) e.preventDefault();
+          // Not one of the site's pages. An address every host answers (the booking page, /PublicWebsite/...) opens
+          // in a new tab. Anything else is stopped in the Design page's view only, where it would load a portal
+          // address inside the frame; the page preview is a tab of its own and leaves it be, as it always did.
+          if (path.indexOf("/publicwebsite/") === 0) {
+            if (!newTab) { a.setAttribute("target", "_blank"); a.setAttribute("rel", "noopener"); }
+            return;
+          }
+          if (inDesign && !newTab) e.preventDefault();
           return;
         }
         e.preventDefault();

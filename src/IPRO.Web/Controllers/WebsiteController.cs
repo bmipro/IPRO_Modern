@@ -79,6 +79,9 @@ public class WebsiteController : Controller
             ViewBag.SetupFinish = new[] { todos.Count(t => t.Done), todos.Count };
         }
         ViewBag.SetupResume = await SetupController.ResumeStepAsync(_db, AgentId, DateTime.UtcNow);
+        // 811 (the second read): the way into the set-up is for a new account (its first 30 days) and for one left midway,
+        // not a first door for a customer of long standing, whose step 1 would queue a new draft of their pages.
+        ViewBag.SetupYoung = await _db.AgentUsers.AsNoTracking().AnyAsync(a => a.Id == AgentId && a.CreatedAt > DateTime.UtcNow.AddDays(-FirstPagesController.OfferedForDays));
         return View(website);
     }
 

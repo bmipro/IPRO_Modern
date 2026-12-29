@@ -90,7 +90,7 @@ public class SetupController : Controller
             .Where(b => b.IsVisible && b.BlockType == WebsiteBlockTypes.Hero
                 && db.WebsitePages.Any(p => p.Id == b.WebsitePageId && p.AgentWebsiteId == site.Id && p.IsHomePage))
             .OrderBy(b => b.SortOrder).ThenBy(b => b.Id)
-            .Select(b => b.ImageUrl).FirstOrDefaultAsync();
+            .Select(b => b.ImageUrl ?? string.Empty).FirstOrDefaultAsync();   // null only when there is no such banner
         var banner = !string.IsNullOrWhiteSpace(bannerPicture);
         list.Add(new Todo("design", "Your design", site.Template?.Name ?? string.Empty, true));
         // 811: with no page counted as used, the list cannot tell whose wording the pages carry (an earlier draft's pages
@@ -99,8 +99,13 @@ public class SetupController : Controller
             used > 0 ? $"{used} of your pages have the wording written from your answers." : "Your first pages are in place. You can change any of it.", true));
         list.Add(new Todo("logo", "Your logo",
             string.IsNullOrWhiteSpace(site.LogoUrl) ? "Without one, your business name is shown in its place." : "Your logo is on your website.", !string.IsNullOrWhiteSpace(site.LogoUrl)));
-        list.Add(new Todo("banner", "A picture on your Home page",
-            banner ? "Your Home page's banner has a picture." : "The banner at the top of your Home page shows a placeholder until it has a picture.", banner));
+        // 811 (the second read): only when the Home page HAS a banner a visitor sees. With none (hidden or removed)
+        // there is no placeholder to speak of, and a line that could never be ticked kept the list open for good.
+        if (bannerPicture != null)
+        {
+            list.Add(new Todo("banner", "A picture on your Home page",
+                banner ? "Your Home page's banner has a picture." : "The banner at the top of your Home page shows a placeholder until it has a picture.", banner));
+        }
         return list;
     }
 
@@ -428,10 +433,15 @@ public class SetupController : Controller
             _db.ChangeTracker.Clear();
             await FirstPagesController.DecideAsync(_db, AgentId, page.PageId, FirstPagesProposedPage.Used);
         }
-        if (left.Count == 1)
-            TempData["Warning"] = $"Your {left[0]} page was left as it is, because you changed it after its new wording was written. You can change any of it under Pages.";
-        else if (left.Count > 1)
-            TempData["Warning"] = $"Your {string.Join(", ", left.Take(left.Count - 1))} and {left[^1]} pages were left as they are, because you changed them after their new wording was written. You can change any of them under Pages.";
+        // 811 (the second read): with a page left, the step is not ended for the adviser. Finish would mark that page
+        // kept and its new wording would no longer be offered; they are shown it again and decide it themselves.
+        if (left.Count > 0)
+        {
+            TempData["Warning"] = left.Count == 1
+                ? $"Your other pages have their new wording. Your {left[0]} page was left as it is, because you changed it after its new wording was written. It is below: choose for it, or press Finish to keep it as it is."
+                : $"Your other pages have their new wording. Your {string.Join(", ", left.Take(left.Count - 1))} and {left[^1]} pages were left as they are, because you changed them after their new wording was written. They are below: choose for each, or press Finish to keep them as they are.";
+            return RedirectToAction(nameof(Pages));
+        }
         return await FinishAsync();
     }
 
@@ -476,6 +486,10 @@ public class SetupController : Controller
     [HttpGet]
     public async Task<IActionResult> Done()
     {
+        // 811 (the second read): the finish list is for a finished set-up. Anyone else (a typed address, a stale
+        // form) goes to the front door, which knows where they are.
+        var state = (await _db.FirstPagesDrafts.AsNoTracking().FirstOrDefaultAsync(d => d.AgentUserId == AgentId))?.Answers().Setup;
+        if (state is not (SetupSteps.Done or SetupSteps.Closed)) return RedirectToAction(nameof(Index));
         var agent = await _db.AgentUsers.AsNoTracking().FirstAsync(a => a.Id == AgentId);
         var site = await _db.AgentWebsites.AsNoTracking().FirstOrDefaultAsync(w => w.AgentUserId == AgentId);
         var address = string.Empty;

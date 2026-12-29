@@ -112,5 +112,10 @@ public static class TemplatePreviewBuilder
         model.BlogByBlockId = await BlogBuilder.BuildAsync(db, agentUserId, page, 0);
         model.Booking = await BookingBlockBuilder.BuildAsync(db, entitlements, agentUserId, page);
         model.PictureDescriptions = await PictureDescriptions.ForPageAsync(db, model.Website.Id, page);
+        // 667: the Profile's Google review link, as the live page and the page preview use it.
+        model.GoogleReviewLink = page.Blocks.Any(b => b.IsVisible && b.BlockType == WebsiteBlockTypes.Reviews)
+            ? await IPRO.DataAccess.GoogleReviewPreference.WebsiteLinkAsync(db, agentUserId,
+                await db.AgentUsers.AsNoTracking().Where(a => a.Id == agentUserId).Select(a => a.BusinessType).FirstOrDefaultAsync())
+            : null;
     }
 }

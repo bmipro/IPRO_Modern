@@ -91,6 +91,16 @@ public class FirstPagesProposedPage
 public class FirstPagesProposedBlock
 {
     public int BlockId { get; set; }
+    // 811: what the section said when the pages were read for writing, as one short value (Wording). The review
+    // compares it with what the section says now, so only a change of WORDS counts as "changed by hand": the page
+    // editor stamps a section's time for a new picture too. "" in a proposal written before this was kept.
+    public string Was { get; set; } = string.Empty;
+
+    public static string Wording(string? heading, string? subheading, string? body)
+    {
+        var text = (heading ?? string.Empty).Trim() + (char)0x1F + (subheading ?? string.Empty).Trim() + (char)0x1F + (body ?? string.Empty).Replace("\r", string.Empty).Trim();
+        return System.Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..16].ToLowerInvariant();
+    }
     public string Heading { get; set; } = string.Empty;
     public string Subheading { get; set; } = string.Empty;
     public string Body { get; set; } = string.Empty;

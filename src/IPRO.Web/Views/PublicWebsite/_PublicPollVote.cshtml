@@ -48,7 +48,8 @@
           }
         </fieldset>
       }
-      <button type="submit" class="btn btn-primary" lang="@IPRO.Web.Infrastructure.SiteLanguageMarkup.English(ViewData)">Vote</button>
+      @* 811: off in a preview (the Design page's live view now draws this section; a vote there was a real vote). *@
+      <button type="submit" class="btn btn-primary" lang="@IPRO.Web.Infrastructure.SiteLanguageMarkup.English(ViewData)" disabled="@(ViewBag.IsTemplatePreview == true || ViewBag.IsUnsavedPreview == true || ViewBag.IsProspectPreview == true)">Vote</button>
     </form>
   }
   else if (Model.ShowResults && Model.Results != null)

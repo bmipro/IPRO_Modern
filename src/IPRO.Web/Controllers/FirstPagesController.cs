@@ -268,10 +268,27 @@ public class FirstPagesController : Controller
             {
                 // 811: the page editor stamps a section it saves (UpdatedAt); one stamped after the wording was written
                 // was changed by hand since. A proposal from before 811 has no time, and says nothing.
-                ChangedSince = p.Decision.Length == 0 && p.WrittenAt is DateTime written
-                    && p.Blocks.Any(b => now.TryGetValue(b.BlockId, out var block) && block.UpdatedAt > written)
+                ChangedSince = ChangedByHand(p, now)
             })
             .Where(p => p.Blocks.Count > 0).ToList();
+    }
+
+    // 811 (the second read of the batch): by the WORDS. A section whose wording was kept when the pages were read
+    // (FirstPagesProposedBlock.Was) counts when it now says something else; a new picture alone does not, though the
+    // page editor stamps the section's time for it. A proposal without the kept wording goes by the time, as before.
+    public static bool ChangedByHand(FirstPagesProposedPage page, IReadOnlyDictionary<int, WebsiteContentBlock> now)
+    {
+        if (page.Decision.Length > 0) return false;
+        foreach (var proposed in page.Blocks)
+        {
+            if (!now.TryGetValue(proposed.BlockId, out var block)) continue;
+            if (proposed.Was.Length > 0)
+            {
+                if (FirstPagesProposedBlock.Wording(block.Heading, block.Subheading, block.Body) != proposed.Was) return true;
+            }
+            else if (page.WrittenAt is DateTime written && block.UpdatedAt > written) return true;
+        }
+        return false;
     }
 
     private static string Cut(string? typed, int max, bool keepLines = false)

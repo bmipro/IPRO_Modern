@@ -71,7 +71,15 @@ public class FirstPagesJob
             return false;
         }
         await AiDraftAllowance.FinishAsync(_db, agentId, answer.InputTokens, answer.OutputTokens, DateTime.UtcNow, allowance.Day);
-        foreach (var page in proposal) page.WrittenAt = readAt;
+        var read = pages.SelectMany(p => p.Blocks).GroupBy(b => b.Id).ToDictionary(g => g.Key, g => g.First());
+        foreach (var page in proposal)
+        {
+            page.WrittenAt = readAt;
+            foreach (var block in page.Blocks)
+            {
+                if (read.TryGetValue(block.BlockId, out var was)) block.Was = FirstPagesProposedBlock.Wording(was.Heading, was.Subheading, was.Body);
+            }
+        }
         draft.Set(proposal);
         return true;
     }

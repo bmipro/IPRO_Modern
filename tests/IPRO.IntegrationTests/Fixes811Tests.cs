@@ -96,4 +96,89 @@ public class Fixes811Tests
         Assert.Contains("@@media (min-width:768px) { .modern-page .mp-simple-list:has(li:nth-child(6)) { max-width:none; column-count:2; column-gap:56px; }", modern);
         Assert.Contains(".modern-page .mp-simple-list:has(li:nth-child(6)) li { break-inside:avoid; }", modern);
     }
+
+    // ---------------------------------------------------------------- what the second read of the batch found
+
+    // "You changed this page after its new wording was written" goes by the WORDS. The page editor stamps a section's
+    // time for a new picture too, and the product itself sends the adviser to add one while the draft waits.
+    [Fact]
+    public void A_new_picture_is_not_a_page_changed_by_hand_and_new_words_are()
+    {
+        var written = DateTime.UtcNow.AddHours(-1);
+        var page = new FirstPagesProposedPage
+        {
+            PageId = 1, Title = "Home", WrittenAt = written,
+            Blocks = { new FirstPagesProposedBlock { BlockId = 7, Heading = "New", Was = FirstPagesProposedBlock.Wording("Welcome", "To us", "As it was.") } }
+        };
+        WebsiteContentBlock Now(string heading, string body, string picture) => new()
+        {
+            Id = 7, Heading = heading, Subheading = "To us", Body = body, ImageUrl = picture, UpdatedAt = DateTime.UtcNow
+        };
+        Dictionary<int, WebsiteContentBlock> Site(WebsiteContentBlock block) => new() { [7] = block };
+
+        // A picture chosen since: the time moved, the words did not.
+        Assert.False(IPRO.Web.Controllers.FirstPagesController.ChangedByHand(page, Site(Now("Welcome", "As it was.", "/images/stock/open.jpg"))));
+        // A line ending the editor wrote differently is not a change either.
+        Assert.False(IPRO.Web.Controllers.FirstPagesController.ChangedByHand(page, Site(Now("Welcome", "As it was.\r", string.Empty))));
+        // The words changed.
+        Assert.True(IPRO.Web.Controllers.FirstPagesController.ChangedByHand(page, Site(Now("Welcome to Rivers", "As it was.", string.Empty))));
+        Assert.True(IPRO.Web.Controllers.FirstPagesController.ChangedByHand(page, Site(Now("Welcome", "I rewrote this.", string.Empty))));
+        // A page already decided is never flagged; a section that is gone says nothing.
+        page.Decision = FirstPagesProposedPage.Used;
+        Assert.False(IPRO.Web.Controllers.FirstPagesController.ChangedByHand(page, Site(Now("Other", "Other", string.Empty))));
+        page.Decision = string.Empty;
+        Assert.False(IPRO.Web.Controllers.FirstPagesController.ChangedByHand(page, new Dictionary<int, WebsiteContentBlock>()));
+
+        // A proposal written before the wording was kept goes by the time, as it did.
+        page.Blocks[0].Was = string.Empty;
+        Assert.True(IPRO.Web.Controllers.FirstPagesController.ChangedByHand(page, Site(Now("Welcome", "As it was.", string.Empty))));
+        page.WrittenAt = DateTime.UtcNow.AddMinutes(5);
+        Assert.False(IPRO.Web.Controllers.FirstPagesController.ChangedByHand(page, Site(Now("Welcome", "As it was.", string.Empty))));
+
+        // The job keeps the wording it read, and Use all does not end the step over a page it left.
+        Assert.Contains("block.Was = FirstPagesProposedBlock.Wording(was.Heading, was.Subheading, was.Body);", Read("src", "IPRO.Scheduler", "FirstPagesJob.cs"));
+        var setup = Read("src", "IPRO.Web", "Controllers", "SetupController.cs");
+        Assert.Contains("return RedirectToAction(nameof(Pages));", setup);
+        Assert.Contains("It is below: choose for it, or press Finish to keep it as it is.", setup);
+    }
+
+    [Fact]
+    public void Headings_follow_the_design_s_own_font_only_for_the_designs_made_with_that_in_mind()
+    {
+        // The list in IPRO.Entities and the designs the seeder ships are the same eighteen.
+        Assert.Equal(WebsiteTemplateSeeder.ShippedDesigns808.Select(d => d.Key).OrderBy(k => k), WebsiteTemplateDesign.OwnHeadingFontKeys.OrderBy(k => k));
+        const string georgia = "Georgia, serif";
+        const string arial = "Arial, Helvetica, sans-serif";
+        Assert.Equal(arial, WebsiteTemplateDesign.HeadingFallbackFont("clear-sky", arial, georgia));
+        // The three originals, a site with no template, and a design SuperAdmin made earlier keep the layout's own.
+        foreach (var key in WebsiteTemplateDesign.OriginalDesignKeys.Append("").Append("made-in-superadmin-2025"))
+        {
+            Assert.Equal(georgia, WebsiteTemplateDesign.HeadingFallbackFont(key, arial, georgia));
+        }
+        Assert.Equal(georgia, WebsiteTemplateDesign.HeadingFallbackFont(null, arial, georgia));
+    }
+
+    [Fact]
+    public void A_preview_takes_no_vote_keeps_working_links_and_the_finish_list_is_for_a_finished_set_up()
+    {
+        var vote = Read("src", "IPRO.Web", "Views", "PublicWebsite", "_PublicPollVote.cshtml");
+        Assert.Contains("disabled=\"@(ViewBag.IsTemplatePreview == true || ViewBag.IsUnsavedPreview == true || ViewBag.IsProspectPreview == true)\">Vote</button>", vote);
+
+        var links = Read("src", "IPRO.Web", "Views", "PublicWebsite", "_PreviewLinks.cshtml");
+        Assert.Contains("if (path.indexOf(\"/publicwebsite/\") === 0) {", links);
+        Assert.Contains("if (inDesign && !newTab) e.preventDefault();", links);
+
+        var setup = Read("src", "IPRO.Web", "Controllers", "SetupController.cs");
+        Assert.Contains("if (state is not (SetupSteps.Done or SetupSteps.Closed)) return RedirectToAction(nameof(Index));", setup);
+        Assert.Contains("if (bannerPicture != null)", setup);
+        Assert.Contains(".Select(b => b.ImageUrl ?? string.Empty).FirstOrDefaultAsync();", setup);
+
+        // My Website offers the set-up to a new account and to one left midway, not to every account.
+        var index = Read("src", "IPRO.Web", "Views", "Website", "Index.cshtml");
+        Assert.Contains("else if (setupResume > 0 || ViewBag.SetupYoung == true)", index);
+        Assert.Contains("ViewBag.SetupYoung = await _db.AgentUsers.AsNoTracking().AnyAsync(a => a.Id == AgentId && a.CreatedAt > DateTime.UtcNow.AddDays(-FirstPagesController.OfferedForDays));",
+            Read("src", "IPRO.Web", "Controllers", "WebsiteController.cs"));
+
+        Assert.Contains("GoogleReviewLink = page.Blocks.Any(b => b.IsVisible && b.BlockType == WebsiteBlockTypes.Reviews)", Read("src", "IPRO.Web", "Infrastructure", "TemplatePreviewBuilder.cs"));
+    }
 }

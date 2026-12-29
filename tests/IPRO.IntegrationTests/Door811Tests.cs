@@ -206,12 +206,13 @@ public class Door811Tests
         Assert.Contains("if (snapshot.DesignChanged != false)", service);
 
         var card = Read("src", "IPRO.Web", "Views", "Website", "_BuilderBetaCard.cshtml");
-        Assert.Contains("its pages and its logo. A design you have chosen since stays.", card);
-        Assert.DoesNotContain("its pages, its logo and its design", card);
+        // The card promises the design only when the kept copy says it goes back (BuilderBeta.State.PutBackDesign).
+        Assert.Contains("@(state.PutBackDesign ? \"its pages, its logo and its design.\" : \"its pages and its logo. A design you have chosen since stays.\")", card);
+        Assert.Contains("putBackDesign = copy is { StartedAgain: null } && copy.DesignChanged != false;", Read("src", "IPRO.Business", "SiteImport", "BuilderBeta.cs"));
         // What waits for publishing was made from an older copy: the card says so.
         Assert.Contains("@if (waiting != null && Model.ChangedSinceDraft.Count > 0)", card);
         Assert.Contains("data-waiting-older", card);
-        Assert.Contains("drop what you sent, then press Edit my pages.", card);
+        Assert.Contains("press Start over from my website as it is now: what you sent is then withdrawn.", card);
     }
 
     // ---------------------------------------------------------------- decision 86: the builder for everyone

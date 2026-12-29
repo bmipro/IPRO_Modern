@@ -306,6 +306,9 @@ public static class BuilderBeta
     {
         public bool HasDraft { get; init; }
         public DateTime? PutBackSinceDraft { get; init; }
+        // 811: whether putting the previous site back also sets the DESIGN back (the kept copy says the publish
+        // changed it, or is from before 811 and does not say). The card promises the design only then.
+        public bool PutBackDesign { get; init; }
     }
 
     public static async Task<State> StateAsync(IPRODbContext db, AgentWebsite site, DateTime now)
@@ -342,7 +345,14 @@ public static class BuilderBeta
             .OrderByDescending(i => i.ClosedAt)
             .Select(i => i.ClosedAt)
             .FirstOrDefaultAsync();
-        return new State(beta, open, waiting, putBack) { HasDraft = hasDraft, PutBackSinceDraft = putBackSinceDraft };
+        var putBackDesign = false;
+        if (putBack != null)
+        {
+            var kept = await db.WebsiteBuilderImports.AsNoTracking().Where(i => i.Id == putBack.Id).Select(i => i.SnapshotJson).FirstOrDefaultAsync();
+            var copy = string.IsNullOrWhiteSpace(kept) ? null : SiteSnapshot.FromJson(kept);
+            putBackDesign = copy is { StartedAgain: null } && copy.DesignChanged != false;
+        }
+        return new State(beta, open, waiting, putBack) { HasDraft = hasDraft, PutBackSinceDraft = putBackSinceDraft, PutBackDesign = putBackDesign };
     }
 
     // The pages changed on the site since a package went in: what "Put my previous site back" would
