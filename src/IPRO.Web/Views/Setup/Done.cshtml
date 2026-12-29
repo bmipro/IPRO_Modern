@@ -64,7 +64,7 @@
                   {
                     <div class="mt-2"><img src="@Model.LogoUrl" style="height:42px;max-width:180px;object-fit:contain" alt="Your logo" /></div>
                   }
-                  <form method="post" action="@Url.Action("Logo", "Setup")" enctype="multipart/form-data" class="d-flex flex-wrap gap-2 align-items-end mt-2">
+                  <form method="post" action="/portal/Setup/Logo" enctype="multipart/form-data" class="d-flex flex-wrap gap-2 align-items-end mt-2">
                     @Html.AntiForgeryToken()
                     <div>
                       <label for="doneLogo" class="form-label small fw-semibold mb-1">@(item.Done ? "Replace it" : "Add it here"): PNG, JPG, GIF or WebP, up to 8 MB</label>

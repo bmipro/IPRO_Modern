@@ -10,7 +10,7 @@
   <h1 class="h3 fw-bold mb-3">Set up your website</h1>
   <partial name="_SetupSteps" model="1" />
 
-  <form method="post" action="@Url.Action("Business", "Setup")" enctype="multipart/form-data" class="card border-0 shadow-sm">
+  <form method="post" action="/portal/Setup/Business" enctype="multipart/form-data" class="card border-0 shadow-sm">
     @Html.AntiForgeryToken()
     <div class="card-body p-4">
       <h2 class="h5 fw-bold mb-1">Your business</h2>

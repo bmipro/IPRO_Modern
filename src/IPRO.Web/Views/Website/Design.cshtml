@@ -88,7 +88,7 @@
         <div id="designFirst" class="design-first"></div>
         <div class="d-flex flex-wrap gap-2 align-items-center mt-4">
           <button type="button" id="designSeeAll" class="btn btn-outline-primary" aria-expanded="false" aria-controls="designAll"><i class="fas fa-table-cells-large me-1" aria-hidden="true"></i>See all @Model.Count designs</button>
-          <form method="post" action="@Url.Action("KeepLook", "Setup")">
+          <form method="post" action="/portal/Setup/KeepLook">
             @Html.AntiForgeryToken()
             <button type="submit" class="btn btn-link text-muted">Keep the design I have and go on</button>
           </form>
@@ -127,7 +127,7 @@
           <h2 id="designAdjustHeading" class="h5 fw-bold mb-0" tabindex="-1">Your website in <span id="designName"></span></h2>
           <div class="d-flex flex-wrap gap-2">
             <button type="button" id="designBack" class="btn btn-outline-secondary"><i class="fas fa-arrow-left me-1" aria-hidden="true"></i>@(Model.Setup ? "Other designs" : "All designs")</button>
-            <form method="post" action="@Url.Action("DesignApply", "Website")" class="d-inline">
+            <form method="post" action="/portal/Website/DesignApply" class="d-inline">
               @Html.AntiForgeryToken()
               <input type="hidden" name="choice" id="designChoice" value="" />
               @if (Model.Setup) { <input type="hidden" name="setup" value="true" /> }

@@ -16,7 +16,7 @@
       </ol>
       <div class="d-flex flex-wrap gap-2 justify-content-center">
         <a href="@Url.Action("Business", "Setup")" class="btn btn-primary btn-lg px-4"><i class="fas fa-play me-2" aria-hidden="true"></i>Start</a>
-        <form method="post" action="@Url.Action("Later", "Setup")">
+        <form method="post" action="/portal/Setup/Later">
           @Html.AntiForgeryToken()
           <button type="submit" class="btn btn-link text-muted">Not now</button>
         </form>

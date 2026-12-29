@@ -72,12 +72,20 @@ public class PublicSiteKeyboard578Tests : IClassFixture<EdgeFixture>
             $"{design}: Escape did not return focus to the submenu button");
         Assert.Equal("false", await _edge.Edge.EvaluateAsync<string>($"document.querySelector('{toggle}').getAttribute('aria-expanded')"));
 
-        // Opened again and left by Tab: it closes behind the keyboard.
+        // Opened again and left by Tab. A drop-down closes behind the keyboard. In the side column the
+        // sub-menu is part of the column, not a panel over the page: it stays open until its button is
+        // pressed again (the owner, 2026-12-27, TODO 808: "it should be collapsable"), and says so.
         await _edge.Edge.PressAsync("Enter");
         Assert.True(await VisibleAsync(submenu));
         await _edge.Edge.PressAsync("Tab");
         await _edge.Edge.PressAsync("Tab");
-        Assert.False(await VisibleAsync(submenu), $"{design}: the submenu stayed open after focus left it");
+        var sideColumn = design == PublicSitePages.Classic && !topMenu;
+        if (sideColumn)
+        {
+            Assert.True(await VisibleAsync(submenu), $"{design}: the side column's sub-menu closed by itself when focus left it");
+            Assert.Equal("true", await _edge.Edge.EvaluateAsync<string>($"document.querySelector('{toggle}').getAttribute('aria-expanded')"));
+        }
+        else Assert.False(await VisibleAsync(submenu), $"{design}: the submenu stayed open after focus left it");
     }
 
     // WCAG 1.4.13: content that appears on hover can be dismissed. With the mouse resting on Contact, its

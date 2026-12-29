@@ -40,7 +40,7 @@
         <div class="d-flex flex-wrap gap-2">
           @if (waiting.Count > 0)
           {
-            <form method="post" action="@Url.Action("UseAll", "Setup")">
+            <form method="post" action="/portal/Setup/UseAll">
               @Html.AntiForgeryToken()
               <button type="submit" class="btn btn-primary btn-lg"><i class="fas fa-check-double me-2" aria-hidden="true"></i>Use all @(waiting.Count == Model.Pages.Count ? string.Empty : "the remaining ")pages and finish</button>
             </form>
@@ -55,12 +55,12 @@
         <div class="card-header bg-white d-flex justify-content-between align-items-center gap-3 flex-wrap">
           <h3 class="h5 fw-bold mb-0">@sitePage.Proposed.Title</h3>
           <div class="d-flex gap-2">
-            <form method="post" action="@Url.Action("Use", "Setup")">
+            <form method="post" action="/portal/Setup/Use">
               @Html.AntiForgeryToken()
               <input type="hidden" name="pageId" value="@sitePage.Proposed.PageId" />
               <button type="submit" class="btn btn-primary btn-sm">Use this<span class="visually-hidden"> wording on the @sitePage.Proposed.Title page</span></button>
             </form>
-            <form method="post" action="@Url.Action("Keep", "Setup")">
+            <form method="post" action="/portal/Setup/Keep">
               @Html.AntiForgeryToken()
               <input type="hidden" name="pageId" value="@sitePage.Proposed.PageId" />
               <button type="submit" class="btn btn-outline-secondary btn-sm">Keep what I have<span class="visually-hidden"> on the @sitePage.Proposed.Title page</span></button>
@@ -93,7 +93,7 @@
       </section>
     }
 
-    <form method="post" action="@Url.Action("Finish", "Setup")" class="d-flex flex-wrap gap-2 align-items-center">
+    <form method="post" action="/portal/Setup/Finish" class="d-flex flex-wrap gap-2 align-items-center">
       @Html.AntiForgeryToken()
       <button type="submit" class="btn btn-outline-primary"><i class="fas fa-flag-checkered me-1" aria-hidden="true"></i>Finish</button>
       <span class="small text-muted">A page you have not decided keeps the wording it has now.</span>
@@ -117,7 +117,7 @@
           <p class="mb-3">You gave your line of work and no other detail, so there was nothing to write from and your website keeps its starter pages. You can add the detail now, or finish and change the wording yourself under <strong>Pages</strong>.</p>
         }
         <div class="d-flex flex-wrap gap-2">
-          <form method="post" action="@Url.Action("Finish", "Setup")">
+          <form method="post" action="/portal/Setup/Finish">
             @Html.AntiForgeryToken()
             <button type="submit" class="btn btn-primary btn-lg"><i class="fas fa-flag-checkered me-2" aria-hidden="true"></i>Finish</button>
           </form>

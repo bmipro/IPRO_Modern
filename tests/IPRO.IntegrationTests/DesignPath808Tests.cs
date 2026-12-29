@@ -433,7 +433,7 @@ public class DesignPath808Tests
         Assert.Contains("Puts the colours, font and shapes back to the design's own.", page);
         Assert.Contains("Use this design", page);
         Assert.Contains("@Html.AntiForgeryToken()", page);
-        Assert.Contains("action=\"@Url.Action(\"DesignApply\", \"Website\")\"", page);
+        Assert.Contains("action=\"/portal/Website/DesignApply\"", page);
         foreach (var size in new[] { "computer", "tablet", "phone" }) Assert.Contains($"data-width=\"{size}\"", page);
 
         var script = Read("src", "IPRO.Web", "wwwroot", "js", "design-page.js");
