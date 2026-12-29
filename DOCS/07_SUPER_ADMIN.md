@@ -716,6 +716,14 @@ It is switched on one customer at a time, on the agent's **Template Builder** sc
   it instead and they get an email saying it was not published (their draft stays in the builder). On:
   they review it themselves on a short page of their own (each page says what will happen, with a
   **Look**) and publish it.
+
+**The builder for everyone (a server setting).** The app setting `Builder:ForEveryone` is off unless
+a server sets it to `true`. While it is `true`, every customer who has no switch of their own is given
+the builder: a new account at sign-up, everyone else within ten minutes, each of them publishing what
+they send themselves (they can still put their previous site back for 90 days). A switch you have set
+on this screen is never changed by the setting: **Off** for one customer stays off, and a customer
+whose sends you review stays reviewed. Turning the setting off again gives nobody new the builder; it
+takes it from nobody, so switch a customer off here when that is what you want.
 - **Turning it off** ends their sessions: the builder closes at its next check with iPro, within five
   minutes (until then their open editor can still save their draft, but sends nothing). Their website
   is not touched, and their draft stays in the builder; a draft not opened for 90 days is deleted.

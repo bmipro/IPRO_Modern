@@ -459,7 +459,13 @@ public static class BuilderImportService
         var before = SiteSnapshot.Capture(site, rows);
         // The look is kept only by a package that changes it: putting back one that did not must leave alone what the
         // adviser changed in My Website since.
-        if (chosen != null) before.Look = SiteSnapshot.LookSnapshot.Of(site);
+        // 811 (the review of the door): and the DESIGN is the look's first part. The copy says whether this bringing-in
+        // changed the design (a look chosen in the builder, or a design the operator named); only then does a
+        // put-back set the design back, with the colours, font and header that went with it. Before, the design was
+        // always set back and the rest only sometimes: after a later change of design on My Website, a put-back left
+        // the older design wearing the newer colours and font.
+        before.DesignChanged = chosen != null || (templateId.HasValue && templateId.Value != site.TemplateId);
+        if (before.DesignChanged == true) before.Look = SiteSnapshot.LookSnapshot.Of(site);
         import.SnapshotJson = before.ToJson();
 
         var now = DateTime.UtcNow;
@@ -728,8 +734,13 @@ public static class BuilderImportService
         if (snapshot.StartedAgain == null)
         {
             site.LogoUrl = snapshot.LogoUrl;
-            if (await db.WebsiteTemplates.AnyAsync(t => t.Id == snapshot.TemplateId)) site.TemplateId = snapshot.TemplateId;
-            snapshot.Look?.PutBack(site);   // 808: the colours, font, sizes, buttons, spacing, hero and header the site had
+            // 811: the design goes back only when that bringing-in changed it (a copy made before 811 does not say,
+            // and is put back as it always was).
+            if (snapshot.DesignChanged != false)
+            {
+                if (await db.WebsiteTemplates.AnyAsync(t => t.Id == snapshot.TemplateId)) site.TemplateId = snapshot.TemplateId;
+                snapshot.Look?.PutBack(site);   // 808: the colours, font, sizes, buttons, spacing, hero and header the site had
+            }
         }
         else
         {
@@ -985,6 +996,8 @@ public sealed class SiteSnapshot
     // 808: the look the site had, kept only when the package changed it (contract section 2.1). Absent from every
     // other copy, and from every copy made before 808: putting such a one back leaves the look as it is.
     public LookSnapshot? Look { get; set; }
+    // 811: whether the bringing-in this copy was made for changed the site's design. Null in a copy made before 811.
+    public bool? DesignChanged { get; set; }
 
     public sealed class LookSnapshot
     {

@@ -37,6 +37,19 @@ public class SetupController : Controller
         _jobs = jobs;
     }
 
+    // 811: an account that keeps its own website (646) has no iPro website to set up. Every action here sends it to
+    // My Website, which shows that account its own-website page.
+    public override async Task OnActionExecutionAsync(Microsoft.AspNetCore.Mvc.Filters.ActionExecutingContext context,
+        Microsoft.AspNetCore.Mvc.Filters.ActionExecutionDelegate next)
+    {
+        if (await OwnWebsitePreference.IsChosenAsync(_db, AgentId))
+        {
+            context.Result = Redirect("/portal/Website");
+            return;
+        }
+        await next();
+    }
+
     public sealed class Screen
     {
         public int Step { get; set; }                       // 0 welcome, 1 to 3, 4 finished
@@ -53,6 +66,8 @@ public class SetupController : Controller
         public int HomePageId { get; set; }
         public string Domain { get; set; } = string.Empty;       // the address the site answers on now
         public bool OwnDomain { get; set; }
+        // 811: the Dashboard still shows the Finish card for this account (the set-up is done and the card not hidden).
+        public bool OnDashboard { get; set; }
         public List<Todo> Todos { get; set; } = new();
     }
 
@@ -69,12 +84,19 @@ public class SetupController : Controller
         if (site == null) return list;
         var draft = await db.FirstPagesDrafts.AsNoTracking().FirstOrDefaultAsync(d => d.AgentUserId == agentId);
         var used = draft?.Proposal().Count(p => p.Decision == FirstPagesProposedPage.Used) ?? 0;
-        var banner = await db.WebsiteContentBlocks.AsNoTracking()
-            .AnyAsync(b => b.BlockType == WebsiteBlockTypes.Hero && b.ImageUrl != null && b.ImageUrl != ""
-                && db.WebsitePages.Any(p => p.Id == b.WebsitePageId && p.AgentWebsiteId == site.Id && p.IsHomePage));
+        // 811: the banner a visitor sees is the first VISIBLE Hero block of the Home page in its order (as
+        // FirstPagesController.Index reads it). A hidden banner's picture, or a later one's, does not tick the line.
+        var bannerPicture = await db.WebsiteContentBlocks.AsNoTracking()
+            .Where(b => b.IsVisible && b.BlockType == WebsiteBlockTypes.Hero
+                && db.WebsitePages.Any(p => p.Id == b.WebsitePageId && p.AgentWebsiteId == site.Id && p.IsHomePage))
+            .OrderBy(b => b.SortOrder).ThenBy(b => b.Id)
+            .Select(b => b.ImageUrl).FirstOrDefaultAsync();
+        var banner = !string.IsNullOrWhiteSpace(bannerPicture);
         list.Add(new Todo("design", "Your design", site.Template?.Name ?? string.Empty, true));
+        // 811: with no page counted as used, the list cannot tell whose wording the pages carry (an earlier draft's pages
+        // may have been used, or the adviser wrote them by hand), so it no longer says "starter wording".
         list.Add(new Todo("pages", "Your first pages",
-            used > 0 ? $"{used} of your pages have the wording written from your answers." : "Your pages have their starter wording. You can change any of it.", true));
+            used > 0 ? $"{used} of your pages have the wording written from your answers." : "Your first pages are in place. You can change any of it.", true));
         list.Add(new Todo("logo", "Your logo",
             string.IsNullOrWhiteSpace(site.LogoUrl) ? "Without one, your business name is shown in its place." : "Your logo is on your website.", !string.IsNullOrWhiteSpace(site.LogoUrl)));
         list.Add(new Todo("banner", "A picture on your Home page",
@@ -83,9 +105,10 @@ public class SetupController : Controller
     }
 
     // The Dashboard's "Finish your website" card: how many of the list are done, or null when there is no card to show
-    // (the set-up is not finished, everything is done, or the adviser hid it).
+    // (the set-up is not finished, everything is done, the adviser hid it, or the account keeps its own website: 811).
     public static async Task<(int Done, int Count)?> FinishCardAsync(IPRODbContext db, int agentId)
     {
+        if (await OwnWebsitePreference.IsChosenAsync(db, agentId)) return null;
         var draft = await db.FirstPagesDrafts.AsNoTracking().FirstOrDefaultAsync(d => d.AgentUserId == agentId);
         if (draft?.Answers().Setup != SetupSteps.Done) return null;
         var todos = await TodosAsync(db, agentId);
@@ -150,85 +173,124 @@ public class SetupController : Controller
     // website), 2 or 3 for one that left midway, 0 when there is nothing to offer.
     public static async Task<int> ResumeStepAsync(IPRODbContext db, int agentId, DateTime nowUtc)
     {
+        // 811: an account that keeps its own website (646) has no iPro website to set up.
+        if (await OwnWebsitePreference.IsChosenAsync(db, agentId)) return 0;
         var draft = await db.FirstPagesDrafts.AsNoTracking().FirstOrDefaultAsync(d => d.AgentUserId == agentId);
-        if (draft == null) return await FirstPagesController.OfferedAsync(db, agentId, nowUtc) ? 1 : 0;
+        if (draft == null)
+        {
+            // 811: a new account is offered the set-up whether AI is on or off. Steps 1 and 3 say what an account with
+            // AI off gets, and it still chooses its look. (FirstPagesController.OfferedAsync, the older screen's offer,
+            // asks for AI on; with it a new account with AI off never saw the card.)
+            var since = nowUtc.AddDays(-FirstPagesController.OfferedForDays);
+            return await db.AgentUsers.AsNoTracking().AnyAsync(a => a.Id == agentId && a.CreatedAt > since) ? 1 : 0;
+        }
         return draft.Answers().Setup switch { SetupSteps.Look => 2, SetupSteps.Pages => 3, _ => 0 };
     }
 
-    // The set-up moves on: kept with the answers, on the account's one draft row.
+    // 811: FirstPagesController.WritingLimit counts from the draft's UpdatedAt. While the pages are being written
+    // nothing else may move that time, or the wait starts again and a lost job is never called failed.
+    private static void Touch(FirstPagesDraft draft)
+    {
+        if (draft.Status != FirstPagesStatus.Writing) draft.UpdatedAt = DateTime.UtcNow;
+    }
+
+    // The set-up moves on: kept with the answers, on the account's one draft row. 811: only an account in the set-up
+    // (at its look or its pages) is moved; a finished or hidden set-up is never taken back to a step.
     public static async Task MarkAsync(IPRODbContext db, int agentId, string step)
     {
         var draft = await db.FirstPagesDrafts.FirstOrDefaultAsync(d => d.AgentUserId == agentId);
         if (draft == null) return;
         var answers = draft.Answers();
-        if (answers.Setup.Length == 0) return;              // the account is not in the guided set-up
+        if (answers.Setup is not (SetupSteps.Look or SetupSteps.Pages)) return;   // not in the guided set-up, or finished
         answers.Setup = step;
         draft.Set(answers);
-        draft.UpdatedAt = DateTime.UtcNow;
+        Touch(draft);
         await db.SaveChangesAsync();
     }
 
     public static async Task<bool> InSetupAsync(IPRODbContext db, int agentId) =>
         (await db.FirstPagesDrafts.AsNoTracking().FirstOrDefaultAsync(d => d.AgentUserId == agentId))?.Answers().Setup is SetupSteps.Look or SetupSteps.Pages;
 
-    // The front door: the welcome, or straight to the step the adviser left at.
+    // The front door: the welcome, or straight to the step the adviser left at. 811: a set-up that is finished (or
+    // finished and hidden) opens its finish list; the welcome is for an account that has not begun.
     [HttpGet]
     public async Task<IActionResult> Index()
     {
         var draft = await _db.FirstPagesDrafts.AsNoTracking().FirstOrDefaultAsync(d => d.AgentUserId == AgentId);
-        return draft?.Answers().Setup switch
+        switch (draft?.Answers().Setup)
         {
-            SetupSteps.Look => RedirectToAction(nameof(Look)),
-            SetupSteps.Pages => RedirectToAction(nameof(Pages)),
-            _ => View(new Screen { Step = 0 })
-        };
+            case SetupSteps.Look: return RedirectToAction(nameof(Look));
+            case SetupSteps.Pages: return RedirectToAction(nameof(Pages));
+            case SetupSteps.Done:
+            case SetupSteps.Closed: return RedirectToAction(nameof(Done));
+        }
+        var aiOff = await _db.AgentUsers.AsNoTracking().Where(a => a.Id == AgentId).Select(a => a.AiDisabled).FirstOrDefaultAsync();
+        return View(new Screen { Step = 0, AiOff = aiOff });
     }
 
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Later()
     {
         // "Not now": as the first-pages Skip did. The card goes; Write my pages with AI and Design stay under My Website.
-        var draft = await _db.FirstPagesDrafts.FirstOrDefaultAsync(d => d.AgentUserId == AgentId);
-        if (draft == null) _db.FirstPagesDrafts.Add(new FirstPagesDraft { AgentUserId = AgentId, Status = FirstPagesStatus.Skipped });
-        else
+        // 811: only an account that has not begun has anything to put off. One with a draft row is midway, finished,
+        // or was never offered the card: nothing of it is changed (the old code took a finished set-up back to "not
+        // in the set-up", which removed its finish list from the Dashboard).
+        if (!await _db.FirstPagesDrafts.AsNoTracking().AnyAsync(d => d.AgentUserId == AgentId))
         {
-            var answers = draft.Answers();
-            answers.Setup = string.Empty;
-            draft.Set(answers);
-            draft.UpdatedAt = DateTime.UtcNow;
+            _db.FirstPagesDrafts.Add(new FirstPagesDraft { AgentUserId = AgentId, Status = FirstPagesStatus.Skipped });
+            try { await _db.SaveChangesAsync(); } catch (DbUpdateException) { }
         }
-        try { await _db.SaveChangesAsync(); } catch (DbUpdateException) { }
         return Redirect("/portal/Dashboard");
     }
 
     // ---- step 1: Your business
 
-    [HttpGet]
-    public async Task<IActionResult> Business()
+    // 811: a set-up that is finished (or finished and hidden) is not started again by opening or posting step 1.
+    private async Task<bool> FinishedAsync() =>
+        (await _db.FirstPagesDrafts.AsNoTracking().FirstOrDefaultAsync(d => d.AgentUserId == AgentId))?.Answers().Setup is SetupSteps.Done or SetupSteps.Closed;
+
+    // Step 1's screen: the answers given earlier, or (811) the ones just typed when the form is shown again.
+    private async Task<Screen> BusinessScreenAsync(FirstPagesAnswers? typed = null)
     {
         var agent = await _db.AgentUsers.AsNoTracking().FirstAsync(a => a.Id == AgentId);
-        var earlier = (await _db.FirstPagesDrafts.AsNoTracking().FirstOrDefaultAsync(d => d.AgentUserId == AgentId))?.Answers() ?? new FirstPagesAnswers();
-        return View(new Screen
+        var earlier = typed ?? (await _db.FirstPagesDrafts.AsNoTracking().FirstOrDefaultAsync(d => d.AgentUserId == AgentId))?.Answers() ?? new FirstPagesAnswers();
+        return new Screen
         {
             Step = 1, Edition = agent.BusinessType, AiOff = agent.AiDisabled,
             LogoUrl = await _db.AgentWebsites.AsNoTracking().Where(w => w.AgentUserId == AgentId).Select(w => w.LogoUrl).FirstOrDefaultAsync() ?? string.Empty,
             Form = new FirstPagesController.AnswersForm
             {
-                Profession = earlier.Profession.Length > 0 ? earlier.Profession : agent.Profession,
+                // What was just typed is shown as typed, an emptied line of work included.
+                Profession = typed != null || earlier.Profession.Length > 0 ? earlier.Profession : agent.Profession,
                 Services = earlier.Services, Area = earlier.Area, YearsInBusiness = earlier.YearsInBusiness,
                 WhoYouHelp = earlier.WhoYouHelp, SetsYouApart = earlier.SetsYouApart,
             }
-        });
+        };
     }
 
+    [HttpGet]
+    public async Task<IActionResult> Business()
+    {
+        if (await FinishedAsync()) return RedirectToAction(nameof(Done));
+        return View(await BusinessScreenAsync());
+    }
+
+    // 811: a logo far above the 8 MB it may be still reaches the action, which refuses it in a sentence; without these
+    // the server turned the whole request away (above about 28 MB) and the typed answers were lost.
     [HttpPost, ValidateAntiForgeryToken]
+    [RequestSizeLimit(60_000_000)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 60_000_000)]
     public async Task<IActionResult> Business(FirstPagesController.AnswersForm form, IFormFile? logo = null)
     {
+        if (await FinishedAsync()) return RedirectToAction(nameof(Done));
         var answers = FirstPagesController.Clean(form);
         if (answers.Profession.Length == 0)
         {
-            TempData["Error"] = "Tell us your line of work first. It is the one answer the set-up needs.";
-            return RedirectToAction(nameof(Business));
+            // 811: the form is shown again with the other answers as typed (it used to come back empty). Nothing is
+            // stored and the set-up is not started.
+            TempData["Error"] = "Tell us your line of work first. It is the one answer the set-up needs."
+                + (logo is { Length: > 0 } ? " Please choose your logo again." : string.Empty);
+            return View(await BusinessScreenAsync(answers));
         }
         var agent = await _db.AgentUsers.FirstAsync(a => a.Id == AgentId);
         agent.Profession = answers.Profession;
@@ -243,10 +305,10 @@ public class SetupController : Controller
         {
             draft.Status = write ? FirstPagesStatus.Writing : FirstPagesStatus.Skipped;
             draft.Set(new List<FirstPagesProposedPage>());
+            draft.UpdatedAt = DateTime.UtcNow;   // the wait for the pages (WritingLimit) starts here
         }
-        else write = false;
+        else write = false;   // 811: and its UpdatedAt is left alone, so the wait is not started again
         draft.Set(answers);
-        draft.UpdatedAt = DateTime.UtcNow;
         try
         {
             await _db.SaveChangesAsync();
@@ -255,7 +317,22 @@ public class SetupController : Controller
         {
             return RedirectToAction(nameof(Index));   // a double-pressed button: the other request made the draft
         }
-        if (write) _jobs?.Enqueue<IPRO.Scheduler.FirstPagesJob>(job => job.WriteAsync(draft.Id));
+        if (write)
+        {
+            // 811: when the job cannot be queued the draft would stay "Writing" with nobody writing it, and the adviser
+            // met an error page. It is marked failed (step 3 says so and the starter pages stay) and the set-up goes on.
+            try
+            {
+                _jobs?.Enqueue<IPRO.Scheduler.FirstPagesJob>(job => job.WriteAsync(draft.Id));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                HttpContext.RequestServices?.GetService<ILogger<SetupController>>()?.LogError(ex, "The set-up could not queue the first pages for agent {AgentId}", AgentId);
+                draft.Status = FirstPagesStatus.Failed;
+                draft.UpdatedAt = DateTime.UtcNow;
+                await _db.SaveChangesAsync();
+            }
+        }
         // The logo, when one was chosen, is on the website before the look step draws it. A refused file does not hold
         // the set-up back: the answers are saved, and the finish list offers the logo again.
         var refused = await StoreLogoAsync(logo);
@@ -276,6 +353,8 @@ public class SetupController : Controller
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> KeepLook()
     {
+        // 811: only inside the set-up, as WebsiteController.DesignApply asks; the front door sends anyone else on.
+        if (!await InSetupAsync(_db, AgentId)) return RedirectToAction(nameof(Index));
         await MarkAsync(_db, AgentId, SetupSteps.Pages);
         return RedirectToAction(nameof(Pages));
     }
@@ -332,11 +411,27 @@ public class SetupController : Controller
     public async Task<IActionResult> UseAll()
     {
         var draft = await _db.FirstPagesDrafts.AsNoTracking().FirstOrDefaultAsync(d => d.AgentUserId == AgentId && d.Status == FirstPagesStatus.Ready);
+        // 811: a page the adviser changed by hand after its new wording was written is not swept up by "Use all": it
+        // keeps what they wrote (Finish keeps it, as it keeps any page not decided) and they are told which and why.
+        // Use this on the page itself still takes the new wording: there the warning was in front of them.
+        var changed = draft == null
+            ? new HashSet<int>()
+            : (await FirstPagesController.ReviewAsync(_db, AgentId, draft)).Where(p => p.ChangedSince).Select(p => p.Proposed.PageId).ToHashSet();
+        var left = new List<string>();
         foreach (var page in draft?.Proposal().Where(p => p.Decision.Length == 0).ToList() ?? new())
         {
+            if (changed.Contains(page.PageId))
+            {
+                left.Add(page.Title);
+                continue;
+            }
             _db.ChangeTracker.Clear();
             await FirstPagesController.DecideAsync(_db, AgentId, page.PageId, FirstPagesProposedPage.Used);
         }
+        if (left.Count == 1)
+            TempData["Warning"] = $"Your {left[0]} page was left as it is, because you changed it after its new wording was written. You can change any of it under Pages.";
+        else if (left.Count > 1)
+            TempData["Warning"] = $"Your {string.Join(", ", left.Take(left.Count - 1))} and {left[^1]} pages were left as they are, because you changed them after their new wording was written. You can change any of them under Pages.";
         return await FinishAsync();
     }
 
@@ -348,6 +443,8 @@ public class SetupController : Controller
     }
 
     // Finish: a page not decided keeps the wording it has (its proposal is no longer offered), and the set-up is done.
+    // 811: also "Go on without waiting" while the pages are still being written: the set-up is done, the draft is left
+    // to its job, and the pages, when written, wait under My Website, Write my pages with AI.
     [HttpPost, ValidateAntiForgeryToken]
     public Task<IActionResult> Finish() => FinishAsync();
 
@@ -355,7 +452,9 @@ public class SetupController : Controller
     {
         _db.ChangeTracker.Clear();
         var draft = await _db.FirstPagesDrafts.FirstOrDefaultAsync(d => d.AgentUserId == AgentId);
-        if (draft != null)
+        // 811: Finish ends a set-up that is under way. It does not start one for an account that never began, and it
+        // leaves a finished or hidden one as it is (a hidden card stays hidden).
+        if (draft != null && draft.Answers().Setup is SetupSteps.Look or SetupSteps.Pages)
         {
             if (draft.Status == FirstPagesStatus.Ready)
             {
@@ -367,7 +466,7 @@ public class SetupController : Controller
             var answers = draft.Answers();
             answers.Setup = SetupSteps.Done;
             draft.Set(answers);
-            draft.UpdatedAt = DateTime.UtcNow;
+            Touch(draft);
             await _db.SaveChangesAsync();
         }
         return RedirectToAction(nameof(Done));
@@ -405,12 +504,16 @@ public class SetupController : Controller
             HomePageId = site == null ? 0 : await _db.WebsitePages.AsNoTracking().Where(x => x.AgentWebsiteId == site.Id && x.IsHomePage).Select(x => x.Id).FirstOrDefaultAsync(),
             Domain = string.IsNullOrWhiteSpace(site?.CustomDomain) ? agent.DomainName ?? string.Empty : site!.CustomDomain,
             OwnDomain = !string.IsNullOrWhiteSpace(site?.CustomDomain),
+            OnDashboard = draft?.Answers().Setup == SetupSteps.Done,
             Todos = await TodosAsync(_db, AgentId)
         });
     }
 
-    // The logo from the finish list: stored at once, and the list is shown again with it ticked.
+    // The logo from the finish list: stored at once, and the list is shown again with it ticked. 811: the same room
+    // as step 1, so a file that is far too large is refused in a sentence and not by the server.
     [HttpPost, ValidateAntiForgeryToken]
+    [RequestSizeLimit(60_000_000)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 60_000_000)]
     public async Task<IActionResult> Logo(IFormFile? logo)
     {
         if (logo == null || logo.Length == 0) TempData["Error"] = "Choose your logo's file first.";
@@ -423,7 +526,9 @@ public class SetupController : Controller
         return RedirectToAction(nameof(Done));
     }
 
-    // "Hide this" on the Dashboard's Finish card. The list itself stays where it is, under My Website.
+    // "Hide this" on the Dashboard's Finish card. The card goes from the Dashboard for good. The list itself is not
+    // removed: it is still at /portal/Setup/Done, which My Website links to while something on it is left (811), and
+    // the list says so itself.
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Hide()
     {
@@ -433,7 +538,7 @@ public class SetupController : Controller
             var answers = draft.Answers();
             answers.Setup = SetupSteps.Closed;
             draft.Set(answers);
-            draft.UpdatedAt = DateTime.UtcNow;
+            Touch(draft);
             await _db.SaveChangesAsync();
         }
         return Redirect("/portal/Dashboard");

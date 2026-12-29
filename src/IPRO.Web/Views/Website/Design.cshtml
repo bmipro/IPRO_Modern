@@ -45,7 +45,7 @@
   @@media (max-width: 1250px) { .design-adjust { grid-template-columns:minmax(0,1fr); } #designControls { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:0 14px; } }
 </style>
 
-<div id="designPage" data-preview="@Url.Action("DesignPreview", "Website")" data-open="@Model.Open" data-family="@Model.FamilyName" data-setup="@(Model.Setup ? "1" : "0")" data-first="@Model.FirstJson" data-writing="@(Model.Writing ? "1" : "0")" data-writing-url="@Url.Action("Writing", "Setup")">
+<div id="designPage" data-preview="@Url.Action("DesignPreview", "Website")" data-open="@Model.Open" data-family="@Model.FamilyName" data-setup="@(Model.Setup ? "1" : "0")" data-first="@Model.FirstJson" data-writing="@(Model.Writing ? "1" : "0")" data-writing-url="@Url.Action("Writing", "Setup")" data-no-pages="@(Model.NoPublishedPages ? "1" : "0")">
   @if (Model.Setup)
   {
     <h1 class="h3 fw-bold mb-3">Set up your website</h1>
@@ -70,6 +70,11 @@
       <li>2. See your own website in it and make it yours</li>
       <li>3. Use it</li>
     </ol>
+    }
+    @if (Model.DesignWithdrawn)
+    {
+      @* 811: a design iPro withdrew is not in the list below, and "Colours and fonts" has nothing to open. Said once, here. *@
+      <div class="alert alert-info border-0 shadow-sm" role="status"><i class="fas fa-circle-info me-2" aria-hidden="true"></i>The design your website has is no longer offered. Your website keeps it as it is. To change colours or fonts, choose one of these designs.</div>
     }
     @if (Model.Setup)
     {
@@ -137,7 +142,7 @@
         </div>
         <div class="design-adjust">
           <div>
-            @if (Model.Setup)
+            @if (Model.Setup && !Model.NoPublishedPages)
             {
               <p class="mb-2"><strong>This is your own website in this design.</strong> Happy with it? Press <strong>Use this design and go on</strong>.</p>
             }
@@ -158,6 +163,11 @@
                 <button type="button" class="btn btn-outline-secondary" data-width="phone" aria-pressed="false">Phone</button>
               </div>
             </div>
+            @if (Model.NoPublishedPages)
+            {
+              @* 811: the view draws published pages only; with none it is a sample page, and must not be called the adviser's own. *@
+              <div class="alert alert-warning border-0 py-2 small mb-2" role="status">Your website has no published pages yet, so the view below is a sample page in this design, not your own pages. Publish one of <a href="/portal/WebsitePages" class="alert-link">your pages</a> and it shows here.</div>
+            }
             <div class="design-view" data-view="computer">
               <iframe id="designFrame" title="Your own website in this design" src="about:blank"></iframe>
             </div>

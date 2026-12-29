@@ -162,6 +162,18 @@
     .header-sidebar .public-site-header { position: fixed; inset: 0 auto 0 0; width: 240px; overflow-y: auto; border-right: 1px solid #dce4ef; border-bottom: 0; }
     .header-sidebar .public-site-header__inner { width: 100%; min-height: 100%; padding: 28px 18px; flex-direction: column; align-items: stretch; }
     .header-sidebar .public-site-brand { margin: 0 0 24px; }
+    /* 811: three header settings broke the rail, each through a rule above that outweighs the rail's own.
+       A transparent header that also sticks went back into the page's flow (position: sticky); the rail stays
+       fixed. A centred logo made the column a grid of three; the rail stays one column, with the logo where it
+       was. And the phone, email and button were one row that does not wrap, wider than the column; in the rail
+       they stand one under the other and wrap. */
+    .header-sidebar .public-site-header.style-transparent.is-sticky { position: fixed; }
+    .header-sidebar .public-site-header.logo-center .public-site-header__inner { display: flex; }
+    .header-sidebar .public-site-header.logo-center .public-site-brand { margin: 0 0 24px; }
+    .header-sidebar .public-site-header.logo-center .public-site-nav { justify-content: flex-start; }
+    .header-sidebar .public-site-header .public-site-actions { flex-direction: column; align-items: flex-start; min-width: 0; white-space: normal; }
+    .header-sidebar .public-site-header .public-site-action, .header-sidebar .public-site-header .public-site-cta { max-width: 100%; overflow-wrap: anywhere; }
+    .header-sidebar .public-site-header .public-site-cta { padding-top: 6px; padding-bottom: 6px; }
     .header-sidebar .public-site-nav { flex-direction: column; }
     .header-sidebar .public-site-nav__children { position: static; box-shadow: none; }
     /* 578: in the rail a submenu opens below its link. */

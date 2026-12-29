@@ -79,6 +79,10 @@ public class FirstPagesProposedPage
     public int PageId { get; set; }
     public string Title { get; set; } = string.Empty;
     public string Decision { get; set; } = string.Empty;   // "", Used, Kept
+    // 811: when the page was read for this wording (UTC), set by the job that wrote it. A section of the page saved
+    // after this was changed by hand since, and the review warns before Use this replaces it. Null on a proposal
+    // written before 811: nothing is known, and it behaves as it did.
+    public DateTime? WrittenAt { get; set; }
     public List<FirstPagesProposedBlock> Blocks { get; set; } = new();
 
     public const string Used = "Used", Kept = "Kept";

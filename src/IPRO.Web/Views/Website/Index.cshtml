@@ -98,6 +98,22 @@
 @if (ViewBag.DesignCard is IPRO.Web.Models.WebsiteDesignCardViewModel designCard)
 {
   <partial name="_DesignCard" model="designCard" view-data="@(new ViewDataDictionary(ViewData) { ["JustApplied"] = TempData["DesignApplied"] as string, ["OpenHref"] = isStaging ? (stagingPreviewPageId is int designLookPage ? "/portal/WebsitePages/Preview/" + designLookPage : "") : (string.IsNullOrWhiteSpace(liveDomain) ? "" : "https://" + liveDomain) })" />
+  @* 811: one quiet line under the design card: the finish list once the guided set-up is done and something on it is
+     still open, else the way into the set-up (or back into one left midway). Nothing when all of it is done. An
+     account that keeps its own website never reaches this page (WebsiteController.Index shows OwnWebsite). *@
+  var setupFinish = ViewBag.SetupFinish as int[];
+  var setupResume = (ViewBag.SetupResume as int?) ?? 0;
+  if (setupFinish != null && setupFinish.Length == 2)
+  {
+    if (setupFinish[0] < setupFinish[1])
+    {
+      <p class="small mb-4" style="margin-top:-12px"><a href="/portal/Setup/Done"><i class="fas fa-list-check me-1" aria-hidden="true"></i>Your website's finish list (@setupFinish[0] of @setupFinish[1] done)</a></p>
+    }
+  }
+  else
+  {
+    <p class="small mb-4" style="margin-top:-12px"><a href="/portal/Setup"><i class="fas fa-wand-magic-sparkles me-1" aria-hidden="true"></i>@(setupResume == 2 || setupResume == 3 ? "Continue setting up my website" : "Set up my website step by step")</a></p>
+  }
 }
 
 @if (ViewBag.BuilderBeta is IPRO.Web.Models.WebsiteBuilderCardViewModel builderBeta)

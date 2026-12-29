@@ -65,6 +65,14 @@ public class BuilderBetaJob
         var now = DateTime.UtcNow;
         await EraseAsync(now);
 
+        // 811 (decision 86): with Builder:ForEveryone on, an adviser who has no switch of their own is given the
+        // builder (a new account gets its row at sign-up; this catches everyone who was here before the setting).
+        if (BuilderBeta.ForEveryone(_configuration[BuilderBeta.ForEveryoneSetting]))
+        {
+            var given = await BuilderBeta.GiveToEveryoneAsync(_db);
+            if (given > 0) _logger.LogInformation("The builder is on for everyone: {Count} adviser(s) were given it", given);
+        }
+
         var dropped = await BuilderImportService.DropStalePreviewsAsync(_db, _blob, now);
         if (dropped > 0) _logger.LogInformation("Dropped {Count} builder look(s) whose hour was over", dropped);
 

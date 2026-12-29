@@ -33,7 +33,8 @@ public class DashboardController : Controller
         ViewBag.ClientCount     = await _clients.GetCountAsync(agentId);
         ViewBag.NewsletterCount = await NewsletterCountAsync(_db, agentId);
         ViewBag.Website         = await _websites.GetByAgentIdAsync(agentId);
-        ViewBag.OwnWebsite      = await OwnWebsitePreference.GetAsync(_db, agentId);   // 646
+        var ownWebsite = await OwnWebsitePreference.GetAsync(_db, agentId);   // 646
+        ViewBag.OwnWebsite      = ownWebsite;
         // 701 (6): only read. IBillingService's own read applies a due plan change first (a PayPal cancellation), and
         // opening the Dashboard must not start one; the hourly billing job does it.
         ViewBag.Subscription    = await _db.Billings.AsNoTracking()
@@ -45,8 +46,11 @@ public class DashboardController : Controller
         ViewBag.TwoStepOff = TwoStepGate.AccountOf(User) is { } me && await TwoStepStore.FindAsync(_db, me) == null;
         // 730: a new account is offered its first pages; one whose draft is ready is told it waits.
         ViewBag.FirstPagesWaiting = await FirstPagesController.WaitingAsync(_db, agentId);
-        ViewBag.FirstPagesOffered = !(bool)ViewBag.FirstPagesWaiting && await FirstPagesController.OfferedAsync(_db, agentId, DateTime.UtcNow);
+        // 811: not for an account that keeps its own website. The set-up card below is not offered to it either, and
+        // without this the older card would take its place.
+        ViewBag.FirstPagesOffered = ownWebsite == null && !(bool)ViewBag.FirstPagesWaiting && await FirstPagesController.OfferedAsync(_db, agentId, DateTime.UtcNow);
         // 810 (decision 84): the guided set-up's one card: 1 = a new account that has not begun, 2 or 3 = left midway.
+        // 811: 0 for an account that keeps its own website; a new account is offered it with AI on or off.
         ViewBag.SetupStep = await SetupController.ResumeStepAsync(_db, agentId, DateTime.UtcNow);
         // 810: after the set-up, what the new website still lacks (a logo, a banner picture), counted from the site.
         var finish = await SetupController.FinishCardAsync(_db, agentId);

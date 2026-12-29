@@ -47,6 +47,9 @@ public class FirstPagesJob
         var agentId = draft.AgentUserId;
         var agent = await _db.AgentUsers.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId);
         if (agent == null) return false;
+        // 811: the moment the pages are read. Wording saved on a page after this was not seen by the AI, so the review
+        // warns before Use this replaces it (FirstPagesProposedPage.WrittenAt).
+        var readAt = DateTime.UtcNow;
         var pages = await _db.WebsitePages.AsNoTracking().Include(p => p.Blocks)
             .Where(p => _db.AgentWebsites.Any(w => w.Id == p.AgentWebsiteId && w.AgentUserId == agentId))
             .ToListAsync();
@@ -68,6 +71,7 @@ public class FirstPagesJob
             return false;
         }
         await AiDraftAllowance.FinishAsync(_db, agentId, answer.InputTokens, answer.OutputTokens, DateTime.UtcNow, allowance.Day);
+        foreach (var page in proposal) page.WrittenAt = readAt;
         draft.Set(proposal);
         return true;
     }

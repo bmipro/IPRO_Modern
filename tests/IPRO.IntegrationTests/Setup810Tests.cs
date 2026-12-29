@@ -133,8 +133,9 @@ public class Setup810Tests
 
         // Step 1 needs the line of work, and nothing else.
         var missing = Setup(db, agentId);
-        var back = Assert.IsType<RedirectToActionResult>(await missing.Business(new FirstPagesController.AnswersForm { Profession = "  ", Area = "Toronto" }));
-        Assert.Equal("Business", back.ActionName);
+        // 811: the form comes back with what was typed (it used to redirect, and the other answers were lost).
+        var back = Assert.IsType<ViewResult>(await missing.Business(new FirstPagesController.AnswersForm { Profession = "  ", Area = "Toronto" }));
+        Assert.Equal("Toronto", Assert.IsType<SetupController.Screen>(back.Model).Form.Area);
         Assert.Contains("line of work", (string)missing.TempData["Error"]!);
         Assert.False(await db.FirstPagesDrafts.AnyAsync(d => d.AgentUserId == agentId));
 
@@ -510,9 +511,10 @@ public class Setup810Tests
         Assert.Equal(new[] { "trades-bold", "service-blue", "on-call" }, homeTrades);
 
         var css = Read("src", "IPRO.Web", "Views", "PublicWebsite", "_ModernManagedPage.cshtml");
-        Assert.Contains("body.hero-style-bright .modern-page .mp-hero { background:linear-gradient(115deg, rgba(0,0,0,0) 45%, rgba(0,0,0,.16) 100%), var(--site-theme); color:var(--site-theme-on); }", css);
-        Assert.Contains("body.hero-style-light .modern-page .mp-hero { background:var(--site-theme-soft); color:#0c1933; border-bottom:1px solid #e3eaf3; }", css);
-        Assert.Contains("body.hero-style-light .modern-page .mp-hero .mp-button { background:var(--site-theme); color:var(--site-theme-on); }", css);
+        // 811: neither style reaches a full-picture banner, which keeps white words on dark navy.
+        Assert.Contains("body.hero-style-bright .modern-page .mp-hero:not(.layout-full-image) { background:linear-gradient(115deg, rgba(0,0,0,0) 45%, rgba(0,0,0,.16) 100%), var(--site-theme); color:var(--site-theme-on); }", css);
+        Assert.Contains("body.hero-style-light .modern-page .mp-hero:not(.layout-full-image) { background:var(--site-theme-soft); color:#0c1933; border-bottom:1px solid #e3eaf3; }", css);
+        Assert.Contains("body.hero-style-light .modern-page .mp-hero:not(.layout-full-image) .mp-button { background:var(--site-theme); color:var(--site-theme-on); }", css);
         // The small drawings show what the layout really draws.
         var picture = Read("src", "IPRO.Web", "wwwroot", "js", "design-picture.js");
         Assert.Contains("const banner = style === \"bright\" ? accent : style === \"light\" ? mix(background, accent, 0.1) : navy;", picture);

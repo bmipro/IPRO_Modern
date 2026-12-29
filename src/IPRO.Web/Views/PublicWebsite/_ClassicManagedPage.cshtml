@@ -23,6 +23,10 @@
     var sectionChildren = Model.CurrentPage == null
         ? new List<IPRO.Entities.WebsitePage>()
         : Model.Pages.Where(p => p.ParentPageId == Model.CurrentPage.Id && p.IsPublished).OrderBy(p => p.SortOrder).ToList();
+    // 811: the font the headings draw with when the site chose none of its own: Georgia for the three designs iPro
+    // began with (their look since they were made), the design's own font for every other design
+    // (WebsiteTemplateDesign.HeadingFallbackFont). A font list held to its shape, so it is written as it is.
+    var headingFallback = IPRO.Entities.WebsiteTemplateDesign.FromTemplate(Model.Website.Template).HeadingFallback("Georgia, serif");
 }
 <style>
   .classic-managed { width:min(1160px,calc(100% - 32px)); margin:28px auto; border:1px solid var(--line); background:#fff; box-shadow:0 18px 44px rgba(14,33,66,.1); }
@@ -51,7 +55,7 @@
   body.hero-style-clean .classic-managed .cp-hero-mark { color:rgba(23,34,58,.14); }
   body.hero-style-classic .classic-managed .cp-hero-visual { border:2px solid var(--site-theme); }
   .classic-managed .cp-alt { background:var(--site-theme-soft); }
-  .classic-managed .cp-hero h1 { font-size:calc(52px * var(--heading-scale, 1)); line-height:1.05; font-family:var(--site-heading-font, Georgia, serif); color:#17223a; overflow-wrap:break-word; }
+  .classic-managed .cp-hero h1 { font-size:calc(52px * var(--heading-scale, 1)); line-height:1.05; font-family:var(--site-heading-font, @(Html.Raw(headingFallback))); color:#17223a; overflow-wrap:break-word; }
   .classic-managed h2.fw-bold { font-size:var(--heading-font-size, 22px); }
   .classic-managed .cp-kicker { color:var(--site-theme-ink); font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.08em; }
   .classic-managed .cp-copy { color:var(--muted); font-size:var(--body-font-size, 17px); line-height:1.7; max-width:720px; }

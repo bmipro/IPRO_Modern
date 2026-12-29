@@ -561,6 +561,13 @@ public class AccountController : Controller
                 provisioningServices.GetRequiredService<IPRODbContext>(),
                 provisioningServices.GetRequiredService<IPRO.Business.Interfaces.IWebsiteService>(),
                 agent);
+            // 811 (decision 86): where the builder is on for everyone, a new account has it from its first minute, so
+            // the guided set-up's Edit my pages opens the builder (the housekeeping job would give it within ten
+            // minutes; a set-up takes five).
+            if (IPRO.Business.SiteImport.BuilderBeta.ForEveryone(_configuration[IPRO.Business.SiteImport.BuilderBeta.ForEveryoneSetting]))
+            {
+                await IPRO.Business.SiteImport.BuilderBeta.GiveAsync(provisioningServices.GetRequiredService<IPRODbContext>(), agent.Id);
+            }
         }
         catch (Exception ex)
         {

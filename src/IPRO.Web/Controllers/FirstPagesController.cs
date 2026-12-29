@@ -56,7 +56,12 @@ public class FirstPagesController : Controller
         public int? BannerWithoutPicturePageId { get; set; }
     }
 
-    public sealed record ReviewPage(FirstPagesProposedPage Proposed, List<ReviewBlock> Blocks);
+    public sealed record ReviewPage(FirstPagesProposedPage Proposed, List<ReviewBlock> Blocks)
+    {
+        // 811: a section of this page was saved after its new wording was written, so Use this would replace what the
+        // adviser wrote since. Only for a page still waiting, and only when the proposal carries its time.
+        public bool ChangedSince { get; init; }
+    }
     public sealed record ReviewBlock(WebsiteContentBlock Now, FirstPagesProposedBlock Proposed);
 
     public static async Task<bool> OfferedAsync(IPRODbContext db, int agentId, DateTime nowUtc) =>
@@ -259,7 +264,13 @@ public class FirstPagesController : Controller
                 && _db.WebsitePages.Any(p => p.Id == b.WebsitePageId && _db.AgentWebsites.Any(w => w.Id == p.AgentWebsiteId && w.AgentUserId == AgentId)))
             .ToDictionaryAsync(b => b.Id);
         return proposal.Select(p => new ReviewPage(p,
-                p.Blocks.Where(b => now.ContainsKey(b.BlockId)).Select(b => new ReviewBlock(now[b.BlockId], b)).ToList()))
+                p.Blocks.Where(b => now.ContainsKey(b.BlockId)).Select(b => new ReviewBlock(now[b.BlockId], b)).ToList())
+            {
+                // 811: the page editor stamps a section it saves (UpdatedAt); one stamped after the wording was written
+                // was changed by hand since. A proposal from before 811 has no time, and says nothing.
+                ChangedSince = p.Decision.Length == 0 && p.WrittenAt is DateTime written
+                    && p.Blocks.Any(b => now.TryGetValue(b.BlockId, out var block) && block.UpdatedAt > written)
+            })
             .Where(p => p.Blocks.Count > 0).ToList();
     }
 

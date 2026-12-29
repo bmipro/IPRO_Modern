@@ -139,17 +139,34 @@
     });
   }
 
+  // 811: the page of the website the live view is on (0 = Home). The view's own menu moves it (_PreviewLinks puts
+  // the page's number in the frame's address); the next change beside the view used to draw Home again.
+  let shownPage = 0;
+  const previewPath = new URL(root.dataset.preview, window.location.href).pathname.toLowerCase();
+
   function previewUrl() {
-    return root.dataset.preview + "?choice=" + encodeURIComponent(JSON.stringify(choice)) + draftPart;
+    return root.dataset.preview + "?choice=" + encodeURIComponent(JSON.stringify(choice)) + draftPart + (shownPage > 0 ? "&page=" + shownPage : "");
+  }
+
+  // 811: what Use this design posts is the choice as it is NOW. The hidden field used to be written only when the
+  // view was drawn, a moment after a change, so a change followed at once by Use this design posted the old choice.
+  function keepChoice() {
+    choiceField.value = choice ? JSON.stringify(choice) : "";
+  }
+
+  function say(text, problem) {
+    status.textContent = text;
+    status.className = problem ? "small text-danger fw-semibold" : "small text-muted";
   }
 
   function showPreview() {
-    status.textContent = "Drawing your pages...";
+    say("Drawing your pages...", false);
+    keepChoice();
     frame.src = previewUrl();
-    choiceField.value = JSON.stringify(choice);
   }
 
   function later() {
+    keepChoice();
     window.clearTimeout(timer);
     timer = window.setTimeout(showPreview, 300);
   }
@@ -204,6 +221,8 @@
     item = items.find((i) => i.key === key);
     if (!item) return false;
     choice = start || startOf(item);
+    shownPage = 0;
+    keepChoice();
     nameOut.textContent = item.name;
     renderControls();
     gallery.hidden = true;
@@ -262,6 +281,12 @@
     }
     later();
   });
+  // 811: Use this design posts the choice as it stands at that moment (a box that was just left has already said
+  // its value: leaving it comes before the press). With no design open there is nothing to post.
+  choiceField.form.addEventListener("submit", (event) => {
+    if (!choice) { event.preventDefault(); return; }
+    keepChoice();
+  });
   // A colour box says its value while it is dragged; the page follows a moment after the last move.
   controls.addEventListener("input", (event) => {
     const field = event.target.closest('input[type="color"][data-key]');
@@ -299,7 +324,23 @@
     }, 3000);
   }
 
-  frame.addEventListener("load", () => { if (frame.src !== "about:blank") status.textContent = "This is your own website in this design. Nothing has changed yet."; });
+  // 811: what the view holds once it is drawn. A problem (a design withdrawn while this page was open) arrives as a
+  // small page whose sentence carries a mark (WebsiteController.PreviewProblem): the sentence is shown above the
+  // view, not "This is your own website". And the page the view is on is kept for the next change.
+  frame.addEventListener("load", () => {
+    if (frame.getAttribute("src") === "about:blank") return;
+    let problem = "";
+    try {
+      const inside = frame.contentDocument;
+      const mark = inside ? inside.getElementById("designPreviewProblem") : null;
+      if (mark) problem = (mark.textContent || "").trim() || "This design cannot be shown. Choose another design.";
+      const at = new URL(frame.contentWindow.location.href);
+      if (!mark && at.pathname.toLowerCase() === previewPath) shownPage = Math.max(0, parseInt(at.searchParams.get("page") || "0", 10) || 0);
+    } catch { /* a page the browser will not let this one read: nothing to learn from it */ }
+    if (problem) say(problem, true);
+    else if (root.dataset.noPages === "1") say("Your website has no published pages yet. This is a sample page in this design. Nothing has changed yet.", false);
+    else say("This is your own website in this design. Nothing has changed yet.", false);
+  });
 
   document.getElementById("designBack").addEventListener("click", back);
   document.getElementById("designOwn").addEventListener("click", () => {

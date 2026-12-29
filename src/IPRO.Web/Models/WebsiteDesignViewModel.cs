@@ -16,6 +16,10 @@ public sealed class WebsiteDesignViewModel
     // 810: the set-up's pages are still being written (the look step then asks until they are), or are written.
     public bool Writing { get; init; }
     public bool Written { get; init; }
+    // 811: the design the website has is not offered any more (iPro withdrew it): the gallery says so at its top.
+    public bool DesignWithdrawn { get; init; }
+    // 811: the website has no published page, so the live view has none of the adviser's own pages to draw.
+    public bool NoPublishedPages { get; init; }
 }
 
 // My Website's one card for the design: its name, what the drawing is made from, and whether a builder draft is open.
@@ -25,4 +29,6 @@ public sealed class WebsiteDesignCardViewModel
     public string PictureJson { get; init; } = "null";
     public bool DraftOpen { get; init; }
     public int Count { get; init; }
+    // 811: the design is not offered any more. The card then shows its name and says so; there is no drawing of it.
+    public bool Withdrawn { get; init; }
 }

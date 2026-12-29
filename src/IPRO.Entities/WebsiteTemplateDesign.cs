@@ -21,12 +21,16 @@ public class WebsiteTemplateDesign
     // 808 (decision 82): the kinds of business this design is recommended for (DesignFamilies keys). A label and an
     // order in the gallery, never a limit. Empty: recommended to nobody in particular.
     public System.Collections.Generic.List<string> Families { get; set; } = new();
+    // 811: the key of the template this design was read from ("" when it was read from none). Set by FromTemplate
+    // only; it is not part of a design's own data (ToLayoutJson leaves it out).
+    public string TemplateKey { get; private set; } = string.Empty;
 
     public static WebsiteTemplateDesign FromTemplate(WebsiteTemplate? template, AgentDesignOverrides? overrides = null)
     {
         var design = new WebsiteTemplateDesign
         {
-            Renderer = NormalizeRenderer(template?.TemplateKey)
+            Renderer = NormalizeRenderer(template?.TemplateKey),
+            TemplateKey = (template?.TemplateKey ?? string.Empty).Trim()
         };
 
         if (string.IsNullOrWhiteSpace(template?.LayoutJson))
@@ -180,17 +184,41 @@ public class WebsiteTemplateDesign
     // 808 (the owner, 2026-12-27: "When I reduce the font size for heading size I dont see it live changing"): Heading
     // size used to reach the section headings only; the big banner heading kept its own fixed size, and on Classic
     // and Editorial its own fixed font. The banner heading now grows and shrinks with Heading size (its own size
-    // times this scale: 1 at a design's usual 22, held between 0.7 and 1.5 so a banner never runs off the page), and
-    // when the adviser chose a font of their own the headings take it too (a design's own heading font stays
-    // otherwise). Written into a page's style as it is: numbers, and a font list held to its shape (CssFontList).
+    // times this scale: 1 at a design's usual 22), and when the adviser chose a font of their own the headings take
+    // it too (HeadingFallbackFont says what they draw with otherwise). Written into a page's style as it is: numbers,
+    // and a font list held to its shape (CssFontList).
+    // 811: the scale is held between 0.85 and 1.35 (it was 0.7 to 1.5). It is the BANNER heading's alone (the
+    // section headings follow --heading-font-size), and a site that kept a Heading size of 40 had a 96 pixel banner
+    // heading on the Modern layout; at 1.35 the largest is 86.
     public const int UsualHeadingSize = 22;
+    public const double BannerScaleMin = 0.85, BannerScaleMax = 1.35;
+    public static double BannerScale(int headingSize) =>
+        Math.Clamp((headingSize <= 0 ? UsualHeadingSize : headingSize) / (double)UsualHeadingSize, BannerScaleMin, BannerScaleMax);
+
     public static string HeadingVars(int headingSize, string? chosenFont)
     {
-        var scale = Math.Clamp((headingSize <= 0 ? UsualHeadingSize : headingSize) / (double)UsualHeadingSize, 0.7, 1.5);
-        var vars = "--heading-scale: " + scale.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + ";";
+        var vars = "--heading-scale: " + BannerScale(headingSize).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + ";";
         if (!string.IsNullOrWhiteSpace(chosenFont)) vars += " --site-heading-font: " + CssFontList.Safe(chosenFont) + ";";
         return vars;
     }
+
+    // 811: the font a layout's headings draw with when the site chose no font of its own (--site-heading-font is
+    // then not written, and the Classic and Editorial layouts fall back to `layoutFont`, Georgia). For the three
+    // designs iPro began with that is their look since they were made, and it stays exactly as it is; a design read
+    // from no template keeps it too. Every other design's headings follow the design's own font, as its drawing in
+    // the gallery shows (Clear Sky, On Call and Local Counsel are sans-serif designs and drew Georgia headings).
+    // The design's font is held to the shape of a font list (CssFontList), as everything written into a style is.
+    public static readonly string[] OriginalDesignKeys = { "modern-professional", "classic-sidebar", "editorial-visual" };
+
+    public static string HeadingFallbackFont(string? templateKey, string? designFont, string layoutFont)
+    {
+        var key = (templateKey ?? string.Empty).Trim();
+        if (key.Length == 0 || OriginalDesignKeys.Contains(key, StringComparer.OrdinalIgnoreCase)) return layoutFont;
+        return CssFontList.Safe(designFont);
+    }
+
+    // For a design read from its template alone (no site's choices over it): FontFamily is then the design's own.
+    public string HeadingFallback(string layoutFont) => HeadingFallbackFont(TemplateKey, FontFamily, layoutFont);
 
     public string ToLayoutJson() => JsonSerializer.Serialize(new
     {

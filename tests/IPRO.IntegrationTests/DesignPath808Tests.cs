@@ -229,7 +229,9 @@ public class DesignPath808Tests
         var view = Assert.IsType<ViewResult>(await look.DesignPreview(ChoiceJson(choice)));
         Assert.Equal("~/Views/PublicWebsite/Index.cshtml", view.ViewName);
         Assert.Equal(true, (object?)look.ViewBag.IsTemplatePreview);                // noindex, forms switched off
-        Assert.Equal("Your own pages in this design. Nothing on your website has changed.", (string)look.ViewBag.PreviewBanner);
+        // 811: this adviser has no page yet, so the view is a sample page and its banner says so (with a published
+        // page it says "Your own pages in this design", DesignFixes811Tests).
+        Assert.Equal(IPRO.Web.Controllers.WebsiteController.NoPublishedPagesBanner, (string)look.ViewBag.PreviewBanner);
         var shown = Assert.IsType<PublicWebsiteViewModel>(view.Model).Website;
         Assert.Equal(trades.Id, shown.TemplateId);
         Assert.Equal("#0b5cab", shown.ThemeColor);
@@ -241,11 +243,9 @@ public class DesignPath808Tests
         Assert.Equal((was.TemplateId, was.ThemeColor, was.ButtonStyleOverride), (untouched.TemplateId, untouched.ThemeColor, untouched.ButtonStyleOverride));
 
         // What is not a choice iPro offers is refused in a sentence, and reads nothing more.
-        Assert.IsType<BadRequestObjectResult>(await Batch21WebsiteTests.Website(db, agentId).DesignPreview("{ not json"));
-        Assert.IsType<BadRequestObjectResult>(await Batch21WebsiteTests.Website(db, agentId).DesignPreview(null));
-        Assert.IsType<BadRequestObjectResult>(await Batch21WebsiteTests.Website(db, agentId).DesignPreview(ChoiceJson(choice with { Template = "retired-one" })));
-        Assert.IsType<BadRequestObjectResult>(await Batch21WebsiteTests.Website(db, agentId).DesignPreview(ChoiceJson(choice with { Accent = "green" })));
-        Assert.IsType<BadRequestObjectResult>(await Batch21WebsiteTests.Website(db, agentId).DesignPreview(ChoiceJson(choice with { Font = "Comic Sans MS" })));
+        // 811: still a bad request, now a small page whose sentence carries a mark the Design page's script reads.
+        foreach (var refusedChoice in new[] { "{ not json", null, ChoiceJson(choice with { Template = "retired-one" }), ChoiceJson(choice with { Accent = "green" }), ChoiceJson(choice with { Font = "Comic Sans MS" }) })
+            Assert.Equal(400, Assert.IsType<ContentResult>(await Batch21WebsiteTests.Website(db, agentId).DesignPreview(refusedChoice)).StatusCode);
 
         // A refused "Use this design" changes nothing and goes back to the page with the reason.
         db.ChangeTracker.Clear();
@@ -368,9 +368,10 @@ public class DesignPath808Tests
     {
         Assert.Equal("--heading-scale: 1;", WebsiteTemplateDesign.HeadingVars(22, null));
         Assert.Equal("--heading-scale: 1;", WebsiteTemplateDesign.HeadingVars(0, ""));
-        Assert.Equal("--heading-scale: 1.364;", WebsiteTemplateDesign.HeadingVars(30, null));
-        Assert.Equal("--heading-scale: 1.5;", WebsiteTemplateDesign.HeadingVars(40, null));     // held, so a banner never overflows
-        Assert.Equal("--heading-scale: 0.7;", WebsiteTemplateDesign.HeadingVars(14, null));
+        Assert.Equal("--heading-scale: 1.182;", WebsiteTemplateDesign.HeadingVars(26, null));
+        // 811: held between 0.85 and 1.35 (it was 0.7 to 1.5), so a banner heading is never tiny and never runs off the page.
+        Assert.Equal("--heading-scale: 1.35;", WebsiteTemplateDesign.HeadingVars(40, null));
+        Assert.Equal("--heading-scale: 0.85;", WebsiteTemplateDesign.HeadingVars(14, null));
         Assert.Equal("--heading-scale: 1; --site-heading-font: 'Open Sans', Arial, Helvetica, sans-serif;",
             WebsiteTemplateDesign.HeadingVars(22, "'Open Sans', Arial, Helvetica, sans-serif"));
         // Nothing but a font list is ever written into the page.
@@ -382,14 +383,16 @@ public class DesignPath808Tests
                 Read("src", "IPRO.Web", "Views", "PublicWebsite", layout + ".cshtml"));
         Assert.Contains("font-size:calc(64px * var(--heading-scale, 1))", Read("src", "IPRO.Web", "Views", "PublicWebsite", "_ModernManagedPage.cshtml"));
         var classic = Read("src", "IPRO.Web", "Views", "PublicWebsite", "_ClassicManagedPage.cshtml");
-        Assert.Contains(".classic-managed .cp-hero h1 { font-size:calc(52px * var(--heading-scale, 1)); line-height:1.05; font-family:var(--site-heading-font, Georgia, serif);", classic);
+        // 811: what the headings draw with when the site chose no font is decided per design (Georgia for the three
+        // designs iPro began with, the design's own font for the others: WebsiteTemplateDesign.HeadingFallbackFont).
+        Assert.Contains(".classic-managed .cp-hero h1 { font-size:calc(52px * var(--heading-scale, 1)); line-height:1.05; font-family:var(--site-heading-font, @(Html.Raw(headingFallback)));", classic);
         // The owner's walk of 2026-12-27: on a phone the banner picture sat as a thumbnail beside the words.
         Assert.Contains(".classic-managed .cp-hero.layout-image-left,.classic-managed .cp-hero.layout-split{grid-template-columns:1fr}", classic);
         var editorial = Read("src", "IPRO.Web", "Views", "PublicWebsite", "_EditorialManagedPage.cshtml");
-        Assert.Contains("font-family:var(--site-heading-font, Georgia, serif)", editorial);
+        Assert.Contains("font-family:var(--site-heading-font, @(Html.Raw(headingFallback)))", editorial);
         Assert.Contains("font-size:calc(76px * var(--heading-scale, 1))", editorial);
         // The builder is told the same, so its canvas draws the same headings.
-        Assert.Contains("look[\"headingFont\"] = string.IsNullOrWhiteSpace(site.FontFamilyOverride) ? string.Empty : CssFontList.Safe(site.FontFamilyOverride);",
+        Assert.Contains("? WebsiteTemplateDesign.HeadingFallbackFont(site.Template?.TemplateKey, design.FontFamily, string.Empty)",
             Read("src", "IPRO.Business", "SiteImport", "BuilderBeta.cs"));
     }
 

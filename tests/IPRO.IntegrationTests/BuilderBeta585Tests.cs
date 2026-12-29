@@ -478,7 +478,9 @@ public class BuilderBeta585Tests
         Assert.Contains("action=\"/portal/WebsiteBuilder/PutBack\"", putBack);
         Assert.Contains("since October 3, 2026", putBack);
         Assert.Contains("what you changed since on: About, Contact", putBack);
-        Assert.Contains("its pages, its logo and its design", putBack);
+        // 811: the design goes back only when that publish changed it; the card promises pages and logo.
+        Assert.Contains("its pages and its logo. A design you have chosen since stays.", putBack);
+        Assert.DoesNotContain("its pages, its logo and its design", putBack);
         // Decision 68: on at noon UTC on October 3, kept 90 days; the last whole day is January 1.
         Assert.Contains("iPro keeps your previous site for 90 days. You can put it back until <strong>January 1, 2027</strong>", putBack);
 

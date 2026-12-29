@@ -112,6 +112,11 @@ else if (status == FirstPagesStatus.Ready)
         </div>
       </div>
       <div class="card-body">
+        @if (sitePage.ChangedSince)
+        {
+          @* 811: the same warning as step 3 of the guided set-up shows (Views/Setup/Pages.cshtml). *@
+          <div class="alert alert-warning border-0 small mb-3" role="note" data-changed-since><i class="fas fa-triangle-exclamation me-2" aria-hidden="true"></i>You changed this page after its new wording was written. <strong>Use this</strong> replaces what you wrote.</div>
+        }
         @foreach (var block in sitePage.Blocks)
         {
           <div class="row g-3 mb-4 first-pages-pair">

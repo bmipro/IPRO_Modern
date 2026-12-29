@@ -1,3 +1,4 @@
+using IPRO.Business.Interfaces;
 using IPRO.DataAccess;
 using IPRO.Entities;
 using IPRO.Web.Models;
@@ -85,5 +86,31 @@ public static class TemplatePreviewBuilder
             Pages = pages,
             CurrentPage = pages.FirstOrDefault(p => p.IsHomePage) ?? pages.FirstOrDefault()
         };
+    }
+
+    // 811: the sections whose content is read from the account, for the page the view shows: forms, polls, Did You
+    // Know articles, an article's text, blog posts, the booking button, clients' reviews and what the pictures show.
+    // The Design page's live view left them all out, so a page with a form or a poll showed a gap where it is. Each
+    // is read by the builder the portal's page preview and the look at a package use (BuilderImportPreviewBuilder),
+    // for this adviser's own account only, and as the owner sees it (a poll's results are not held back). Nothing is
+    // stored. Called once the page to show is known, so it is separate from BuildAsync.
+    public static async Task FillSectionsAsync(IPRODbContext db, IPackageEntitlementService? entitlements, int agentUserId, PublicWebsiteViewModel model)
+    {
+        var page = model.CurrentPage;
+        if (page == null) return;
+        model.ApprovedTestimonials = page.Blocks.Any(b => b.BlockType == WebsiteBlockTypes.TestimonialForm)
+            ? await db.TestimonialSubmissions.AsNoTracking()
+                .Where(t => t.AgentUserId == agentUserId && t.Status == TestimonialStatus.Approved)
+                .OrderByDescending(t => t.ReviewedAt)
+                .ToListAsync()
+            : new List<TestimonialSubmission>();
+        model.PollResultsByBlockId = await PollResultsBuilder.BuildAsync(db, agentUserId, page, isOwnerPreview: true);
+        model.PollVoteByBlockId = await PollVoteBuilder.BuildAsync(db, agentUserId, page, new HashSet<int>(), isOwnerPreview: true);
+        model.FormsByBlockId = await PublicFormBuilder.BuildAsync(db, agentUserId, page);
+        model.DidYouKnowByBlockId = await DidYouKnowBuilder.BuildAsync(db, agentUserId, page);
+        model.ArticleContentByBlockId = await ArticleContentBuilder.BuildAsync(db, agentUserId, page);
+        model.BlogByBlockId = await BlogBuilder.BuildAsync(db, agentUserId, page, 0);
+        model.Booking = await BookingBlockBuilder.BuildAsync(db, entitlements, agentUserId, page);
+        model.PictureDescriptions = await PictureDescriptions.ForPageAsync(db, model.Website.Id, page);
     }
 }

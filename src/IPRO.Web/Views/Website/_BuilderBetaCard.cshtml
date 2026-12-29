@@ -81,6 +81,11 @@
           {
             <li data-left-off>The builder opens where you left off on @Model.Day(draft!.IssuedAt). When you publish from it, a section you add in the page editor meanwhile is kept, and changes you make there to the sections you worked on in the builder are replaced.</li>
           }
+          @if (waiting != null && Model.ChangedSinceDraft.Count > 0)
+          {
+            @* 811 (the review of the door): what waits was made from an older copy of the website. *@
+            <li data-waiting-older class="text-danger">Your website has changed since you sent that (@(string.Join(", ", Model.ChangedSinceDraft.Take(8)) + (Model.ChangedSinceDraft.Count > 8 ? " and more" : string.Empty))). What you sent does not have those changes, and publishing it would put the older version in their place. To work from your website as it is now, drop what you sent, then press Edit my pages.</li>
+          }
           <li>Nothing changes on your website until you publish from the builder.</li>
           <li>The builder is made for a computer. On a phone, use the page editor.</li>
           <li>Your design, colours and fonts are chosen on this page, under Your website's design; the builder shows your pages in it. The menu is set under Header &amp; Menu.</li>
@@ -93,7 +98,7 @@
     {
       <div class="@(on || waiting != null ? "border-top pt-3 mt-3" : string.Empty)">
         <p class="mb-2">Your website has your changes from the new builder@(state.PutBack.AppliedAt.HasValue ? " since " + Model.Day(state.PutBack.AppliedAt.Value) : string.Empty).</p>
-        <p class="small text-muted mb-2">Putting your previous site back brings back your whole website as it was before them: its pages, its logo and its design.</p>
+        <p class="small text-muted mb-2">Putting your previous site back brings back your website as it was before them: its pages and its logo. A design you have chosen since stays.</p>
         @* Decision 68: the kept copy of the previous site is deleted 90 days after the changes went on. *@
         @if (state.PutBack.AppliedAt is { } wentOn)
         {
@@ -105,7 +110,7 @@
         }
         <form method="post" action="/portal/WebsiteBuilder/PutBack">
           @Html.AntiForgeryToken()
-          <button type="submit" class="btn btn-sm btn-outline-danger js-confirm-submit" data-confirm-message="Put your previous site back? Your website goes back to how it was before your changes from the new builder: its pages, its logo and its design@(Model.ChangedSincePublish.Count > 0 ? ", and what you changed since is lost" : string.Empty).">Put my previous site back</button>
+          <button type="submit" class="btn btn-sm btn-outline-danger js-confirm-submit" data-confirm-message="Put your previous site back? Your website goes back to how it was before your changes from the new builder: its pages and its logo@(Model.ChangedSincePublish.Count > 0 ? ", and what you changed since is lost" : string.Empty).">Put my previous site back</button>
         </form>
       </div>
     }

@@ -212,6 +212,13 @@ Exactly these twelve keys, always all of them.
 - **A design that is the look the site already has** (a control moved and moved back) changes nothing:
   iPro treats it as "not changed", shows no look on its review page and keeps no look for "Put my
   previous site back".
+- **The builder sends "not changed" (iPro TODO 811, 2026-12-29).** The look is chosen in one place,
+  iPro's own Design page, and the builder offers no designs, colours or fonts of its own. Whatever a
+  draft holds (a draft from before that, Undo, a restored version, a copy kept in the browser), the
+  builder's server writes `design` as "not changed" in every return. iPro still reads a filled
+  `design` as this section describes, so a `"0.6"` package made before that is taken as it was.
+  iPro's copy of the previous site says whether a bringing-in changed the design; "Put my previous
+  site back" sets the design, its colours, font and header back only then.
 - **Designs switched off.** iPro can switch the offer off (its setting `Builder:DesignsOff`): new
   sessions then carry no `designs` and `builder-api/look` answers `404`. A session opened before the
   switch still shows designs; a return of it that CHOOSES a design is refused at step 6 with a sentence

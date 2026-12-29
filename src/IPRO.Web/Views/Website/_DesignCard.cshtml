@@ -30,7 +30,10 @@
       </div>
     }
     <div class="design-now">
-      <div class="design-now__picture" data-design-picture="@Model.PictureJson" aria-hidden="true"></div>
+      @if (!Model.Withdrawn)
+      {
+        <div class="design-now__picture" data-design-picture="@Model.PictureJson" aria-hidden="true"></div>
+      }
       <div class="flex-grow-1">
         <div class="h5 fw-bold mb-1">@Model.Name</div>
         <div class="mb-2"><span class="design-now__now">On your website now</span></div>
@@ -38,9 +41,18 @@
         {
           @* 810 (decision 84): the builder no longer chooses the look, so a draft there changes nothing said here. *@
         }
+        @if (Model.Withdrawn)
+        {
+          @* 811: a design iPro no longer offers has no drawing and no colours or fonts of its own to change; the card
+             said neither, and Colours and fonts opened the gallery with no word why. *@
+          <p class="mb-2">This design is no longer offered. Your website keeps it as it is. To change colours or fonts, choose another design.</p>
+        }
         <div class="d-flex flex-wrap gap-2">
           <a href="@Url.Action("Design", "Website")" class="btn btn-primary"><i class="fas fa-table-cells-large me-1" aria-hidden="true"></i>Change design</a>
-          <a href="@Url.Action("Design", "Website", new { design = "current" })" class="btn btn-outline-primary"><i class="fas fa-palette me-1" aria-hidden="true"></i>Colours and fonts</a>
+          @if (!Model.Withdrawn)
+          {
+            <a href="@Url.Action("Design", "Website", new { design = "current" })" class="btn btn-outline-primary"><i class="fas fa-palette me-1" aria-hidden="true"></i>Colours and fonts</a>
+          }
         </div>
         <p class="small text-muted mt-2 mb-0">@Model.Count designs to choose from. You see your own website in a design before anything changes.</p>
       </div>

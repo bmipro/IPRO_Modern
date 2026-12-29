@@ -68,6 +68,17 @@ public class WebsiteController : Controller
         ViewBag.BuilderBeta = website == null ? null : await BuilderBetaCardAsync(website);
         // 808 (decision 83): the one card for the design.
         ViewBag.DesignCard = website == null ? null : await DesignCardAsync((ViewBag.BuilderBeta as IPRO.Web.Models.WebsiteBuilderCardViewModel)?.State.OpenDraft != null);
+        // 811: one quiet line under the design card, the way back into the guided set-up or to its finish list.
+        // SetupFinish is null until the set-up is finished, then how many of the finish list are done and how many
+        // there are; SetupResume is the step a set-up left midway carries on at (2 or 3), 1 for a new account that
+        // has not begun, 0 when there is nothing to carry on.
+        var setupDraft = await _db.FirstPagesDrafts.AsNoTracking().FirstOrDefaultAsync(d => d.AgentUserId == AgentId);
+        if (setupDraft?.Answers().Setup is SetupSteps.Done or SetupSteps.Closed)
+        {
+            var todos = await SetupController.TodosAsync(_db, AgentId);
+            ViewBag.SetupFinish = new[] { todos.Count(t => t.Done), todos.Count };
+        }
+        ViewBag.SetupResume = await SetupController.ResumeStepAsync(_db, AgentId, DateTime.UtcNow);
         return View(website);
     }
 
@@ -96,7 +107,10 @@ public class WebsiteController : Controller
             Name = offer?.Template.Name ?? site.Template?.Name ?? "Your design",
             PictureJson = picture,
             DraftOpen = draftOpen,
-            Count = catalog.Items.Count
+            Count = catalog.Items.Count,
+            // 811: the site's design is not among the designs offered (iPro withdrew it). The card then says so in
+            // place of an empty picture and a Colours and fonts button that opened the gallery with no word why.
+            Withdrawn = offer == null
         };
     }
 
@@ -636,7 +650,12 @@ public class WebsiteController : Controller
             Open = (design ?? string.Empty).Trim(),
             FamilyName = DesignFamilies.NameOf(DesignFamilies.For(agent?.Profession, agent?.BusinessType)),
             SiteTitle = site.SiteTitle ?? string.Empty,
-            Count = catalog.Items.Count
+            Count = catalog.Items.Count,
+            // 811: the site's design is not among the designs offered (SiteDesigns.Current then names none), so
+            // there is nothing to open on "current"; the gallery says why.
+            DesignWithdrawn = current.Template.Length == 0,
+            // 811: the live view draws published pages only. With none, it shows a sample page, and says so.
+            NoPublishedPages = !await _db.WebsitePages.AsNoTracking().AnyAsync(p => p.AgentWebsiteId == site.Id && p.IsPublished)
         });
     }
 
@@ -654,11 +673,28 @@ public class WebsiteController : Controller
         if (read == null) return (null, null, problem);
         var agent = await _agents.GetByIdAsync(AgentId);
         var catalog = await IPRO.Business.SiteImport.SiteDesigns.CatalogAsync(_db, agent);
-        var problems = IPRO.Business.SiteImport.SiteDesigns.Problems(read, catalog, IPRO.Business.SiteImport.SiteDesigns.PresentFont(site));
-        if (problems.Count > 0) return (null, null, problems[0]);
+        // 811: a design withdrawn while the Design page was open. SiteDesigns.Problems says it in the builder's words
+        // ("Open the builder again"); on the Design page there is no builder, so it is said in the portal's own here,
+        // before Problems is asked.
         var offer = catalog.Find(read.Template);
-        return offer == null ? (null, null, "That design is no longer offered. Choose another.") : (offer, read, string.Empty);
+        if (offer == null) return (null, null, DesignNotOffered);
+        var problems = IPRO.Business.SiteImport.SiteDesigns.Problems(read, catalog, IPRO.Business.SiteImport.SiteDesigns.PresentFont(site));
+        return problems.Count > 0 ? (null, null, problems[0]) : (offer, read, string.Empty);
     }
+
+    public const string DesignNotOffered = "This design is no longer offered. Choose another design.";
+    public const string PreviewProblemMark = "designPreviewProblem";
+
+    // 811: a problem told to the live view's frame: a small page of its own, answered as a bad request, whose one
+    // sentence carries a mark. The Design page's script (design-page.js) finds the mark and shows the sentence above
+    // the view, where it used to say "This is your own website in this design" over an error text.
+    private static ContentResult PreviewProblem(string sentence) => new()
+    {
+        StatusCode = 400,
+        ContentType = "text/html; charset=utf-8",
+        Content = "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"robots\" content=\"noindex\"><title>Design</title></head><body><p id=\""
+            + PreviewProblemMark + "\">" + System.Net.WebUtility.HtmlEncode(sentence) + "</p></body></html>"
+    };
 
     // The adviser's own pages in the choice they are trying (the Design page's live view). Reads only; nothing is stored.
     [HttpGet]
@@ -670,20 +706,28 @@ public class WebsiteController : Controller
         var site = await _db.AgentWebsites.AsNoTracking().Include(w => w.Template).FirstOrDefaultAsync(w => w.AgentUserId == AgentId);
         if (site == null) return NotFound();
         var (offer, read, problem) = await ReadDesignChoiceAsync(choice, site);
-        if (offer == null || read == null) return BadRequest(problem);
+        if (offer == null || read == null) return PreviewProblem(problem);
 
         var model = await TemplatePreviewBuilder.BuildAsync(_db, AgentId, offer.Template.Id, useDefaults: false,
             preview => IPRO.Business.SiteImport.SiteDesigns.Apply(preview, offer, read));
-        if (model == null) return NotFound();
+        // The design was there a moment ago and is not now (withdrawn between the two reads).
+        if (model == null) return PreviewProblem(DesignNotOffered);
         // 810 (the owner's local test, 2026-12-28: he typed Toronto and the look step still showed the page as it was):
         // in the set-up the view shows the wording written from the answers, laid over this copy only; nothing is stored.
         if (draft) await SetupController.ShowDraftAsync(_db, AgentId, model.Pages);
         // 810: the view's own menu opens the site's other pages in the same design (_PreviewLinks), by their id.
         if (page > 0) model.CurrentPage = model.Pages.FirstOrDefault(p => p.Id == page) ?? model.CurrentPage;
+        // 811: the page's forms, polls, articles, blog posts, booking button and reviews, as the page preview draws them.
+        await TemplatePreviewBuilder.FillSectionsAsync(_db, _entitlements, AgentId, model);
         ViewBag.IsTemplatePreview = true;
-        ViewBag.PreviewBanner = "Your own pages in this design. Nothing on your website has changed.";
+        // 811: only published pages are drawn. With none, the view is a sample page, and its banner says so.
+        ViewBag.PreviewBanner = model.Pages.Count == 0
+            ? NoPublishedPagesBanner
+            : "Your own pages in this design. Nothing on your website has changed.";
         return View("~/Views/PublicWebsite/Index.cshtml", model);
     }
+
+    public const string NoPublishedPagesBanner = "Your website has no published pages yet, so this is a sample page in this design. Nothing on your website has changed.";
 
     // Use this design: the website takes the design and the choices made beside the live view, at once.
     [HttpPost, ValidateAntiForgeryToken]

@@ -6,6 +6,8 @@
     ViewData["Title"] = "Set up your website";
     var waiting = Model.Pages.Where(p => p.Proposed.Decision.Length == 0).ToList();
     var decided = Model.Pages.Count - waiting.Count;
+    // 811: a page changed by hand after its new wording was written. It carries a warning, and "Use all" leaves it alone.
+    var changedSince = waiting.Count(p => p.ChangedSince);
 }
 <div class="mx-auto" style="max-width:1100px">
   <h1 class="h3 fw-bold mb-3">Set up your website</h1>
@@ -27,6 +29,14 @@
         <p class="text-muted mb-1">We are writing your Home, About and Contact pages from your answers. This usually takes under a minute.</p>
         <p class="small text-muted mb-0">This page moves on by itself. Nothing on your website has changed.</p>
       </div>
+      @* 811: the wait is never the only way on. Finish ends the set-up and leaves the draft to be written. *@
+      <div class="card-body pt-0 pb-4 text-center">
+        <form method="post" action="/portal/Setup/Finish">
+          @Html.AntiForgeryToken()
+          <button type="submit" class="btn btn-outline-secondary btn-sm">Go on without waiting</button>
+        </form>
+        <p class="small text-muted mt-2 mb-0">Your pages, when written, will wait for you under <strong>My Website</strong>, <strong>Write my pages with AI</strong>.</p>
+      </div>
     </div>
   }
   else if (Model.Status == FirstPagesStatus.Ready)
@@ -36,9 +46,13 @@
         <div>
           <h2 class="h5 fw-bold mb-1">Your pages</h2>
           <p class="text-muted mb-0">Written from your answers and nothing else. Please check the facts. A page changes only when you choose <strong>Use this</strong>; you can edit every word afterwards.@(decided > 0 ? $" {decided} of {Model.Pages.Count} pages decided." : string.Empty)</p>
+          @if (changedSince > 0 && changedSince < waiting.Count)
+          {
+            <p class="small text-muted mt-2 mb-0">Use all leaves @(changedSince == 1 ? "the page you changed" : "the pages you changed") as @(changedSince == 1 ? "it is" : "they are").</p>
+          }
         </div>
         <div class="d-flex flex-wrap gap-2">
-          @if (waiting.Count > 0)
+          @if (waiting.Count > changedSince)
           {
             <form method="post" action="/portal/Setup/UseAll">
               @Html.AntiForgeryToken()
@@ -68,6 +82,10 @@
           </div>
         </div>
         <div class="card-body">
+          @if (sitePage.ChangedSince)
+          {
+            <div class="alert alert-warning border-0 small mb-3" role="note" data-changed-since><i class="fas fa-triangle-exclamation me-2" aria-hidden="true"></i>You changed this page after its new wording was written. <strong>Use this</strong> replaces what you wrote.</div>
+          }
           @foreach (var block in sitePage.Blocks)
           {
             <div class="row g-3 mb-3">
@@ -104,24 +122,35 @@
     <div class="card border-0 shadow-sm">
       <div class="card-body p-4">
         <h2 class="h5 fw-bold mb-2">Your pages</h2>
-        @if (Model.Status == FirstPagesStatus.Failed)
+        @* 811: one sentence for each state, and only a true one. Decided pages first (they may have been decided on the
+           older screen). Then AI off, before "could not write", so an account with AI off is never sent to the AI screen.
+           "No other detail" only where step 1 found nothing to write from (Skipped). *@
+        @if (Model.Status == FirstPagesStatus.Done)
         {
-          <p class="mb-3">We could not write your pages this time, so your website keeps its starter pages. Nothing is lost: you can have them written later under <strong>My Website</strong>, <strong>Write my pages with AI</strong>, or write them yourself under <strong>Pages</strong>.</p>
+          <p class="mb-3">The wording of your pages has been decided. You can change every word under <strong>Pages</strong>.</p>
         }
         else if (Model.AiOff)
         {
-          <p class="mb-3">AI is switched off for this account, so your website keeps its starter pages. You can change every word under <strong>Pages</strong>.</p>
+          <p class="mb-3">AI is switched off for this account, so your website keeps the pages it has. You can change every word under <strong>Pages</strong>.</p>
+        }
+        else if (Model.Status == FirstPagesStatus.Failed)
+        {
+          <p class="mb-3">We could not write your pages this time, so your website keeps its starter pages. Nothing is lost: you can have them written later under <strong>My Website</strong>, <strong>Write my pages with AI</strong>, or write them yourself under <strong>Pages</strong>.</p>
+        }
+        else if (Model.Status == FirstPagesStatus.Skipped)
+        {
+          <p class="mb-3">You gave your line of work and no other detail, so there was nothing to write from and your website keeps its starter pages. You can add the detail now, or finish and change the wording yourself under <strong>Pages</strong>.</p>
         }
         else
         {
-          <p class="mb-3">You gave your line of work and no other detail, so there was nothing to write from and your website keeps its starter pages. You can add the detail now, or finish and change the wording yourself under <strong>Pages</strong>.</p>
+          <p class="mb-3">Your pages are being looked after under <strong>My Website</strong>, <strong>Write my pages with AI</strong>. You can finish the set-up now and carry on there.</p>
         }
         <div class="d-flex flex-wrap gap-2">
           <form method="post" action="/portal/Setup/Finish">
             @Html.AntiForgeryToken()
             <button type="submit" class="btn btn-primary btn-lg"><i class="fas fa-flag-checkered me-2" aria-hidden="true"></i>Finish</button>
           </form>
-          @if (!Model.AiOff && Model.Status != FirstPagesStatus.Failed)
+          @if (!Model.AiOff && Model.Status == FirstPagesStatus.Skipped)
           {
             <a href="@Url.Action("Business", "Setup")" class="btn btn-outline-primary btn-lg">Add detail about my business</a>
           }

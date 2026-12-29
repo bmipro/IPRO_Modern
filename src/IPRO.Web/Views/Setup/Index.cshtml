@@ -12,7 +12,15 @@
       <ol class="list-unstyled text-start mx-auto mb-4" style="max-width:520px">
         <li class="d-flex gap-3 mb-3"><span class="badge rounded-pill bg-primary align-self-start mt-1">1</span><span><strong>Your business.</strong> Your line of work and, if you like, a few words about what you do.</span></li>
         <li class="d-flex gap-3 mb-3"><span class="badge rounded-pill bg-primary align-self-start mt-1">2</span><span><strong>Your look.</strong> Pick a design made for your kind of business. You see your own website in it first.</span></li>
-        <li class="d-flex gap-3"><span class="badge rounded-pill bg-primary align-self-start mt-1">3</span><span><strong>Your pages.</strong> Read the wording written from your answers and keep what you like.</span></li>
+        @* 811: an account with AI switched off is offered the set-up too; nothing is written for it, and the welcome says so. *@
+        @if (Model.AiOff)
+        {
+          <li class="d-flex gap-3"><span class="badge rounded-pill bg-primary align-self-start mt-1">3</span><span><strong>Your pages.</strong> Your website keeps the pages it has. You can change every word.</span></li>
+        }
+        else
+        {
+          <li class="d-flex gap-3"><span class="badge rounded-pill bg-primary align-self-start mt-1">3</span><span><strong>Your pages.</strong> Read the wording written from your answers and keep what you like.</span></li>
+        }
       </ol>
       <div class="d-flex flex-wrap gap-2 justify-content-center">
         <a href="@Url.Action("Business", "Setup")" class="btn btn-primary btn-lg px-4"><i class="fas fa-play me-2" aria-hidden="true"></i>Start</a>

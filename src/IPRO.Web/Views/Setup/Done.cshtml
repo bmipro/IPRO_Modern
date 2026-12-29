@@ -6,6 +6,9 @@
     // added on this page; the list is also counted on the Dashboard (Finish your website), so leaving loses nothing.
     var left = Model.Todos.Count(t => !t.Done);
     var ready = left == 0;
+    // 811: the Dashboard shows its Finish card only while something is left and the card was not hidden. The page says
+    // so only then. My Website links to this list while something on it is left, hidden card or not.
+    var onDashboard = Model.OnDashboard && !ready;
     ViewData["Title"] = ready ? "Your website is ready" : "Finish your website";
     Func<string, IPRO.Web.Controllers.SetupController.Todo?> todo = key => Model.Todos.FirstOrDefault(t => t.Key == key);
 }
@@ -21,7 +24,15 @@
         }
         else
         {
-          <text>@left more @(left == 1 ? "thing makes" : "things make") it yours. Do @(left == 1 ? "it" : "them") now or later: this list stays on your Dashboard, under <strong>Finish your website</strong>, until it is done.</text>
+          <text>@left more @(left == 1 ? "thing makes" : "things make") it yours. Do @(left == 1 ? "it" : "them") now or later.</text>
+          if (onDashboard)
+          {
+            <text> This list stays on your Dashboard, under <strong>Finish your website</strong>, until it is done or you hide it there. Until it is done it is also under <a href="/portal/Website">My Website</a>, as <strong>Your website's finish list</strong>.</text>
+          }
+          else
+          {
+            <text> Until it is done, this list is under <a href="/portal/Website">My Website</a>, as <strong>Your website's finish list</strong>.</text>
+          }
         }
       </p>
 
@@ -99,7 +110,20 @@
         </li>
       </ul>
 
-      <p class="small text-muted mb-0">Opening one of these takes you to its own page. To come back, choose <strong>Finish your website</strong> on your <a href="/portal/Dashboard">Dashboard</a>.</p>
+      @* 811: only the ways back that exist. The Dashboard's card shows until it is hidden or the list is done; My Website
+         links to the list (Your website's finish list) while something on it is left; with all of it done neither does. *@
+      @if (onDashboard)
+      {
+        <p class="small text-muted mb-0">Opening one of these takes you to its own page. To come back, choose <strong>Finish your website</strong> on your <a href="/portal/Dashboard">Dashboard</a>, or <strong>Your website's finish list</strong> under <a href="/portal/Website">My Website</a>.</p>
+      }
+      else if (!ready)
+      {
+        <p class="small text-muted mb-0">Opening one of these takes you to its own page. To come back, choose <strong>Your website's finish list</strong> under <a href="/portal/Website">My Website</a>.</p>
+      }
+      else
+      {
+        <p class="small text-muted mb-0">Opening one of these takes you to its own page.</p>
+      }
     </div>
   </div>
 </div>

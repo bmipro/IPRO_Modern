@@ -37,6 +37,58 @@ public static class BuilderBeta
     public static async Task<bool> IsOnAsync(IPRODbContext db, int agentId) =>
         await db.AgentBuilderBetas.AsNoTracking().AnyAsync(b => b.AgentUserId == agentId && b.Enabled);
 
+    // 811 (decision 86, the owner 2026-12-29: "work out the bugs ... on staging and then enable it for everyone").
+    // One setting, Builder:ForEveryone. While it is "true", every adviser who has no row of their own is given one
+    // (on, and they publish what they send themselves: with everyone in, a staff review of every send is not
+    // workable, and the 90-day put-back stays). So everything that reads the row stays as it was. A row a SuperAdmin
+    // made is never touched: Off for one customer stays off. Off (the default, and production until the owner says
+    // so), nothing is given and the builder stays a per-adviser switch.
+    public const string ForEveryoneSetting = "Builder:ForEveryone";
+    public const string ForEveryoneBy = "the builder is on for everyone (setting)";
+
+    public static bool ForEveryone(string? setting) => string.Equals(setting?.Trim(), "true", StringComparison.OrdinalIgnoreCase);
+
+    // One adviser's row, when they have none. True when it was made here. Call it on a context with nothing else
+    // waiting to be saved.
+    public static async Task<bool> GiveAsync(IPRODbContext db, int agentId)
+    {
+        if (await db.AgentBuilderBetas.AsNoTracking().AnyAsync(b => b.AgentUserId == agentId)) return false;
+        var row = new AgentBuilderBeta
+        {
+            AgentUserId = agentId,
+            Tenant = "t_" + Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant(),
+            Enabled = true,
+            AdviserPublishes = true,
+            ChangedAt = DateTime.UtcNow,
+            ChangedBy = ForEveryoneBy
+        };
+        db.AgentBuilderBetas.Add(row);
+        try
+        {
+            await db.SaveChangesAsync();
+            return true;
+        }
+        catch (DbUpdateException)
+        {
+            db.Entry(row).State = EntityState.Detached;   // made at the same moment elsewhere: that one stands
+            return false;
+        }
+    }
+
+    // Every active adviser with a website and no row, a batch at a time (the housekeeping job, every ten minutes).
+    public static async Task<int> GiveToEveryoneAsync(IPRODbContext db, int most = 200)
+    {
+        var ids = await db.AgentUsers.AsNoTracking()
+            .Where(a => a.IsActive && db.AgentWebsites.Any(w => w.AgentUserId == a.Id) && !db.AgentBuilderBetas.Any(b => b.AgentUserId == a.Id))
+            .OrderBy(a => a.Id).Select(a => a.Id).Take(most).ToListAsync();
+        var given = 0;
+        foreach (var id in ids)
+        {
+            if (await GiveAsync(db, id)) given++;
+        }
+        return given;
+    }
+
     // A SuperAdmin's switch. The adviser's name for the builder is made the first time and kept. Turning
     // the Beta off ends every session the adviser has: the builder stops at its next check with iPro,
     // within five minutes. Their draft stays with the builder (it is erased after KeepDays unopened, or
@@ -311,17 +363,52 @@ public static class BuilderBeta
     // was changed on the website AFTER the draft in the builder was started. The draft is a copy taken at the
     // hand-over, so it has none of it (a logo added since, wording used since). The card says so and offers the
     // website as it is now first; the draft is kept under Versions either way.
+    //
+    // 811 (the review of the door, 2026-12-29): read by what each page SAYS (SiteFingerprint, as the import does),
+    // not by time stamps. The page editor stamps nothing when a page or a section is deleted or moved, so a page
+    // deleted in the portal left the builder opening its older copy, and a publish from it brought the page back.
+    // The fingerprint also leaves out what a package never carries (search title and description, the published and
+    // in-menu switches), so hiding a page from the menu no longer sends unfinished builder work to Versions.
+    // A hand-over made before fingerprints were kept falls back on the times.
     public static async Task<IReadOnlyList<string>> ChangedSinceDraftAsync(IPRODbContext db, AgentWebsite site, WebsiteBuilderHandover draft)
     {
         var changed = new List<string>();
         if (!string.Equals((site.LogoUrl ?? string.Empty).Trim(), (draft.LogoUrl ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase))
             changed.Add("your logo");
-        changed.AddRange(await db.WebsitePages.AsNoTracking()
-            .Where(p => p.AgentWebsiteId == site.Id
-                && (p.UpdatedAt > draft.IssuedAt || p.CreatedAt > draft.IssuedAt || p.Blocks.Any(b => b.UpdatedAt > draft.IssuedAt)))
-            .OrderBy(p => p.SortOrder)
-            .Select(p => p.Title)
-            .ToListAsync());
+        var pages = await db.WebsitePages.AsNoTracking()
+            .Where(p => p.AgentWebsiteId == site.Id)
+            .Include(p => p.Blocks)
+            .OrderBy(p => p.SortOrder).ThenBy(p => p.Title)
+            .ToListAsync();
+        var recorded = SiteHandoverService.List<HandoverPage>(draft.PagesJson);
+        if (recorded.Count == 0 || recorded.Any(r => string.IsNullOrEmpty(r.Fingerprint)))
+        {
+            changed.AddRange(pages
+                .Where(p => p.UpdatedAt > draft.IssuedAt || p.CreatedAt > draft.IssuedAt || p.Blocks.Any(b => b.UpdatedAt > draft.IssuedAt))
+                .Select(p => p.Title));
+            return changed;
+        }
+
+        var today = SiteFingerprint.OfPages(pages);
+        var byId = pages.ToDictionary(p => p.Id);
+        var bySlug = pages.GroupBy(p => p.Slug ?? string.Empty, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var there = new HashSet<int>();
+        var differs = new HashSet<int>();
+        var gone = 0;
+        foreach (var was in recorded)
+        {
+            // Its own row; or, after a put-back wrote the pages again under new rows, the page at its address.
+            var row = byId.TryGetValue(was.Id, out var same) ? same : bySlug.GetValueOrDefault(was.Slug ?? string.Empty);
+            if (row == null || !there.Add(row.Id))
+            {
+                gone++;
+                continue;
+            }
+            if (!string.Equals(today[row.Id], was.Fingerprint, StringComparison.Ordinal)) differs.Add(row.Id);
+        }
+        // In the site's own order: a page that reads differently, and a page made since.
+        changed.AddRange(pages.Where(p => differs.Contains(p.Id) || (!there.Contains(p.Id) && p.CreatedAt > draft.IssuedAt)).Select(p => p.Title));
+        if (gone > 0) changed.Add(gone == 1 ? "a page you deleted" : gone + " pages you deleted");
         return changed;
     }
 
@@ -390,7 +477,12 @@ public static class BuilderBeta
         look["siteFont"] = CssFontList.Safe(design.FontFamily);
         // 808: the font the headings take when the adviser chose a font of their own (WebsiteTemplateDesign.HeadingVars);
         // "" when the site keeps its design's font, whose banner heading then keeps the design's own heading font.
-        look["headingFont"] = string.IsNullOrWhiteSpace(site.FontFamilyOverride) ? string.Empty : CssFontList.Safe(site.FontFamilyOverride);
+        // 811: and with no font of their own, a design other than the three originals draws its headings in its own
+        // font (WebsiteTemplateDesign.HeadingFallbackFont), so the canvas is told that font too; "" for the originals,
+        // whose layouts keep their own heading font.
+        look["headingFont"] = string.IsNullOrWhiteSpace(site.FontFamilyOverride)
+            ? WebsiteTemplateDesign.HeadingFallbackFont(site.Template?.TemplateKey, design.FontFamily, string.Empty)
+            : CssFontList.Safe(site.FontFamilyOverride);
         look["vars"] = vars;
         look["bodyClass"] = $"header-{design.HeaderStyle} hero-{design.HeroLayout} hero-style-{design.HeroStyle} buttons-{design.ButtonStyle}";
         look["headerClass"] = $"style-{header.Style} logo-{header.LogoPosition} logo-size-{header.LogoSize}" + (header.Sticky ? " is-sticky" : string.Empty);

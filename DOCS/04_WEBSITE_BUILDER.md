@@ -12,7 +12,8 @@
 
 A new account's Dashboard shows one card, **Set up your website**. It takes you from a starter website to your own in
 three steps, about five minutes. You can stop at any step; the card then says **Continue setting up your website:
-step 2 of 3** and takes you back to where you were.
+step 2 of 3** and takes you back to where you were. The same set-up is under **My Website**, under your design, as
+**Set up my website step by step**, for as long as you have not finished it.
 
 1. **Your business.** Give your line of work (the one answer that is needed) and, if you like, your services, the
    area you cover and what sets you apart. **Your logo** can be added here too: it is stored at once, and the designs
@@ -28,7 +29,8 @@ step 2 of 3** and takes you back to where you were.
 The last screen is a short list read from your website itself: your design, your first pages, your logo, a
 picture on your Home page and, if you want one, your own domain. Each line says whether it is done and has its own
 button, and the logo is added right there. The list stays on your Dashboard under **Finish your website** until
-everything on it is done or you click **Hide this**, so you can leave it and come back. **See my website** opens your
+everything on it is done or you click **Hide this**, so you can leave it and come back. After that it is still one
+click away: on **My Website**, under your design, **Your website's finish list**. **See my website** opens your
 website, and **Edit my pages** opens your pages for editing.
 
 The set-up changes your website itself. You do not need the builder for any of it.
@@ -643,7 +645,7 @@ The new website builder lets you change your pages visually: type on the page it
 Good to know:
 
 - **Your website stays ordinary iPro pages.** The page editor keeps working on everything the builder made, and you can switch between the two.
-- **Put my previous site back** on the card undoes your changes from the builder, all at once: your whole website goes back to how it was before them, its pages, its logo and its design. The card lists the pages you changed since, because those changes go too. iPro keeps your previous site for 90 days after your changes went on; the card shows the last day you can put it back. After that day the kept copy is deleted and the button goes away. If your changes removed a photo gallery, its photos are deleted from storage at the same time, unless something in your account still uses them. Your website itself is not touched. Putting your previous site back, in turn, removes the galleries your website has at that moment, and their photos with them.
+- **Put my previous site back** on the card undoes your changes from the builder, all at once: your website goes back to how it was before them: its pages and its logo. A design you have chosen on **My Website** since then stays, with its colours and fonts. The card lists the pages you changed since, because those changes go too. iPro keeps your previous site for 90 days after your changes went on; the card shows the last day you can put it back. After that day the kept copy is deleted and the button goes away. If your changes removed a photo gallery, its photos are deleted from storage at the same time, unless something in your account still uses them. Your website itself is not touched. Putting your previous site back, in turn, removes the galleries your website has at that moment, and their photos with them.
 - **While you have a draft in the builder**, changes you make in the page editor to the sections your draft has are replaced when the draft is published (the Pages list reminds you). A section you add in the page editor meanwhile is kept, at the end of its page. (Not on a page that had no sections when your draft started, or whose sections were all deleted since; there, the page as your draft has it is what goes on the website.)
 - **Your logo.** A logo you set or change on **My Website** while you have a draft is kept when the draft is published.
 - **A section you removed in the builder** is named on the review, under its page, before you publish.

@@ -3,7 +3,11 @@
     // 810 (the owner's local test, 2026-12-28: "when I clicked on About it gave a error 404"). A preview drawn inside
     // the portal carries the public site's menu, whose links are the public addresses (/about); the portal does not
     // answer on those. In the portal's page preview and in the Design page's view, a click on one of the site's own
-    // pages opens that page in the same preview. Other links are left as they are.
+    // pages opens that page in the same preview.
+    // 811: the other links do nothing harmful there. A link to another website opens in a new tab (inside the Design
+    // page's frame the portal refuses another site and the view went blank). A link that starts with / and is not one
+    // of the site's pages goes nowhere (it opened a portal address inside the view). Email, phone and #anchor links
+    // work as they always did.
     var previewed = ViewData.Model as IPRO.Web.Models.PublicWebsiteViewModel;
     var requestPath = (Context.Request.Path.Value ?? string.Empty).ToLowerInvariant();
     var inDesign = requestPath.EndsWith("/website/designpreview");
@@ -18,7 +22,7 @@
         }
     }
 }
-@if (links.Count > 0)
+@if (previewed != null && (inDesign || inPage))
 {
   <script nonce="@Context.GetCspNonce()">
     (function () {
@@ -28,11 +32,21 @@
         if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
         var a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
         if (!a) return;
-        var href = a.getAttribute("href") || "";
-        if (href.charAt(0) !== "/" || href.charAt(1) === "/") return;
+        var href = (a.getAttribute("href") || "").trim();
+        var newTab = (a.getAttribute("target") || "").toLowerCase() === "_blank";
+        // Another website (https://, http:// or //): in a new tab, which knows nothing of this one.
+        if (/^(https?:)?\/\//i.test(href)) {
+          if (!newTab) { a.setAttribute("target", "_blank"); a.setAttribute("rel", "noopener"); }
+          return;
+        }
+        if (href.charAt(0) !== "/") return;
         var path = href.split("#")[0].split("?")[0].replace(/\/+$/, "").toLowerCase() || "/";
         var id = pages[path];
-        if (!id) return;
+        if (!id) {
+          // Not one of the site's pages: the portal has nothing at that address, so the preview stays where it is.
+          if (!newTab) e.preventDefault();
+          return;
+        }
         e.preventDefault();
         if (inDesign) {
           var here = new URL(window.location.href);
