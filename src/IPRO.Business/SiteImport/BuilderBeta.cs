@@ -372,7 +372,7 @@ public static class BuilderBeta
     // 810 (the owner's local test, 2026-12-28: "when i went to continue my draft the logo is not showing anymore"): what
     // was changed on the website AFTER the draft in the builder was started. The draft is a copy taken at the
     // hand-over, so it has none of it (a logo added since, wording used since). The card says so and offers the
-    // website as it is now first; the draft is kept under Versions either way.
+    // website as it is now first; the draft is kept under History either way.
     //
     // 811 (the review of the door, 2026-12-29): read by what each page SAYS (SiteFingerprint, as the import does),
     // not by time stamps. The page editor stamps nothing when a page or a section is deleted or moved, so a page
@@ -439,6 +439,23 @@ public static class BuilderBeta
             .OrderBy(p => p.Slug)
             .Select(p => p.Slug)
             .ToListAsync();
+
+    // 812 (the owner, 2026-12-29): the announcement bar above the header, so the builder draws the top of the page
+    // as the site has it. Sent with a session's look only (BuilderApiController, which also asks the package);
+    // nothing of it comes back: the bar is changed under My Website, and an import leaves it alone. Null when the
+    // bar is off or has nothing to say. No address travels: the builder draws the link's words, not a link.
+    public static Dictionary<string, object>? Announcement(AgentWebsite site)
+    {
+        var bar = WebsiteHeaderSettings.FromJson(site.HeaderSettingsJson).Announcement;
+        if (!bar.IsShown) return null;
+        return new Dictionary<string, object>
+        {
+            ["text"] = Clip(bar.Message, WebsiteAnnouncementBar.MaxMessageLength),
+            ["linkText"] = bar.HasLink ? Clip(bar.LinkText, WebsiteAnnouncementBar.MaxLinkTextLength) : string.Empty,
+            ["style"] = bar.Style,
+            ["canClose"] = bar.Dismissible
+        };
+    }
 
     public static Dictionary<string, object> Look(AgentWebsite site, AgentUser? agent = null)
     {

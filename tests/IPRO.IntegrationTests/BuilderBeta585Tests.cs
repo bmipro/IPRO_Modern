@@ -433,14 +433,14 @@ public class BuilderBeta585Tests
         Assert.Contains("The builder opens where you left off on October 1, 2026.", open);
         Assert.Contains("name=\"startFresh\" value=\"true\"", open);
         Assert.Contains("Start over from my website as it is now", open);
-        Assert.Contains("What you have in the builder is kept there, under Versions.", open);
+        Assert.Contains("What you have in the builder is kept there, under History.", open);
         Assert.Contains("a section you add in the page editor meanwhile is kept", open);
         Assert.DoesNotContain("Your website has changed since you last worked in the builder", open);
 
         // 612: a package put back after the builder work was started: the website moved, so it opens as it is now.
         var afterPutBack = await Card(new BuilderBeta.State(beta, draft, null, null) { HasDraft = true, PutBackSinceDraft = new DateTime(2026, 10, 4, 12, 0, 0, DateTimeKind.Utc) });
         Assert.Contains("Your website has changed since you last worked in the builder, so the builder opens your website as it is now.", afterPutBack);
-        Assert.Contains("What you had there is kept in the builder, under Versions.", afterPutBack);
+        Assert.Contains("What you had there is kept in the builder, under History.", afterPutBack);
         Assert.DoesNotContain("Start over from my website as it is now", afterPutBack);
         Assert.DoesNotContain("The builder opens where you left off", afterPutBack);
 

@@ -9,7 +9,7 @@
     var waiting = state.Waiting;
     var draft = state.OpenDraft;
     var adviserPublishes = on && state.Beta?.AdviserPublishes == true;
-    var startAgain = "Start over from your website as it is now? The builder opens your website as it is. What you have in the builder is kept there, under Versions."
+    var startAgain = "Start over from your website as it is now? The builder opens your website as it is. What you have in the builder is kept there, under History."
         + (waiting != null ? " What you sent and is waiting is withdrawn." : string.Empty);
 }
 <div id="newBuilder" class="card border-0 shadow-sm mb-4">
@@ -75,7 +75,7 @@
         <ul class="small text-muted mt-3 mb-0 ps-3">
           @if (siteMoved)
           {
-            <li data-site-moved>Your website has changed since you last worked in the builder@(Model.ChangedSinceDraft.Count > 0 ? " (" + string.Join(", ", Model.ChangedSinceDraft.Take(8)) + (Model.ChangedSinceDraft.Count > 8 ? " and more" : string.Empty) + ")" : string.Empty), so the builder opens your website as it is now. What you had there is kept in the builder, under Versions.</li>
+            <li data-site-moved>Your website has changed since you last worked in the builder@(Model.ChangedSinceDraft.Count > 0 ? " (" + string.Join(", ", Model.ChangedSinceDraft.Take(8)) + (Model.ChangedSinceDraft.Count > 8 ? " and more" : string.Empty) + ")" : string.Empty), so the builder opens your website as it is now. What you had there is kept in the builder, under History.</li>
           }
           else if (leftOff)
           {

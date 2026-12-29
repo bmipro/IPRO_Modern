@@ -95,6 +95,10 @@ public class BuilderApiController : Controller
         var designs = _configuration.GetValue<bool>("Builder:DesignsOff") ? null : await SiteDesigns.CatalogAsync(_db, agent, SiteDesigns.MaxItems);
         var look = BuilderBeta.Look(granted.Site, agent);
         if (designs != null) SiteDesigns.WithChoice(look, SiteDesigns.Current(granted.Site, designs));
+        // 812: the announcement bar, when the site shows one (switched on, with words, in the package): the same
+        // three conditions as the live site's (PublicWebsiteController.AnnouncementBarForAsync).
+        var announcement = BuilderBeta.Announcement(granted.Site);
+        if (announcement != null && await _entitlements.HasAccessAsync(agent.Id, PackageFeatureCodes.AnnouncementBar)) look["announcement"] = announcement;
         return Json(new
         {
             tenant = granted.Beta.Tenant,
@@ -301,7 +305,7 @@ public class BuilderApiController : Controller
         // it could not be told apart from what the first wrote. Opened again, the builder opens the site
         // as it is now and keeps this draft among its versions.
         if (await BuilderBeta.IsSpentAsync(_db, site.Id, session.HandoverId))
-            return UnprocessableEntity(new { message = "The changes from this draft already went onto your website. To change it again, open the builder again from My Website: it opens your website as it is now and keeps this draft under Versions." });
+            return UnprocessableEntity(new { message = "The changes from this draft already went onto your website. To change it again, open the builder again from My Website: it opens your website as it is now and keeps this draft under History." });
 
         var capacity = await _entitlements.GetAccessAsync(site.AgentUserId, PackageFeatureCodes.FileUploadCapacity);
         var context = await BuilderImportService.ContextAsync(_db, site, AgentStorage.LimitBytes(capacity.LimitValue), session.HandoverId);

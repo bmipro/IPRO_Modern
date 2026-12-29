@@ -44,7 +44,7 @@
         @if (Model.BuilderOn)
         {
           @* The same one door as My Website's (WebsiteBuilderController.Open, auto): the set-up has just changed the
-             design and the wording, so the builder opens the website as it is now; older work stays under Versions. *@
+             design and the wording, so the builder opens the website as it is now; older work stays under History. *@
           <form method="post" action="/portal/WebsiteBuilder/Open">
             @Html.AntiForgeryToken()
             <input type="hidden" name="auto" value="true" />

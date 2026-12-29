@@ -65,7 +65,7 @@ public class WebsiteBuilderController : Controller
         // 810 (decision 85, the owner 2026-12-28: "one sequence to start and then if need be re visited from my website
         // to go to builder"): Edit my pages is the one door, and it decides (auto). The builder carries on where the
         // adviser left off, unless the website was changed after that work was started (wording used, a logo added, a
-        // put-back): then it opens the website as it is now, and what was in the builder is kept there under Versions.
+        // put-back): then it opens the website as it is now, and what was in the builder is kept there under History.
         // Something sent and still waiting is never withdrawn by this: that stays the adviser's own choice.
         if (auto && !startFresh)
         {

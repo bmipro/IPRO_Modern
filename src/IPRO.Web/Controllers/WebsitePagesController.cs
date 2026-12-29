@@ -696,6 +696,9 @@ public class WebsitePagesController : Controller
             FormsByBlockId = formsByBlockId,
             DidYouKnowByBlockId = didYouKnowByBlockId,
             ArticleContentByBlockId = articleContentByBlockId,
+            // 812 (staging walk 1): a Blog section was never drawn in this preview; the live site and the Design
+            // page's view fill it the same way (first page of the list).
+            BlogByBlockId = await IPRO.Web.Infrastructure.BlogBuilder.BuildAsync(_db, AgentId, page, 0),
             Booking = await IPRO.Web.Infrastructure.BookingBlockBuilder.BuildAsync(_db, _entitlements, AgentId, page),
             PictureDescriptions = await IPRO.Web.Infrastructure.PictureDescriptions.ForPageAsync(_db, website.Id, page),
             // 528: the adviser sees the bar in the preview before anyone else does (a close in their own
