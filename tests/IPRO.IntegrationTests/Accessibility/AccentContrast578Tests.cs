@@ -18,7 +18,7 @@ public class AccentContrast578Tests
         Assert.Equal(expected, AccentContrast.Ratio(a, b), 2);
 
     [Theory]
-    [InlineData("#1457d9")]   // Ocean Blue, Professional Adviser
+    [InlineData("#1457d9")]   // Ocean Blue, Modern Professional (named Professional Adviser until 816)
     [InlineData("#315b46")]   // Classic Sidebar
     [InlineData("#b42318")]   // Editorial Visual
     [InlineData("#1B3A5C")]   // Classic Navy

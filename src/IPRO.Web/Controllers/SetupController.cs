@@ -70,10 +70,130 @@ public class SetupController : Controller
         // 811: the Dashboard still shows the Finish card for this account (the set-up is done and the card not hidden).
         public bool OnDashboard { get; set; }
         public List<Todo> Todos { get; set; } = new();
+        // 815 (decision 88): the starter pages a business that is not an advice office may not need, and whether the
+        // owner already said to keep them.
+        public List<ExtraPage> Extras { get; set; } = new();
+        public bool ExtrasKept { get; set; }
     }
 
     // One line of the finish list. Done is read from the website itself, never ticked by hand.
     public sealed record Todo(string Key, string Title, string Detail, bool Done);
+
+    // ---- 815 (decision 88, the owner 2026-12-29: "Yes, add it"): pages you may not need
+    //
+    // Every account starts with the same pages, written for advice businesses: Free Newsletter, Request Meeting, and
+    // Resources with its articles ("Questions Worth Asking Before You Choose an Advisor"). Staging walk 2 showed them on
+    // a hair salon's and a plumber's website. The finish list offers to hide them: a hidden page is unpublished, so it
+    // leaves the website and its menu and stays under Manage Pages; nothing is deleted. Offered on the Generic edition
+    // to every kind of business but a professional office, whose website those pages suit.
+    public sealed record ExtraPage(string Slug, string Title, int Pages, bool Shown);
+
+    public const string MeetingSlug = "request-meeting", ContactSlug = "contact";
+    public static readonly IReadOnlyList<string> ExtraSlugs = new[] { "free-newsletter", MeetingSlug, "resources" };
+
+    private static List<WebsitePage> WithPagesBeneath(List<WebsitePage> all, WebsitePage top)
+    {
+        var family = new List<WebsitePage> { top };
+        for (var i = 0; i < family.Count; i++)
+            family.AddRange(all.Where(p => p.ParentPageId == family[i].Id && !family.Contains(p)).ToList());
+        return family;
+    }
+
+    public static async Task<List<ExtraPage>> ExtrasAsync(IPRODbContext db, int agentId)
+    {
+        var list = new List<ExtraPage>();
+        var agent = await db.AgentUsers.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId);
+        if (agent == null || !string.Equals((agent.BusinessType ?? string.Empty).Trim(), Professions.Generic, StringComparison.OrdinalIgnoreCase)) return list;
+        if (DesignFamilies.For(agent.Profession, agent.BusinessType) == DesignFamilies.Offices) return list;
+        var siteId = await db.AgentWebsites.AsNoTracking().Where(w => w.AgentUserId == agentId).Select(w => (int?)w.Id).FirstOrDefaultAsync();
+        if (siteId == null) return list;
+        var pages = await db.WebsitePages.AsNoTracking().Where(p => p.AgentWebsiteId == siteId).ToListAsync();
+        foreach (var slug in ExtraSlugs)
+        {
+            var top = pages.FirstOrDefault(p => p.ParentPageId == null && !p.IsHomePage && string.Equals(p.Slug, slug, StringComparison.OrdinalIgnoreCase));
+            if (top == null) continue;
+            var family = WithPagesBeneath(pages, top);
+            list.Add(new ExtraPage(slug, string.IsNullOrWhiteSpace(top.NavigationLabel) ? top.Title : top.NavigationLabel, family.Count, top.IsPublished));
+        }
+        return list;
+    }
+
+    private static bool OpensMeetingPage(string? address)
+    {
+        var path = (address ?? string.Empty).Trim().TrimEnd('/').TrimStart('/');
+        return string.Equals(path, MeetingSlug, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Hides the chosen ones of the pages ExtrasAsync offers. What it did, in sentences for the owner; Hidden is empty
+    // when nothing was hidden. Request Meeting is opened by buttons on the starter pages ("Request a meeting" on Home):
+    // those are pointed at the Contact page first, and when that cannot be done the page stays.
+    public static async Task<(List<string> Hidden, List<string> Notes)> HideExtrasAsync(IPRODbContext db, int agentId, IEnumerable<string>? slugs)
+    {
+        var hidden = new List<string>();
+        var notes = new List<string>();
+        var asked = new HashSet<string>((slugs ?? Array.Empty<string>()).Select(s => (s ?? string.Empty).Trim()), StringComparer.OrdinalIgnoreCase);
+        var offered = (await ExtrasAsync(db, agentId)).Where(e => e.Shown && asked.Contains(e.Slug)).ToList();
+        if (offered.Count == 0) return (hidden, notes);
+        var site = await db.AgentWebsites.FirstAsync(w => w.AgentUserId == agentId);
+        var pages = await db.WebsitePages.Where(p => p.AgentWebsiteId == site.Id).ToListAsync();
+        var now = DateTime.UtcNow;
+        foreach (var extra in offered)
+        {
+            var top = pages.First(p => p.ParentPageId == null && !p.IsHomePage && string.Equals(p.Slug, extra.Slug, StringComparison.OrdinalIgnoreCase));
+            if (extra.Slug == MeetingSlug)
+            {
+                var pageIds = pages.Select(p => p.Id).ToList();
+                var buttons = (await db.WebsiteContentBlocks.Where(b => pageIds.Contains(b.WebsitePageId) && b.ButtonUrl != "").ToListAsync())
+                    .Where(b => b.WebsitePageId != top.Id && OpensMeetingPage(b.ButtonUrl)).ToList();
+                var contact = pages.FirstOrDefault(p => p.IsPublished && string.Equals(p.Slug, ContactSlug, StringComparison.OrdinalIgnoreCase));
+                var inHeader = (site.HeaderSettingsJson ?? string.Empty).Contains("/" + MeetingSlug, StringComparison.OrdinalIgnoreCase);
+                if (inHeader || (buttons.Count > 0 && contact == null))
+                {
+                    notes.Add(inHeader
+                        ? $"{extra.Title} stays: a button in your website's header opens it. Change that button under Header & Menu first."
+                        : $"{extra.Title} stays: buttons on your pages open it, and there is no published Contact page to send them to.");
+                    continue;
+                }
+                foreach (var button in buttons) button.ButtonUrl = "/" + ContactSlug;
+                if (buttons.Count > 0)
+                    notes.Add(buttons.Count == 1
+                        ? $"1 button that opened {extra.Title} now opens your Contact page."
+                        : $"{buttons.Count} buttons that opened {extra.Title} now open your Contact page.");
+            }
+            foreach (var page in WithPagesBeneath(pages, top).Where(p => p.IsPublished))
+            {
+                page.IsPublished = false;
+                page.UpdatedAt = now;
+            }
+            hidden.Add(extra.Pages > 1 ? $"{extra.Title} and the {extra.Pages - 1} {(extra.Pages == 2 ? "page" : "pages")} under it" : extra.Title);
+        }
+        await db.SaveChangesAsync();
+        return (hidden, notes);
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> Extras(string[]? hide, bool keep = false)
+    {
+        var draft = await _db.FirstPagesDrafts.FirstOrDefaultAsync(d => d.AgentUserId == AgentId);
+        if (draft == null || draft.Answers().Setup is not (SetupSteps.Done or SetupSteps.Closed)) return RedirectToAction(nameof(Index));
+        if (keep)
+        {
+            var answers = draft.Answers();
+            answers.ExtrasKept = true;
+            draft.Set(answers);
+            await _db.SaveChangesAsync();
+            TempData["Success"] = "Kept. Those pages stay on your website; you can hide one here whenever you like.";
+            return RedirectToAction(nameof(Done));
+        }
+        var (hidden, notes) = await HideExtrasAsync(_db, AgentId, hide);
+        if (hidden.Count == 0 && notes.Count == 0) TempData["Error"] = "Tick the pages to hide first, or choose Keep them all.";
+        else if (hidden.Count == 0) TempData["Error"] = string.Join(" ", notes);
+        else TempData["Success"] = "Hidden: " + string.Join("; ", hidden) + ". "
+            + (hidden.Count == 1 && !hidden[0].Contains(" under it", StringComparison.Ordinal) ? "It is" : "They are")
+            + " off your website and its menu, and still under Manage Pages: open one there and switch Published on to show it again."
+            + (notes.Count > 0 ? " " + string.Join(" ", notes) : string.Empty);
+        return RedirectToAction(nameof(Done));
+    }
 
     // The finish list (the owner's local test, 2026-12-28: "from the page that says your website is ready it is not
     // ready", and leaving it for the logo lost the other choices). What a new site still lacks is read from the site,
@@ -525,7 +645,9 @@ public class SetupController : Controller
             Domain = string.IsNullOrWhiteSpace(site?.CustomDomain) ? agent.DomainName ?? string.Empty : site!.CustomDomain,
             OwnDomain = !string.IsNullOrWhiteSpace(site?.CustomDomain),
             OnDashboard = draft?.Answers().Setup == SetupSteps.Done,
-            Todos = await TodosAsync(_db, AgentId)
+            Todos = await TodosAsync(_db, AgentId),
+            Extras = await ExtrasAsync(_db, AgentId),
+            ExtrasKept = draft?.Answers().ExtrasKept == true
         });
     }
 

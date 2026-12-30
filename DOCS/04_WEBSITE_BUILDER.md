@@ -40,6 +40,12 @@ everything on it is done or you click **Hide this**, so you can leave it and com
 click away: on **My Website**, under your design, **Your website's finish list**. **See my website** opens your
 website, and **Edit my pages** opens your pages for editing.
 
+If your business is not an advice office, the list also has **Pages you may not need**: the starter pages written
+for advice businesses (Free Newsletter, Request Meeting, and Resources with its articles). Tick the ones that do not
+suit you and click **Hide the ticked pages**, or click **Keep them all**. A hidden page leaves your website and its
+menu and stays under **Manage Pages**, where switching **Published** on shows it again; nothing is deleted. When
+Request Meeting is hidden, the buttons that opened it open your Contact page instead.
+
 The set-up changes your website itself. You do not need the builder for any of it.
 
 After the set-up your design has one home: **My Website**, **Your website's design** (see Choose a Design). Your

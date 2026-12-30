@@ -98,6 +98,50 @@
             </div>
           </li>
         }
+        @if (Model.Extras.Count > 0)
+        {
+          @* 815 (decision 88): the starter pages written for advice businesses. Not counted with the list above: nothing
+             is missing from the website, the owner only decides whether these suit their business. *@
+          var extrasShown = Model.Extras.Where(e => e.Shown).ToList();
+          var extrasHidden = Model.Extras.Where(e => !e.Shown).ToList();
+          var extrasSettled = extrasShown.Count == 0 || Model.ExtrasKept;
+          <li class="list-group-item py-3" data-todo="extras">
+            <div class="d-flex gap-3 align-items-start">
+              <div class="fs-4 @(extrasSettled ? "text-success" : "text-muted")" aria-hidden="true"><i class="fas @(extrasSettled ? "fa-circle-check" : "fa-circle-question")"></i></div>
+              <div class="flex-grow-1" style="min-width:0">
+                <div class="fw-semibold">Pages you may not need <span class="fw-normal text-muted">(optional)</span></div>
+                <div class="small text-muted">Your website started with a few pages written for advice businesses. Keep the ones that suit you and hide the rest. A hidden page leaves your website and its menu and stays under <a href="/portal/WebsitePages">Manage Pages</a>, where switching <strong>Published</strong> on shows it again. Nothing is deleted.</div>
+                @if (extrasHidden.Count > 0)
+                {
+                  <div class="small mt-2"><strong>Hidden now:</strong> @string.Join(", ", extrasHidden.Select(e => e.Pages > 1 ? $"{e.Title} ({e.Pages} pages)" : e.Title)).</div>
+                }
+                @if (extrasShown.Count > 0)
+                {
+                  <form method="post" action="/portal/Setup/Extras" class="mt-2">
+                    @Html.AntiForgeryToken()
+                    <fieldset>
+                      <legend class="form-label small fw-semibold mb-1">@(Model.ExtrasKept ? "You kept these. To hide one after all, tick it:" : "On your website now. Tick the ones to hide:")</legend>
+                      @foreach (var extra in extrasShown)
+                      {
+                        <div class="form-check">
+                          <input class="form-check-input" type="checkbox" name="hide" value="@extra.Slug" id="extra-@extra.Slug" checked="@(!Model.ExtrasKept)" />
+                          <label class="form-check-label small" for="extra-@extra.Slug">@(extra.Title + (extra.Pages > 1 ? $" and the {extra.Pages - 1} {(extra.Pages == 2 ? "page" : "pages")} under it" : string.Empty) + (extra.Slug == IPRO.Web.Controllers.SetupController.MeetingSlug ? ". Buttons that open it will open your Contact page instead" : string.Empty))</label>
+                        </div>
+                      }
+                    </fieldset>
+                    <div class="d-flex flex-wrap gap-2 mt-2">
+                      <button type="submit" class="btn btn-sm @(Model.ExtrasKept ? "btn-outline-secondary" : "btn-primary")">Hide the ticked pages</button>
+                      @if (!Model.ExtrasKept)
+                      {
+                        <button type="submit" name="keep" value="true" class="btn btn-sm btn-outline-secondary">Keep them all</button>
+                      }
+                    </div>
+                  </form>
+                }
+              </div>
+            </div>
+          </li>
+        }
         <li class="list-group-item py-3" data-todo="domain">
           <div class="d-flex flex-wrap gap-3 align-items-start">
             <div class="fs-4 @(Model.OwnDomain ? "text-success" : "text-muted")" aria-hidden="true"><i class="fas @(Model.OwnDomain ? "fa-circle-check" : "fa-globe")"></i></div>

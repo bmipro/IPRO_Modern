@@ -14,7 +14,11 @@ namespace IPRO.DataAccess;
 // defaults when both processes evaluate it against the same empty table.
 public static class WebsiteTemplateSeeder
 {
-    public const string DefaultTemplateName = "Professional Adviser";
+    // 816 (decision 90, the owner 2026-12-29: "The simplest fix is a neutral" name, and "Sure" to this one): the design
+    // every new account starts on read "Professional Adviser" on a plumber's and a salon's screen.
+    public const string DefaultTemplateName = "Modern Professional";
+    public const string EarlierDefaultTemplateName = "Professional Adviser";
+    public const string RenamedDefaultFixUp = "WebsiteTemplates:modern-professional-name";   // SeedLedger.FixUps
     public const string DefaultTemplateKey = "modern-professional";
     public const string ClassicSidebarTemplateKey = "classic-sidebar";
     public const string EditorialVisualTemplateKey = "editorial-visual";
@@ -37,13 +41,23 @@ public static class WebsiteTemplateSeeder
         var putIn = new System.Collections.Generic.List<string>();
         if (!recorded.Contains(DefaultTemplateKey))
         {
-            if (!templates.Any(t => t.TemplateKey == DefaultTemplateKey || t.Name == DefaultTemplateName))
+            if (!templates.Any(t => t.TemplateKey == DefaultTemplateKey || t.Name == DefaultTemplateName || t.Name == EarlierDefaultTemplateName))
             {
                 var defaultTemplate = CreateDefaultTemplate();
                 defaultTemplate.IsDefault = !templates.Any(t => t.IsDefault);
                 db.WebsiteTemplates.Add(defaultTemplate);
             }
             putIn.Add(DefaultTemplateKey);
+        }
+
+        // 816: the starting design that still has its shipped name gets the neutral one. ONCE, and recorded as the
+        // other one-time corrections are (SeedLedger.FixUps): a name SuperAdmin gave it, before or after, stands.
+        // Only the name changes; no website does. Saved by the save at the end of this step.
+        if (!(await SeedLedger.RecordedAsync(db, SeedLedger.FixUps)).Contains(RenamedDefaultFixUp))
+        {
+            foreach (var shippedName in templates.Where(t => t.TemplateKey == DefaultTemplateKey && t.Name == EarlierDefaultTemplateName))
+                shippedName.Name = DefaultTemplateName;
+            SeedLedger.Record(db, SeedLedger.FixUps, new[] { RenamedDefaultFixUp });
         }
 
         if (!recorded.Contains(ClassicSidebarTemplateKey))

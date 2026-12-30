@@ -38,7 +38,7 @@ internal static class PublicSitePages
         ("Ocean Blue", "#1457d9"), ("Sunset Orange", "#d9541f"), ("Forest Green", "#1f7a4d"), ("Slate Gray", "#4b5563"),
         ("Burgundy", "#7a1f3d"), ("Royal Purple", "#5b2f9e"), ("Amber Gold", "#b8892b"), ("Teal", "#0f8c8c"),
         ("Heritage Green", "#1F6B4D"), ("Modern Minimal", "#0EA5E9"), ("Classic Navy", "#1B3A5C"),
-        ("Classic Sidebar", "#315b46"), ("Editorial Visual", "#b42318"), ("Professional Adviser", "#1457d9")
+        ("Classic Sidebar", "#315b46"), ("Editorial Visual", "#b42318"), ("Modern Professional", "#1457d9")
     };
 
     private static readonly SemaphoreSlim AppGate = new(1, 1);

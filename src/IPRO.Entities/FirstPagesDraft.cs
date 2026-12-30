@@ -69,6 +69,9 @@ public class FirstPagesAnswers
     // 810 (decision 84): where the guided set-up stands, "" when the account never used it. Not an answer: the
     // writer reads the named fields above and nothing else.
     public string Setup { get; set; } = string.Empty;
+    // 815 (decision 88): the finish list's "Pages you may not need" was answered with Keep them all. Not an answer
+    // either: it only stops the line from asking again.
+    public bool ExtrasKept { get; set; }
 
     public bool IsEmpty => string.IsNullOrWhiteSpace(Services) && string.IsNullOrWhiteSpace(Area) && YearsInBusiness == null
         && string.IsNullOrWhiteSpace(WhoYouHelp) && string.IsNullOrWhiteSpace(SetsYouApart);
