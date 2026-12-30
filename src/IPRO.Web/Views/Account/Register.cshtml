@@ -79,6 +79,8 @@ form{padding:32px 38px 38px;display:flex;flex-direction:column;gap:22px;}
 
 .form-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px 22px;}
 .form-row{display:flex;flex-direction:column;gap:7px;margin:0;}
+/* 816: a row the page hides stays hidden (display:flex above outranked the hidden attribute, so "Your website" showed beside "Build my website with iPro"). */
+.form-row[hidden]{display:none;}
 .form-row label{font-size:13px;font-weight:700;color:#26364f;}
 /* 646: keep the website you already have */
 .website-choice{display:flex;flex-direction:column;gap:12px;}
@@ -341,6 +343,19 @@ textarea:focus{box-shadow:none;}
               <option value="@businessTypeOption.Value">@businessTypeOption.Label</option>
             }
           </select>
+        </div>
+        @* 816 (decisions 89 and 92): the line of work, asked here when "Another profession" is chosen, so the new
+           website starts with pages written for that kind of business. Optional. Shown always without scripts. *@
+        <div class="form-row" id="professionRow">
+          <label asp-for="Profession">Your line of work (optional):</label>
+          <input asp-for="Profession" class="short" maxlength="@IPRO.Entities.Professions.MaxLength" list="signupProfessions" autocomplete="off" placeholder="Such as Plumber, Hair salon, Photographer" aria-describedby="professionHint"/>
+          <datalist id="signupProfessions">
+            @foreach (var professionName in IPRO.Entities.Professions.NamesFor(IPRO.DataAccess.StarterBusinessTypes.Generic))
+            {
+              <option value="@professionName"></option>
+            }
+          </datalist>
+          <small id="professionHint">Pick one from the list or type your own. Your website starts with pages written for your kind of business.</small>
         </div>
         @if (trialPackage != null)
         {
@@ -632,6 +647,17 @@ textarea:focus{box-shadow:none;}
   }
   document.querySelectorAll('input[name=KeepOwnWebsite]').forEach(function (radio) { radio.addEventListener('change', syncWebsiteChoice); });
   syncWebsiteChoice();
+})();
+</script>
+<script nonce="@Context.GetCspNonce()">
+(function () {
+  // 816: the line of work is asked only of "Another profession"; the three named editions already say it.
+  var type = document.getElementById('BusinessType');
+  var row = document.getElementById('professionRow');
+  if (!type || !row) return;
+  function syncProfession() { row.hidden = type.value !== '@IPRO.DataAccess.StarterBusinessTypes.Generic'; }
+  type.addEventListener('change', syncProfession);
+  syncProfession();
 })();
 </script>
 </body>

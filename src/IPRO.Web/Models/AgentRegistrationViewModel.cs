@@ -52,6 +52,11 @@ public class AgentRegistrationViewModel
     [Required, StringLength(80, ErrorMessage = "Business type can be at most 80 characters.")]
     public string BusinessType { get; set; } = string.Empty;
 
+    // 816: asked when "Another profession" is chosen, so the account starts with the starter website written for
+    // that kind of business (StarterPacks). Optional: without it the general set is used, as before.
+    [StringLength(80, ErrorMessage = "Your line of work can be at most 80 characters.")]
+    public string? Profession { get; set; }
+
     [Range(1, int.MaxValue, ErrorMessage = "Package is required.")]
     public int PackageId { get; set; }
 

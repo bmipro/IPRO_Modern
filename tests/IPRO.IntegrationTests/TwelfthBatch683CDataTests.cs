@@ -241,7 +241,7 @@ public class TwelfthBatch683CDataTests
         Assert.Equal(articles.Count, await db.SeededItems.CountAsync(s => s.Kind == SeedLedger.Articles));
 
         var forms = await db.WebsiteStarterForms.AsNoTracking().Select(f => new { f.BusinessType, f.Title }).ToListAsync();
-        Assert.Equal(14, forms.Count);
+        Assert.Equal(19, forms.Count);   // 816: fourteen, and the request form of each of the five starter packs
         Assert.Equal(forms.Count, forms.Distinct().Count());
         Assert.Equal(forms.Count, await db.SeededItems.CountAsync(s => s.Kind == SeedLedger.Forms));
 

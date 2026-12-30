@@ -10,6 +10,27 @@
 
 ## Set Up Your Website
 
+**What a new website starts with.** Your account is given a starter website the moment you sign up, so there is
+never an empty page. Accountants, advisers and mortgage professionals get the pages written for their field. If you
+chose **Another profession** and gave your line of work on the sign-up form, the pages are the ones written for your
+kind of business:
+
+| Kind of business | Pages in the menu | The page your buttons lead to |
+|---|---|---|
+| Home trades (plumber, electrician, handyman) | Home, Services, About, Reviews, Tips, Contact | Request Service |
+| Building and renovation (contractor, roofer, painter) | Home, Services, About, Reviews, Tips, Contact | Request a Quote |
+| Outdoor and property (landscaper, cleaning, pest control) | Home, Services, About, Reviews, Tips, Contact | Request a Quote |
+| Health, beauty and wellness (clinic, salon, fitness) | Home, Services, About, Reviews, Tips, Contact | Book a Visit |
+| Creative and events (photographer, planner, florist) | Home, Services, About, Reviews, Tips, Contact | Start a Project |
+
+The request page has a form with the questions that kind of business asks; answers arrive under **Forms**, and you
+can change the questions there. **Tips** holds three short articles written for your customers; edit or remove them
+under **Articles**. **Book a Visit** also carries the online booking section, which shows your free times once you
+switch **Online Booking** on. An office (a lawyer, a consultant), or a line of work iPro cannot place, starts with
+the general pages: Home, About, Testimonials, Contact, Free Newsletter, Request Meeting and Resources. Every page is
+yours to change, and the set-up below rewrites Home, Services, About and Contact from your own answers. A website
+that already exists is never changed by this.
+
 A new account's Dashboard shows one card, **Set up your website**. It takes you from a starter website to your own in
 three steps, about five minutes. You can stop at any step; the card then says **Continue setting up your website:
 step 2 of 3** and takes you back to where you were. The same set-up is under **My Website**, under your design, as

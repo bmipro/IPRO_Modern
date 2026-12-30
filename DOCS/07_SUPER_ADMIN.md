@@ -359,6 +359,22 @@ Do not add close-up portraits, or anything whose source you do not know.
 
 New agents receive matching starter pages based on business type/package. Agents may edit their resulting content.
 
+**Starter sets for kinds of business (Another profession).** Five more names appear in the business type lists of
+Starter Content, Starter Articles and Starter Forms: **Generic: Home trades**, **Generic: Building and renovation**,
+**Generic: Outdoor and property**, **Generic: Health, beauty and wellness** and **Generic: Creative and events**.
+Each is a whole starter website for an account that chose Another profession and gave a line of work of that kind
+at sign-up: six pages, one request form, three articles. Such an account gets its set and nothing of the shared
+("All") or "Generic" rows, and no calculators.
+
+- The request form is found by its **key**, which is the address of the set's request page (`request-service`,
+  `request-quote`, `book-visit`, `start-project`), so its title may be changed. Deactivate or delete it and the
+  request page of new sites keeps a plain contact block.
+- Each page, form and article is put in **once**. What you change, switch off or delete stays that way at the next
+  release.
+- Switch off every page of a set and accounts of that kind get the "Generic" set again, whole.
+- A line of work iPro cannot place, and every office (lawyer, consultant), keeps the "Generic" set.
+- No existing website changes when a set is edited: a set is copied to a website when the website is made.
+
 ### Starter Articles
 
 **Starter Articles** are the Resources articles a new agent receives for their business type. The list

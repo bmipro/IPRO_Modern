@@ -54,9 +54,11 @@ public class FormsController : Controller
 
         var agent = await _db.AgentUsers.AsNoTracking().FirstOrDefaultAsync(a => a.Id == AgentId);
         var businessType = agent?.BusinessType ?? "All";
+        // 816: an account with a starter pack is offered the pack's own form as well (its request form, to add again).
+        var packType = agent == null ? businessType : await IPRO.DataAccess.StarterPacks.StarterTypeAsync(_db, agent);
 
         var templates = await _db.WebsiteStarterForms.AsNoTracking()
-            .Where(f => f.IsActive && (f.BusinessType == businessType || f.BusinessType == "All"))
+            .Where(f => f.IsActive && (f.BusinessType == businessType || f.BusinessType == packType || f.BusinessType == "All"))
             .OrderBy(f => f.BusinessType == "All" ? 1 : 0).ThenBy(f => f.SortOrder)
             .ToListAsync();
         var templateIds = templates.Select(t => t.Id).ToList();
@@ -77,12 +79,13 @@ public class FormsController : Controller
 
         var agent = await _db.AgentUsers.AsNoTracking().FirstOrDefaultAsync(a => a.Id == AgentId);
         var businessType = agent?.BusinessType ?? "All";
+        var packType = agent == null ? businessType : await IPRO.DataAccess.StarterPacks.StarterTypeAsync(_db, agent);   // 816
 
         // Re-checks visibility server-side rather than trusting the id came from the gallery this
         // agent was actually shown -- defends against adopting a different vertical's template by
         // guessing an id.
         var template = await _db.WebsiteStarterForms.FirstOrDefaultAsync(f => f.Id == starterFormId
-            && f.IsActive && (f.BusinessType == businessType || f.BusinessType == "All"));
+            && f.IsActive && (f.BusinessType == businessType || f.BusinessType == packType || f.BusinessType == "All"));
         if (template == null) return NotFound();
 
         var form = await IPRO.DataAccess.WebsiteFormTemplateCopier.CopyToAgentAsync(_db, template, AgentId);

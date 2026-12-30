@@ -108,6 +108,11 @@ public class SetupController : Controller
         var siteId = await db.AgentWebsites.AsNoTracking().Where(w => w.AgentUserId == agentId).Select(w => (int?)w.Id).FirstOrDefaultAsync();
         if (siteId == null) return list;
         var pages = await db.WebsitePages.AsNoTracking().Where(p => p.AgentWebsiteId == siteId).ToListAsync();
+        // 816: a website that started from its kind of business's own starter pack has none of the advice-firm pages;
+        // its Tips page (addressed "resources" too) holds its own three articles and is not one to offer hiding.
+        if (StarterPacks.For(agent) is { } pack && pages.Any(p => string.Equals(p.Slug, pack.RequestSlug, StringComparison.OrdinalIgnoreCase))
+            && !pages.Any(p => string.Equals(p.Slug, MeetingSlug, StringComparison.OrdinalIgnoreCase) || string.Equals(p.Slug, "free-newsletter", StringComparison.OrdinalIgnoreCase)))
+            return list;
         foreach (var slug in ExtraSlugs)
         {
             var top = pages.FirstOrDefault(p => p.ParentPageId == null && !p.IsHomePage && string.Equals(p.Slug, slug, StringComparison.OrdinalIgnoreCase));

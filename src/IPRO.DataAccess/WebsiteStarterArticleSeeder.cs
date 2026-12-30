@@ -326,6 +326,8 @@ public static class WebsiteStarterArticleSeeder
             // 495: the Generic edition's library (GenericStarterArticles). Added per title like every
             // other article here, so it reaches a database that was seeded long ago.
             .Concat(GenericStarterArticles.All.Select((a, i) => Article(StarterBusinessTypes.Generic, a.Title, a.Summary, a.Content, i, a.Category)))
+            // 816: the three articles of each starter pack (PackStarterArticles), shown under "Tips" on a new site.
+            .Concat(PackStarterArticles.ByPack.SelectMany(pack => pack.Value.Select((a, i) => Article(pack.Key, a.Title, a.Summary, a.Content, i))))
             // 499: the Insurance / Financial and Mortgage libraries (EditionStarterArticles). From 10 up,
             // so each edition's two older articles still read first inside their category.
             .Concat(EditionStarterArticles.InsuranceFinancial.Select((a, i) => Article("Insurance / Financial", a.Title, a.Summary, a.Content, 10 + i, a.Category)))

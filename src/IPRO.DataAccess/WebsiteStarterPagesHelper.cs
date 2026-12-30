@@ -32,9 +32,12 @@ public static class WebsiteStarterPagesHelper
         // exist BEFORE the page blocks reference its id -- same two-phase shape as EnsureResourcesAsync.
         // If the starter form is ever deactivated or deleted, this quietly falls back to the seeded
         // contact block rather than provisioning a broken page.
-        var meetingTemplate = await MeetingFormAsync(db, agent.BusinessType);
+        // 816: an account with a starter pack has the pack's own request page and form in that place.
+        var pack = await StarterPacks.ForSiteAsync(db, agent);
+        var requestSlug = pack?.RequestSlug ?? WebsiteStarterForm.MeetingKey;
+        var meetingTemplate = pack == null ? await MeetingFormAsync(db, agent.BusinessType) : await PackFormAsync(db, pack);
         string? meetingFormSettingsJson = null;
-        if (meetingTemplate != null && selected.Any(p => p.Slug.Equals("request-meeting", StringComparison.OrdinalIgnoreCase)))
+        if (meetingTemplate != null && selected.Any(p => p.Slug.Equals(requestSlug, StringComparison.OrdinalIgnoreCase)))
         {
             var meetingForm = await WebsiteFormTemplateCopier.CopyToAgentAsync(db, meetingTemplate, agentId);
             meetingFormSettingsJson = new WebsiteFormSettings { WebsiteFormId = meetingForm.Id }.ToJson();
@@ -59,7 +62,7 @@ public static class WebsiteStarterPagesHelper
 
         foreach (var starter in selected)
         {
-            var isMeetingPage = starter.Slug.Equals("request-meeting", StringComparison.OrdinalIgnoreCase);
+            var isMeetingPage = starter.Slug.Equals(requestSlug, StringComparison.OrdinalIgnoreCase);
             db.WebsitePages.Add(new WebsitePage
             {
                 AgentWebsiteId = website.Id,
@@ -113,11 +116,37 @@ public static class WebsiteStarterPagesHelper
             .FirstOrDefault();
     }
 
+    // 816: the request form of a starter pack: the active one that carries the address of the pack's request page as
+    // its key, the oldest first when there are two. Null when it was deactivated or deleted: the page keeps its
+    // contact block.
+    public static async Task<WebsiteStarterForm?> PackFormAsync(IPRODbContext db, StarterPacks.Pack pack) =>
+        await db.WebsiteStarterForms
+            .AsNoTracking()
+            .Where(f => f.IsActive && f.SystemKey == pack.RequestSlug && f.BusinessType == pack.Name)
+            .OrderBy(f => f.Id)
+            .FirstOrDefaultAsync();
+
     // The starter pages a site of this agent gets: one per address, the agent's own business type and
     // package before the shared ("All") ones, in the pack's order. 584: the start-again screen lists
     // them before anything is written.
+    // 816: an account with a starter pack gets the pack's pages and no others (StarterPacks).
     public static async Task<List<WebsiteStarterPage>> SelectAsync(IPRODbContext db, AgentUser agent)
     {
+        if (await StarterPacks.ForSiteAsync(db, agent) is { } pack)
+        {
+            var own = await db.WebsiteStarterPages
+                .AsNoTracking()
+                .Include(p => p.Blocks)
+                .Where(p => p.IsActive && p.BusinessType == pack.Name &&
+                            (!p.BillingRuleId.HasValue || p.BillingRuleId == agent.PackageId))
+                .ToListAsync();
+            return own
+                .GroupBy(p => p.Slug, StringComparer.OrdinalIgnoreCase)
+                .Select(group => group.OrderByDescending(p => p.BillingRuleId == agent.PackageId).First())
+                .OrderBy(p => p.SortOrder)
+                .ToList();
+        }
+
         var candidates = await db.WebsiteStarterPages
             .AsNoTracking()
             .Include(p => p.Blocks)

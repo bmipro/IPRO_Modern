@@ -48,8 +48,12 @@ public static class WebsiteStarterResourcesHelper
         }
 
         var agent = await db.AgentUsers.AsNoTracking().FirstAsync(a => a.Id == agentId);
-        var selected = await SelectArticlesAsync(db, agent.BusinessType);
-        var calculatorEntries = VerticalCalculatorCatalog.ForBusinessType(agent.BusinessType);
+        // 816: an account with a starter pack gets the pack's articles under "Tips", and no calculators (the
+        // catalogue's are money calculators).
+        var starterType = await StarterPacks.StarterTypeAsync(db, agent);
+        var isPack = StarterPacks.IsPack(starterType);
+        var selected = await SelectArticlesAsync(db, starterType);
+        var calculatorEntries = isPack ? Array.Empty<VerticalCalculatorCatalog.CalculatorEntry>() : VerticalCalculatorCatalog.ForBusinessType(agent.BusinessType);
         // Calculators come from a code-level catalog, so Resources is worth building even for a
         // vertical that has no starter articles yet.
         if (selected.Count == 0 && calculatorEntries.Count == 0) return;
@@ -102,21 +106,21 @@ public static class WebsiteStarterResourcesHelper
         var resourcesPage = new WebsitePage
         {
             AgentWebsiteId = website.Id,
-            Title = "Resources",
+            Title = isPack ? PackTitle : "Resources",
             Slug = ResourcesSlug,
-            NavigationLabel = "Resources",
-            MetaTitle = "Resources",
-            MetaDescription = "Helpful articles and resources.",
+            NavigationLabel = isPack ? PackTitle : "Resources",
+            MetaTitle = isPack ? PackTitle : "Resources",
+            MetaDescription = isPack ? "Short, practical articles." : "Helpful articles and resources.",
             ShowInNavigation = true,
             IsPublished = true,
-            SortOrder = nextOrder,
+            SortOrder = isPack ? PackSortOrder : nextOrder,
             Blocks = new List<WebsiteContentBlock>
             {
                 new()
                 {
                     BlockType = WebsiteBlockTypes.Text,
-                    Heading = "Resources",
-                    Body = "Helpful articles and updates, added from time to time.",
+                    Heading = isPack ? PackTitle : "Resources",
+                    Body = isPack ? "Short, practical articles, added from time to time." : "Helpful articles and updates, added from time to time.",
                     SortOrder = 0,
                     IsVisible = true
                 },
@@ -336,11 +340,13 @@ public static class WebsiteStarterResourcesHelper
     // The starter articles a Resources section of this business type carries: one per title, the
     // business type's own before the shared ("All") one, in the pack's order. 584: the start-again
     // screen lists them, and which of the adviser's articles belong to another pack.
+    // 816: a starter pack's name gives the pack's articles only (the shared ones are written for advice firms).
     public static async Task<List<WebsiteStarterArticle>> SelectArticlesAsync(IPRODbContext db, string businessType)
     {
+        var shared = StarterPacks.IsPack(businessType) ? businessType : "All";
         var candidates = await db.WebsiteStarterArticles
             .AsNoTracking()
-            .Where(a => a.IsActive && (a.BusinessType == businessType || a.BusinessType == "All"))
+            .Where(a => a.IsActive && (a.BusinessType == businessType || a.BusinessType == shared))
             .ToListAsync();
         return candidates
             .GroupBy(a => a.Title, StringComparer.OrdinalIgnoreCase)
@@ -348,6 +354,11 @@ public static class WebsiteStarterResourcesHelper
             .OrderBy(a => a.SortOrder)
             .ToList();
     }
+
+    // 816: what a starter pack's Resources page is called, and where it sits in the menu (after Reviews, before
+    // Contact: WebsiteStarterPackSeeder leaves that place free). Its address stays "resources".
+    public const string PackTitle = "Tips";
+    public const int PackSortOrder = 4;
 
     private static string Slugify(string title)
     {

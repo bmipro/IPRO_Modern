@@ -1707,6 +1707,10 @@ public class AccountController : Controller
         BusinessFax = model.BusinessFax ?? "",
         CellPhone = model.CellPhone ?? "",
         BusinessType = model.BusinessType,
+        // 816: the line of work typed at sign-up, kept for "Another profession" only (the form asks nobody else).
+        Profession = string.Equals(model.BusinessType?.Trim(), StarterBusinessTypes.Generic, StringComparison.OrdinalIgnoreCase)
+            ? Professions.Clean(model.Profession)
+            : string.Empty,
         PackageId = model.PackageId,
         PromotionCode = model.PromotionCode ?? "",
         IsActive = true

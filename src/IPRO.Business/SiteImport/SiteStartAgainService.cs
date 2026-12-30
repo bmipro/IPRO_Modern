@@ -118,10 +118,14 @@ public static class SiteStartAgainService
             .ToList();
 
         var starterPages = await WebsiteStarterPagesHelper.SelectAsync(db, agent);
-        var resourcesArticles = await WebsiteStarterResourcesHelper.SelectArticlesAsync(db, businessType);
-        var calculators = VerticalCalculatorCatalog.ForBusinessType(businessType);
+        // 816: an account with a starter pack gets the pack's articles, no calculators, and the pack's request form.
+        var pack = await StarterPacks.ForSiteAsync(db, agent);
+        var resourcesArticles = await WebsiteStarterResourcesHelper.SelectArticlesAsync(db, pack?.Name ?? businessType);
+        var calculators = pack != null ? Array.Empty<VerticalCalculatorCatalog.CalculatorEntry>() : VerticalCalculatorCatalog.ForBusinessType(businessType);
         var hasResources = resourcesArticles.Count > 0 || calculators.Count > 0;
-        var meetingFormComing = starterPages.Any(p => p.Slug.Equals("request-meeting", StringComparison.OrdinalIgnoreCase))
+        var meetingFormComing = pack != null
+            ? starterPages.Any(p => p.Slug.Equals(pack.RequestSlug, StringComparison.OrdinalIgnoreCase)) && await WebsiteStarterPagesHelper.PackFormAsync(db, pack) != null
+            : starterPages.Any(p => p.Slug.Equals("request-meeting", StringComparison.OrdinalIgnoreCase))
             && await WebsiteStarterPagesHelper.MeetingFormAsync(db, businessType) != null;   // 683 (A03-06): by its key, not its title
 
         // The articles the new pages name: Resources' and those of the Did You Know sections.

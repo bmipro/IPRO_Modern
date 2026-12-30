@@ -10,6 +10,11 @@ password on the form, and the form leads straight to payment.
 2. Enter the contact information, then the company details (company, address, city, province, postal code,
    country and time zone).
 3. Enter the business phone and choose the **Business Type**. The choice decides the starter content.
+   With **Another profession** chosen, one more field appears: **Your line of work**. Pick it from the list or type
+   it in your own words. It is optional. A plumber, a builder, a landscaper, a salon or a photographer who fills it
+   in starts with a website written for that kind of business: its own pages (Services, Reviews, Tips), its own
+   request page and form (Request Service, Request a Quote, Book a Visit or Start a Project), and three short
+   articles. Left empty, or with a line of work iPro cannot place, the account starts with the general pages.
 4. Choose **Monthly** or **Annually** for the plan.
 5. Optionally enter a **Promotion Code** and click **Apply** to see the discount before submitting. A Refer a
    Friend link fills the code in and the page leads with the gift.

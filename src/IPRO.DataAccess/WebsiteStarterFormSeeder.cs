@@ -155,6 +155,52 @@ public static class WebsiteStarterFormSeeder
                     Field(WebsiteFormFieldTypes.Textarea, "What would you like us to help with first?", required: true),
                     Field(WebsiteFormFieldTypes.Textarea, "Anything we should know before we begin?"),
                     Field(WebsiteFormFieldTypes.Dropdown, "Best time to reach you", options: new[] { "Morning", "Afternoon", "Evening", "Any time" })),
+                // 816 (decisions 89 and 92, 2026-12-30): the request form of each starter pack (StarterPacks). Its key
+                // is the address of the pack's request page, which is how a new site's page finds it
+                // (WebsiteStarterPagesHelper.RequestFormAsync). Name, email and phone are built in by the renderer.
+                PackTemplate(StarterPacks.HomeTrades, "Request Service",
+                    "Tell us what is going on and we will get back to you to arrange a time.",
+                    Field(WebsiteFormFieldTypes.Dropdown, "What do you need?", required: true,
+                        options: new[] { "Repair", "Installation or replacement", "Maintenance or inspection", "Not sure" }),
+                    Field(WebsiteFormFieldTypes.Textarea, "Describe the problem", required: true),
+                    Field(WebsiteFormFieldTypes.Text, "Address or postal code of the job"),
+                    Field(WebsiteFormFieldTypes.Dropdown, "How soon?", options: new[] { "As soon as possible", "This week", "No rush" }),
+                    ReachYou()),
+                PackTemplate(StarterPacks.Building, "Request a Quote",
+                    "Tell us about your project and we will arrange a time to look at it.",
+                    Field(WebsiteFormFieldTypes.Dropdown, "What kind of work?", required: true,
+                        options: new[] { "Renovation", "Repair", "New build or addition", "Not sure" }),
+                    Field(WebsiteFormFieldTypes.Textarea, "Tell us about the project", required: true),
+                    Field(WebsiteFormFieldTypes.Text, "Address or postal code"),
+                    Field(WebsiteFormFieldTypes.Dropdown, "When would you like to start?",
+                        options: new[] { "As soon as possible", "In the next few months", "Just planning" }),
+                    Field(WebsiteFormFieldTypes.Text, "Budget range, if you have one"),
+                    ReachYou()),
+                PackTemplate(StarterPacks.Outdoor, "Request a Quote",
+                    "Tell us about your property and what you need, and we will get back to you with a price.",
+                    Field(WebsiteFormFieldTypes.Dropdown, "What do you need?", required: true,
+                        options: new[] { "One-time job", "Regular service", "Seasonal contract", "Not sure" }),
+                    Field(WebsiteFormFieldTypes.Dropdown, "What kind of property?", options: new[] { "Home", "Business", "Rental or managed property" }),
+                    Field(WebsiteFormFieldTypes.Textarea, "Tell us about it", required: true),
+                    Field(WebsiteFormFieldTypes.Text, "Address or postal code"),
+                    Field(WebsiteFormFieldTypes.Text, "How often?"),
+                    ReachYou()),
+                PackTemplate(StarterPacks.Health, "Book a Visit",
+                    "Tell us what you would like to book and when, and we will confirm it with you.",
+                    Field(WebsiteFormFieldTypes.Text, "What would you like to book?", required: true),
+                    Field(WebsiteFormFieldTypes.DateTime, "Preferred day and time",
+                        helpText: "We will confirm or suggest the closest available time."),
+                    Field(WebsiteFormFieldTypes.Dropdown, "Is this your first visit?", options: new[] { "Yes", "No" }),
+                    Field(WebsiteFormFieldTypes.Textarea, "Anything we should know?"),
+                    ReachYou()),
+                PackTemplate(StarterPacks.Creative, "Start a Project",
+                    "Tell us about your idea and we will get back to you with how we would approach it.",
+                    Field(WebsiteFormFieldTypes.Dropdown, "What is it for?", required: true,
+                        options: new[] { "A wedding or event", "A business", "A personal project", "Something else" }),
+                    Field(WebsiteFormFieldTypes.Text, "The date, if there is one"),
+                    Field(WebsiteFormFieldTypes.Textarea, "Tell us about it", required: true),
+                    Field(WebsiteFormFieldTypes.Text, "Budget range, if you have one"),
+                    Field(WebsiteFormFieldTypes.Text, "How did you hear about us?")),
             };
 
             // 683 (audit 2026-11-26, D02-03, A03-06): a form was put back whenever its title was not in the table, at
@@ -245,6 +291,19 @@ public static class WebsiteStarterFormSeeder
             SubmitButtonText = "Request my meeting",
             SuccessMessage = "Thank you - your meeting request is in. We will confirm the details by email within one business day."
         };
+
+    // 816: a starter pack's request form. Found by its key, the address of the pack's request page, so SuperAdmin may
+    // change its title.
+    private static FormTemplate PackTemplate(string pack, string title, string description, params FieldSeed[] fields) =>
+        new(pack, title, description, 0, fields)
+        {
+            SystemKey = StarterPacks.All.First(p => p.Name == pack).RequestSlug,
+            SubmitButtonText = "Send request",
+            SuccessMessage = "Thank you. Your request is in, and we will get back to you shortly."
+        };
+
+    private static FieldSeed ReachYou() =>
+        Field(WebsiteFormFieldTypes.Dropdown, "Best way to reach you", options: new[] { "Phone call", "Text message", "Email" });
 
     // The title the meeting forms are shipped with. 683 (A03-06): no longer how one is found (that is
     // WebsiteStarterForm.MeetingKey, see WebsiteStarterPagesHelper.MeetingFormAsync); SuperAdmin may change it.
