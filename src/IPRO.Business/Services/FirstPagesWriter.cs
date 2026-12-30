@@ -51,7 +51,9 @@ public static class FirstPagesWriter
         "- Services: heading and subheading name the line of work: write the subheading anew, one short line that says what " +
         "the business does for whom, and do not keep a placeholder such as 'Solutions designed around your needs'. The body is one service per line: exactly the services the owner " +
         "listed, in their words tidied up, nothing added. Every line names a service: a slogan or a promise ('On time, every time') " +
-        "is not a service and never goes in this list. If the owner listed no services, return this block's body unchanged.\n" +
+        "is not a service and never goes in this list. If the owner listed no services, return this block's body unchanged. " +
+        "The lines already in a Services body are samples, not this business's services: when the owner listed services, no sample line " +
+        "stays unless the owner listed that service, and every Services block of the website gets the same list.\n" +
         "- Text on the Home page: how working with this business goes, in terms of its line of work.\n" +
         "- Text on the About page: who the business is. Name the business. Say its line of work, the area it serves, who it serves, " +
         "how long it has been in business and what sets it apart, each ONLY if the owner gave it. ONE paragraph of three to five " +
@@ -132,6 +134,7 @@ public static class FirstPagesWriter
             var heading = Plain(Text(item, "heading"), HeadingMax, oneLine: true);
             var subheading = Plain(Text(item, "subheading"), SubheadingMax, oneLine: true);
             var body = Plain(Text(item, "body"), BodyMax, oneLine: false);
+            if (block.Type == WebsiteBlockTypes.Services) body = OwnServices(body, block.Body, facts.Answers.Services);
             if (heading.Length == 0) continue;
             if (heading == block.Heading.Trim() && subheading == block.Subheading.Trim() && body == block.Body.Trim()) continue;
             if (ClaimNotGiven(heading + "\n" + subheading + "\n" + body, given, block) != null) continue;
@@ -140,8 +143,50 @@ public static class FirstPagesWriter
             if (page == null) proposed.Add(page = new FirstPagesProposedPage { PageId = block.PageId, Title = block.PageTitle });
             page.Blocks.Add(new FirstPagesProposedBlock { BlockId = id, Heading = heading, Subheading = subheading, Body = body });
         }
+
+        // One list of services on the whole website: where the drafts for two Services blocks differ (the Home page
+        // named a service the Services page left out, the same staging try), every one of them gets the fullest list.
+        if (!string.IsNullOrWhiteSpace(facts.Answers.Services))
+        {
+            var lists = proposed.SelectMany(p => p.Blocks)
+                .Where(b => byId[b.BlockId].Type == WebsiteBlockTypes.Services && b.Body.Length > 0).ToList();
+            if (lists.Count > 1)
+            {
+                var fullest = lists.OrderByDescending(b => b.Body.Split('\n').Length).First().Body;
+                foreach (var list in lists) list.Body = fullest;
+            }
+        }
         return proposed;
     }
+
+    // Found on the owner's own staging try (2026-12-30, an electrician on the home-trades starter set): the starter's
+    // sample services ("Repairs", "Maintenance and inspections") read like real ones, so the AI kept them beside the
+    // owner's own. When the owner listed services, a line that is one of the block's sample lines stays only if the
+    // owner's list says it in its own words; a list left empty by that is the owner's list as typed.
+    internal static string OwnServices(string body, string sample, string? listed)
+    {
+        if (string.IsNullOrWhiteSpace(listed)) return body;
+        var own = ServiceWords(listed).ToHashSet();
+        var samples = (sample ?? "").Split('\n').Select(ServiceKey).Where(k => k.Length > 0).ToHashSet();
+        var lines = body.Split('\n')
+            .Where(l => l.Length > 0 && (!samples.Contains(ServiceKey(l)) || ServiceWords(l).All(own.Contains))).ToList();
+        if (lines.Count == 0)
+            lines = listed.Split(new[] { ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(l => Plain(l, 120, oneLine: true)).Where(l => l.Length > 0)
+                .Select(l => char.ToUpperInvariant(l[0]) + l[1..]).ToList();
+        return string.Join("\n", lines);
+    }
+
+    private static readonly Regex NotLetters = new(@"[^\p{L}\p{Nd}]+", RegexOptions.Compiled);
+    private static readonly HashSet<string> SmallWords = new() { "and", "the", "for", "our", "your", "with" };
+
+    private static string ServiceKey(string line) => string.Join(" ", ServiceWords(line));
+
+    // The words of a line that carry meaning, without a plural's last "s", so "Repairs" and "panel repair" meet.
+    private static IEnumerable<string> ServiceWords(string text) =>
+        NotLetters.Split((text ?? "").ToLowerInvariant())
+            .Where(w => w.Length > 2 && !SmallWords.Contains(w))
+            .Select(w => w.Length > 3 && w.EndsWith('s') ? w[..^1] : w);
 
     private static string Text(JsonElement item, string name) =>
         item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
