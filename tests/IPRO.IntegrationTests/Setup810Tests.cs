@@ -382,7 +382,7 @@ public class Setup810Tests
         Assert.Equal(new[] { "design", "pages", "logo", "banner" }, todos.Select(t => t.Key).ToArray());
         Assert.True(todos.Single(t => t.Key == "design").Done);
         Assert.Equal("Modern", todos.Single(t => t.Key == "design").Detail);
-        Assert.Equal("1 of your pages have the wording written from your answers.", todos.Single(t => t.Key == "pages").Detail);
+        Assert.Equal("1 of your pages has the wording written from your answers.", todos.Single(t => t.Key == "pages").Detail);
         Assert.False(todos.Single(t => t.Key == "logo").Done);
         Assert.False(todos.Single(t => t.Key == "banner").Done);
         Assert.Equal((2, 4), await SetupController.FinishCardAsync(db, agentId));

@@ -18,13 +18,20 @@ step 2 of 3** and takes you back to where you were. The same set-up is under **M
 1. **Your business.** Give your line of work (the one answer that is needed) and, if you like, your services, the
    area you cover and what sets you apart. **Your logo** can be added here too: it is stored at once, and the designs
    in the next step already show it. **Add more detail** has two more questions. Click **Next: your look**.
+   Your line of work can be picked from the list or typed in your own words; the designs suggested in the next step
+   go by it either way. With only your line of work filled in, no new wording is written: your starter pages stay,
+   and the next step says so.
 2. **Your look.** Three designs for your kind of business are shown, each on your own website. A line above them says
    when your pages have been written from your answers; from then on each design shows your own words. Click
    **Choose** on one, or **See all designs** for the rest. You then see your website in it at full size, and its menu
    opens your other pages in the same design. **Fine-tune the colour and font** is there if you want it. Click
-   **Use this design and go on**, or **Keep the design I have and go on**.
+   **Use this design and go on**, or **Keep the design I have and go on**. The three always look different from
+   one another at a glance; when fewer than three are made for your kind of business, the design your website has
+   and one more make up the three.
 3. **Your pages.** The wording written from your answers is shown page by page beside what the page says now.
-   Click **Use this** or **Keep what I have** on each page, or **Use all pages and finish**.
+   Click **Use this** or **Keep what I have** on each page, or **Use all pages and finish**. If nothing was written
+   because you gave only your line of work, **Add detail about my business** takes you back to step 1; once your
+   answers are saved you return here, without choosing your look again.
 
 The last screen is a short list read from your website itself: your design, your first pages, your logo, a
 picture on your Home page and, if you want one, your own domain. Each line says whether it is done and has its own
@@ -49,7 +56,8 @@ are whichever design you choose.
    small drawing in its own colours and font.
 3. The designs under **Recommended for your business** are the ones iPro suggests for your kind of work. Every design
    under **More designs** is open to you as well. With nine or more designs a search box finds one by name, layout or
-   font.
+   font, by the kind of business it is made for (type **trades**, **salon** or **lawyer**), or by a word of its
+   description.
 4. Click a design. Step 2 shows **your own website** in that design, with your pages and words. Nothing on your
    website has changed yet.
 5. Use **Computer**, **Tablet** and **Phone** above the view to see it at each size.

@@ -42,6 +42,8 @@ public class DashboardController : Controller
         // 791: the Status box says how long a free trial has left, where it used to say only "No active subscription".
         ViewBag.Trial = ViewBag.Subscription == null ? await TrialCountdown.ForAsync(_db, agentId, DateTime.UtcNow) : null;
         ViewBag.AgentName       = User.FindFirstValue("FullName");
+        // 814 (staging walk 2): an account made in the last day is new here, so it is not welcomed "back".
+        ViewBag.FirstDay = await _db.AgentUsers.AsNoTracking().AnyAsync(a => a.Id == agentId && a.CreatedAt > DateTime.UtcNow.AddDays(-1));
         // 593: everyone without two-step sign-in (the adviser, or the team member signed in) is asked to turn it on.
         ViewBag.TwoStepOff = TwoStepGate.AccountOf(User) is { } me && await TwoStepStore.FindAsync(_db, me) == null;
         // 730: a new account is offered its first pages; one whose draft is ready is told it waits.

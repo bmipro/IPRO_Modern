@@ -90,6 +90,11 @@
         {
           <div id="designWriting" class="alert alert-success border-0 py-2 small" role="status">Each design shows the wording written from your answers. Nothing is on your website yet.</div>
         }
+        else if (Model.NothingWritten)
+        {
+          @* 814: said here, where it used to be learned only at step 3. *@
+          <div class="alert alert-info border-0 py-2 small" role="status">You gave your line of work and no other detail, so no new wording was written: each design shows your starter pages. You can <a href="/portal/Setup/Business">add detail about your business</a> now or later.</div>
+        }
         <div id="designFirst" class="design-first"></div>
         <div class="d-flex flex-wrap gap-2 align-items-center mt-4">
           <button type="button" id="designSeeAll" class="btn btn-outline-primary" aria-expanded="false" aria-controls="designAll"><i class="fas fa-table-cells-large me-1" aria-hidden="true"></i>See all @Model.Count designs</button>
@@ -179,6 +184,7 @@
 
   <script type="application/json" id="designData">@Html.Raw(Model.DesignsJson)</script>
   <script type="application/json" id="designCurrent">@Html.Raw(Model.CurrentJson)</script>
+  <script type="application/json" id="designWords">@Html.Raw(Model.WordsJson)</script>
 </div>
 
 @section Scripts {

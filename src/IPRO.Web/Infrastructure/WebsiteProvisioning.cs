@@ -60,8 +60,14 @@ public static class WebsiteProvisioning
         return site;
     }
 
+    // 814 (staging walk 2): on the Generic edition (a plumber, a salon, any other profession) the website is the
+    // business's, so a new one is titled with the business name; the footer and the browser tab then say "Maple Hair
+    // Studio", where they said the owner's own name. An adviser's website keeps the adviser's name, as before, and no
+    // website that exists is changed.
     public static string DefaultSiteTitle(AgentUser agent)
     {
+        if (string.Equals((agent.BusinessType ?? string.Empty).Trim(), Professions.Generic, StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(agent.CompanyName)) return agent.CompanyName.Trim();
         var fullName = string.Join(" ", new[] { agent.FirstName, agent.LastName }
             .Where(part => !string.IsNullOrWhiteSpace(part)))
             .Trim();

@@ -118,6 +118,34 @@ public static class SiteDesigns
         return first;
     }
 
+    // 814 (staging walk 2): the three designs step 2 of the set-up shows. As before: the recommended ones in their
+    // order, then the design the website has. What is still missing used to be filled in name order, which put two
+    // dark Modern banners side by side for an account with no family; now each one added is the next that looks unlike
+    // those already chosen (when there is one).
+    public static List<string> FirstThreeKeys(SiteDesignCatalog catalog, string? currentKey)
+    {
+        var first = catalog.Items.Where(i => i.Recommended).Take(3).ToList();
+        var current = catalog.Items.FirstOrDefault(i => string.Equals(i.Key, currentKey, StringComparison.Ordinal));
+        if (first.Count < 3 && current != null && !first.Contains(current)) first.Add(current);
+        var left = catalog.Items.Where(i => !first.Contains(i)).ToList();
+        while (first.Count < 3 && left.Count > 0)
+        {
+            var seen = first.Select(o => Glance(o.Own)).ToHashSet(StringComparer.Ordinal);
+            var next = left.FirstOrDefault(o => !seen.Contains(Glance(o.Own))) ?? left[0];
+            first.Add(next);
+            left.Remove(next);
+        }
+        return first.Select(i => i.Key).ToList();
+    }
+
+    // 814: the words the gallery's Find box also looks in, by design: the kinds of business it is recommended for
+    // (their names and examples) and its one-line description. The box suggested "trades" and found one design.
+    public static Dictionary<string, string> SearchWords(SiteDesignCatalog catalog) => catalog.Items.ToDictionary(
+        i => i.Key,
+        i => string.Join(" ", DesignFamilies.All.Where(f => i.Own.Families.Contains(f.Key, StringComparer.Ordinal)).Select(f => f.Name + " " + f.Examples)
+            .Append((i.Template.Description ?? string.Empty).Trim())).Trim(),
+        StringComparer.Ordinal);
+
     // The builder says "rounded" where a template says "soft" (BuilderBeta.Look has always sent it so).
     public static string ButtonsWord(string? buttonStyle) => buttonStyle switch { "square" => "square", "pill" => "pill", _ => "rounded" };
     public static string ButtonStyle(string buttons) => buttons == "rounded" ? "soft" : buttons;

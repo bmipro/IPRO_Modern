@@ -634,9 +634,8 @@ public class WebsiteController : Controller
         // 810 (decision 84): step 2 of the guided set-up shows three designs first, on the adviser's own pages: the ones
         // recommended for their line of work, then the one the site has, then the next in the list, up to three.
         setup = setup && await SetupController.InSetupAsync(_db, AgentId);
-        var firstThree = catalog.Items.Where(i => i.Recommended).Select(i => i.Key)
-            .Append(current.Template).Concat(catalog.Items.Select(i => i.Key))
-            .Where(k => catalog.Find(k) != null).Distinct().Take(3).ToList();
+        // 814: what is still missing after those is the next design that looks unlike the ones already shown.
+        var firstThree = IPRO.Business.SiteImport.SiteDesigns.FirstThreeKeys(catalog, current.Template);
         // 810: in the set-up the views show the wording written from the answers; while it is being written the page asks.
         var draftStatus = setup
             ? await _db.FirstPagesDrafts.AsNoTracking().Where(d => d.AgentUserId == AgentId).Select(d => d.Status).FirstOrDefaultAsync()
@@ -646,7 +645,10 @@ public class WebsiteController : Controller
             Setup = setup,
             Writing = draftStatus == FirstPagesStatus.Writing,
             Written = draftStatus == FirstPagesStatus.Ready,
+            // 814: with the line of work alone nothing is written; step 2 says so, where it used to wait for step 3.
+            NothingWritten = draftStatus == FirstPagesStatus.Skipped,
             FirstJson = JsonSerializer.Serialize(firstThree),
+            WordsJson = JsonSerializer.Serialize(IPRO.Business.SiteImport.SiteDesigns.SearchWords(catalog)),
 
             DesignsJson = JsonSerializer.Serialize(IPRO.Business.SiteImport.SiteDesigns.Designs(catalog)),
             CurrentJson = JsonSerializer.Serialize(ChoiceValues(current)),

@@ -14,6 +14,8 @@
   }
   const designs = read("designData");
   const current = read("designCurrent");
+  // 814: by design key, the kinds of business a design is recommended for and its description, for the Find box.
+  const searchWords = read("designWords");
   const items = Array.isArray(designs.items) ? designs.items : [];
   const fonts = Array.isArray(designs.fonts) ? designs.fonts : [];
   const SEARCH_FROM = 9;
@@ -63,7 +65,7 @@
   function matches(item, words) {
     if (!words) return true;
     const look = item.look || {};
-    const text = [item.name, layoutWord(item), fontName(look.font), look.font, (item.recommended ? "recommended" : "")].join(" ").toLowerCase();
+    const text = [item.name, layoutWord(item), fontName(look.font), look.font, (item.recommended ? "recommended" : ""), searchWords[item.key] || ""].join(" ").toLowerCase();
     return words.split(/\s+/).every((w) => text.includes(w));
   }
 

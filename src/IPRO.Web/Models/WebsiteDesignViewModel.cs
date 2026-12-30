@@ -16,6 +16,10 @@ public sealed class WebsiteDesignViewModel
     // 810: the set-up's pages are still being written (the look step then asks until they are), or are written.
     public bool Writing { get; init; }
     public bool Written { get; init; }
+    // 814: the set-up had only the line of work, so no wording was written and the designs show the starter pages.
+    public bool NothingWritten { get; init; }
+    // 814: by design key, the words the Find box also looks in (its families' names and examples, its description).
+    public string WordsJson { get; init; } = "{}";
     // 811: the design the website has is not offered any more (iPro withdrew it): the gallery says so at its top.
     public bool DesignWithdrawn { get; init; }
     // 811: the website has no published page, so the live view has none of the adviser's own pages to draw.

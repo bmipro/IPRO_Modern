@@ -94,8 +94,8 @@
         <p class="small text-muted mb-3"><i class="fas fa-circle-info me-1" aria-hidden="true"></i>Your answers are sent to our AI provider, Anthropic (United States), to draft your pages. Nothing is published until you approve it.</p>
       }
       <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center">
-        <button type="submit" class="btn btn-primary btn-lg"><i class="fas fa-arrow-right me-2" aria-hidden="true"></i>Next: your look</button>
-        <span class="small text-muted">Step 1 of 3. While you choose your look, your pages are written.</span>
+        <button type="submit" class="btn btn-primary btn-lg"><i class="fas fa-arrow-right me-2" aria-hidden="true"></i>@(Model.LookChosen ? "Next: your pages" : "Next: your look")</button>
+        <span class="small text-muted">@(Model.LookChosen ? "Step 1 of 3. Your look is chosen already, so your pages come next." : "Step 1 of 3. With more than your line of work filled in, your pages are written while you choose your look.")</span>
       </div>
     </div>
   </form>

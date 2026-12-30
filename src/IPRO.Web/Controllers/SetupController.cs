@@ -60,6 +60,7 @@ public class SetupController : Controller
         public List<FirstPagesController.ReviewPage> Pages { get; set; } = new();
         public int Used { get; set; }
         public string DesignName { get; set; } = string.Empty;
+        public bool LookChosen { get; set; }                 // 814: step 1 opened again after the look was chosen
         public string SiteAddress { get; set; } = string.Empty;   // what See my website opens; "" when there is none
         public bool BuilderOn { get; set; }
         public string LogoUrl { get; set; } = string.Empty;
@@ -96,7 +97,7 @@ public class SetupController : Controller
         // 811: with no page counted as used, the list cannot tell whose wording the pages carry (an earlier draft's pages
         // may have been used, or the adviser wrote them by hand), so it no longer says "starter wording".
         list.Add(new Todo("pages", "Your first pages",
-            used > 0 ? $"{used} of your pages have the wording written from your answers." : "Your first pages are in place. You can change any of it.", true));
+            used == 1 ? "1 of your pages has the wording written from your answers." : used > 0 ? $"{used} of your pages have the wording written from your answers." : "Your first pages are in place. You can change any of it.", true));
         list.Add(new Todo("logo", "Your logo",
             string.IsNullOrWhiteSpace(site.LogoUrl) ? "Without one, your business name is shown in its place." : "Your logo is on your website.", !string.IsNullOrWhiteSpace(site.LogoUrl)));
         // 811 (the second read): only when the Home page HAS a banner a visitor sees. With none (hidden or removed)
@@ -258,10 +259,12 @@ public class SetupController : Controller
     private async Task<Screen> BusinessScreenAsync(FirstPagesAnswers? typed = null)
     {
         var agent = await _db.AgentUsers.AsNoTracking().FirstAsync(a => a.Id == AgentId);
-        var earlier = typed ?? (await _db.FirstPagesDrafts.AsNoTracking().FirstOrDefaultAsync(d => d.AgentUserId == AgentId))?.Answers() ?? new FirstPagesAnswers();
+        var saved = (await _db.FirstPagesDrafts.AsNoTracking().FirstOrDefaultAsync(d => d.AgentUserId == AgentId))?.Answers();
+        var earlier = typed ?? saved ?? new FirstPagesAnswers();
         return new Screen
         {
             Step = 1, Edition = agent.BusinessType, AiOff = agent.AiDisabled,
+            LookChosen = saved?.Setup == SetupSteps.Pages,   // 814: the button then says where it leads, the pages
             LogoUrl = await _db.AgentWebsites.AsNoTracking().Where(w => w.AgentUserId == AgentId).Select(w => w.LogoUrl).FirstOrDefaultAsync() ?? string.Empty,
             Form = new FirstPagesController.AnswersForm
             {
@@ -299,9 +302,12 @@ public class SetupController : Controller
         }
         var agent = await _db.AgentUsers.FirstAsync(a => a.Id == AgentId);
         agent.Profession = answers.Profession;
-        answers.Setup = SetupSteps.Look;
 
         var draft = await _db.FirstPagesDrafts.FirstOrDefaultAsync(d => d.AgentUserId == AgentId);
+        // 814 (staging walk 2): someone who came back from step 3 to add detail had chosen their look already; they
+        // go on to their pages, where they used to be shown "Your look" a second time with nothing marked as chosen.
+        var lookChosen = draft?.Answers().Setup == SetupSteps.Pages;
+        answers.Setup = lookChosen ? SetupSteps.Pages : SetupSteps.Look;
         if (draft == null) _db.FirstPagesDrafts.Add(draft = new FirstPagesDraft { AgentUserId = AgentId });
         // With nothing but the line of work there is nothing to write from, and an account with AI off sends nothing:
         // the starter pages stay, and step 3 says so. A draft already being written is left to finish.
@@ -342,7 +348,7 @@ public class SetupController : Controller
         // the set-up back: the answers are saved, and the finish list offers the logo again.
         var refused = await StoreLogoAsync(logo);
         if (refused != null) TempData["Error"] = refused + " Your answers are saved; you can add your logo at the end.";
-        return RedirectToAction(nameof(Look));
+        return RedirectToAction(lookChosen ? nameof(Pages) : nameof(Look));
     }
 
     // ---- step 2: Your look (the Design page in its set-up dress)

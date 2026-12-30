@@ -335,8 +335,11 @@ public class SetupFixes811Tests
         Assert.Equal(SetupSteps.Pages, (await RowAsync(db, midway)).Answers().Setup);
         Assert.Equal(3, await SetupController.ResumeStepAsync(db, midway, DateTime.UtcNow));
         Assert.Equal(1, Assert.IsType<SetupController.Screen>(Assert.IsType<ViewResult>(await Setup(db, midway).Business()).Model).Step);
-        Assert.Equal("Look", Assert.IsType<RedirectToActionResult>(await Setup(db, midway).Business(
+        Assert.True(Assert.IsType<SetupController.Screen>(Assert.IsType<ViewResult>(await Setup(db, midway).Business()).Model).LookChosen);   // 814
+        // 814: their look is chosen already, so they go on to their pages (they were shown "Your look" again).
+        Assert.Equal("Pages", Assert.IsType<RedirectToActionResult>(await Setup(db, midway).Business(
             new FirstPagesController.AnswersForm { Profession = "Plumber", Area = "Ottawa" })).ActionName);
+        Assert.Equal(SetupSteps.Pages, (await RowAsync(db, midway)).Answers().Setup);
         Assert.Equal("Ottawa", (await RowAsync(db, midway)).Answers().Area);
 
         // An account that has not begun: "Not now" is remembered, as before.
@@ -532,7 +535,8 @@ public class SetupFixes811Tests
 
         // Step 1 posted again while the pages are being written: the answers are kept, no second job, the same clock.
         var jobs = new RecordingJobClient();
-        Assert.Equal("Look", Assert.IsType<RedirectToActionResult>(await Setup(db, agentId, jobs).Business(
+        // 814: the look was kept a moment ago, so step 1 posted again goes on to the pages.
+        Assert.Equal("Pages", Assert.IsType<RedirectToActionResult>(await Setup(db, agentId, jobs).Business(
             new FirstPagesController.AnswersForm { Profession = "Plumber", Area = "Ottawa", Services = "Drains" })).ActionName);
         Assert.Empty(jobs.Created);
         row = await RowAsync(db, agentId);
@@ -695,7 +699,7 @@ public class SetupFixes811Tests
         var used = Proposed(site.HomeId, "Home", null, (site.HeroId, "Plumbing for Toronto and the GTA"));
         used.Decision = FirstPagesProposedPage.Used;
         await DraftAsync(db, agentId, FirstPagesStatus.Done, SetupSteps.Done, null, used);
-        Assert.Equal("1 of your pages have the wording written from your answers.", (await SetupController.TodosAsync(db, agentId)).Single(t => t.Key == "pages").Detail);
+        Assert.Equal("1 of your pages has the wording written from your answers.", (await SetupController.TodosAsync(db, agentId)).Single(t => t.Key == "pages").Detail);
     }
 
     // ---------------------------------------------------------------- F9: a logo that is far too large

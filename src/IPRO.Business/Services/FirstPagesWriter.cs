@@ -76,6 +76,7 @@ public static class FirstPagesWriter
         "A designation or licence the owner wrote stays exactly as written and is not multiplied: if the owner wrote 'CPA', " +
         "write 'a CPA' or 'CPA', never 'CPAs' or 'our CPAs'; do not say how many people hold it, and do not attach it to the business ('a CPA firm') unless the owner did. " +
         "Name the area served in the owner's words: do not widen it to a region the owner did not write (three towns are not 'the Greater Toronto Area').\n" +
+        "When you name the business, write its name exactly as given, every word of it: do not shorten it, and do not drop a word such as 'Test', 'Inc.' or 'Ltd.'.\n" +
         "4. Never give financial, tax, legal or medical advice, never promise an outcome, and never say what a customer will save or gain.\n" +
         "5. Plain text only: no HTML, no markdown, no emoji, no exclamation marks, no dashes used as punctuation. Write 'we' for the business.\n" +
         "6. Answer with a JSON array and nothing else, one object per block you were given, exactly: " +
