@@ -711,6 +711,7 @@ public static class BuilderPackageReader
 
             var settingsJson = "{}";
             int articleId = 0, websiteFormId = 0, hostSectionId = 0;
+            BuilderHostWords? hostWords = null;
             if (known)
             {
                 var variants = WebsiteBlockLayoutVariants.AllowedFor(type);
@@ -763,7 +764,7 @@ public static class BuilderPackageReader
                     }
                     else if (host)
                     {
-                        hostSectionId = ReadHostSettings(settings, page, number, handoverId);
+                        (hostSectionId, hostWords) = ReadHostSettings(settings, page, number, handoverId);
                     }
                     else
                     {
@@ -773,22 +774,38 @@ public static class BuilderPackageReader
             }
 
             return new BuilderBlock(type, heading, subheading, body, imageRef, buttonText, buttonUrl, layoutVariant,
-                sortOrder, isVisible, settingsJson, articleId, websiteFormId, hostSectionId);
+                sortOrder, isVisible, settingsJson, articleId, websiteFormId, hostSectionId, hostWords);
         }
 
-        // Section 4.10: exactly { "hostSectionId": n }, n one of the boxes this site's hand-over sent
-        // out. What the box stands for is on the hand-over's record, never in the package.
-        private int ReadHostSettings(JsonElement element, string page, int number, string handoverId)
+        // Section 4.10: { "hostSectionId": n }, n one of the boxes this site's hand-over sent out. What the box
+        // stands for is on the hand-over's record, never in the package. 818 (decision 93): it may also carry
+        // "words", the ones changed in the builder and no others: { "heading", "subheading", "body", "buttonText" },
+        // each optional, within the limits every section's words have.
+        private (int Id, BuilderHostWords? Words) ReadHostSettings(JsonElement element, string page, int number, string handoverId)
         {
-            var s = Object(element, new[] { "hostSectionId" }, page, number, "A HostSection's settings", "4.10");
+            var s = Object(element, new[] { "hostSectionId" }, page, number, "A HostSection's settings", "4.10", optional: new[] { "words" });
             var id = Whole(s, "hostSectionId", page, number, "4.10", minimum: 1) ?? 0;
+            BuilderHostWords? words = null;
+            if (s.TryGetValue("words", out var given))
+            {
+                var members = Object(given, System.Array.Empty<string>(), page, number, "A HostSection's words", "4.10", optional: BuilderContract.HostWordKeys);
+                string? One(string key, int cap) => members.ContainsKey(key) ? Capped(members, key, cap, page, number) : null;
+                words = new BuilderHostWords(One("heading", BuilderContract.MaxHeading), One("subheading", BuilderContract.MaxSubheading),
+                    One("body", BuilderContract.MaxBody), One("buttonText", BuilderContract.MaxButtonText));
+                if (!words.Any)
+                {
+                    if (given.ValueKind == JsonValueKind.Object)
+                        _problems.Add(page, number, "4.10", "A HostSection's words name the ones that were changed (heading, subheading, body, buttonText). With none changed, leave \"words\" out.");
+                    words = null;
+                }
+            }
             // Held to the hand-over the package answers. A package that answers another hand-over has
             // been told so already, once; its boxes are not each refused a second time for it.
             if (id > 0 && handoverId.Length > 0 && handoverId == _context.HandoverId && !(_context.HostSectionIds?.Contains(id) ?? false))
             {
                 _problems.Add(page, number, "7", $"Locked box {id} is not one this site's hand-over sent out.");
             }
-            return id;
+            return (id, words);
         }
 
         // Each type's settings, exactly the keys the contract names, turned into the settings iPro stores.
@@ -896,7 +913,8 @@ public static class BuilderPackageReader
 
         // The object's members by key. Reports every key the contract does not have, every one it has
         // and the object lacks, and a key written twice; what is returned holds only the known keys.
-        private Dictionary<string, JsonElement> Object(JsonElement element, string[] keys, string? page, int? block, string what, string rule)
+        // 818: `optional` names keys the contract has and an object may leave out (a locked box's "words").
+        private Dictionary<string, JsonElement> Object(JsonElement element, string[] keys, string? page, int? block, string what, string rule, string[]? optional = null)
         {
             var members = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
             if (element.ValueKind != JsonValueKind.Object)
@@ -906,7 +924,7 @@ public static class BuilderPackageReader
             }
             foreach (var property in element.EnumerateObject())
             {
-                if (!keys.Contains(property.Name, StringComparer.Ordinal))
+                if (!keys.Contains(property.Name, StringComparer.Ordinal) && !(optional?.Contains(property.Name, StringComparer.Ordinal) ?? false))
                 {
                     _problems.Add(page, block, rule, $"{what} has a key the contract does not have: \"{Shorten(property.Name)}\".");
                 }

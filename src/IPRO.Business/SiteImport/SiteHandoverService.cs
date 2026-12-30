@@ -40,7 +40,9 @@ public static class SiteHandoverService
     public static async Task<SiteHandover> BuildAsync(
         IPRODbContext db, IBlobStorageService blob, AgentWebsite site, IReadOnlySet<string> allowedBlockTypes, long storageLimitBytes,
         Func<string, Task<byte[]?>>? readStarterBanner = null,
-        Func<string, Task<byte[]?>>? readPortalImage = null)
+        Func<string, Task<byte[]?>>? readPortalImage = null,
+        bool hostWords = false,
+        bool businessKinds = false)
     {
         var agent = site.AgentUser ?? await db.AgentUsers.AsNoTracking().FirstAsync(a => a.Id == site.AgentUserId);
         var template = site.Template ?? await db.WebsiteTemplates.AsNoTracking().FirstOrDefaultAsync(t => t.Id == site.TemplateId);
@@ -79,7 +81,7 @@ public static class SiteHandoverService
             : $"{agent.FirstName} {agent.LastName}";
 
         var input = new SiteHandoverBuilder.Input(site, businessName, agent.BusinessType ?? string.Empty, template?.TemplateKey ?? string.Empty,
-            pages, allowedBlockTypes, articles, forms, remaining, DateTime.UtcNow);
+            pages, allowedBlockTypes, articles, forms, remaining, DateTime.UtcNow) { HostWords = hostWords, BusinessKinds = businessKinds, Profession = agent.Profession ?? string.Empty };
         try
         {
             return await SiteHandoverBuilder.BuildAsync(input, url =>

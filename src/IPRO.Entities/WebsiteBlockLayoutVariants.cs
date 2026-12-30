@@ -13,6 +13,10 @@ public static class WebsiteBlockLayoutVariants
     // 549: list = a classic menu (name, dotted line, price); cards = photo cards; compact = two columns
     // of name and price for a long list (drinks, a fee schedule). Empty means list.
     public static readonly string[] PriceList = { "list", "cards", "compact" };
+    // 818 (decision 94, the owner on staging 2026-12-30: the builder drew the blog three across and the website
+    // drew it as one column): list = one column, as the blog has always been drawn; cards = three across on a wide
+    // screen. Empty means list, so no website changes until someone chooses.
+    public static readonly string[] Blog = { "list", "cards" };
 
     public static string[] AllowedFor(string blockType) => blockType switch
     {
@@ -24,6 +28,7 @@ public static class WebsiteBlockLayoutVariants
         WebsiteBlockTypes.TestimonialForm => TestimonialForm,
         WebsiteBlockTypes.Maps => Maps,
         WebsiteBlockTypes.Gallery => Gallery,
+        WebsiteBlockTypes.Blog => Blog,
         _ => Array.Empty<string>()
     };
 

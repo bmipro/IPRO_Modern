@@ -35,9 +35,18 @@ public sealed record BuilderPage(
 // SettingsJson is the block's settings as iPro stores them (the entity settings classes), not as the
 // package wrote them. ArticleId and WebsiteFormId are 0 unless the block is of that kind.
 // HostSectionId (576): for a locked box, the number of the section it stands for; 0 otherwise.
+// HostWords (818): for a locked box, the words changed in the builder; null when none were.
 public sealed record BuilderBlock(
     string Type, string Heading, string Subheading, string Body, string ImageRef, string ButtonText, string ButtonUrl,
-    string LayoutVariant, int SortOrder, bool IsVisible, string SettingsJson, int ArticleId, int WebsiteFormId, int HostSectionId = 0);
+    string LayoutVariant, int SortOrder, bool IsVisible, string SettingsJson, int ArticleId, int WebsiteFormId, int HostSectionId = 0,
+    BuilderHostWords? HostWords = null);
+
+// 818 (decision 93): the words of a locked box as the builder's user left them. A member that is null was not
+// changed and the section keeps what it says; an empty one was emptied on purpose.
+public sealed record BuilderHostWords(string? Heading, string? Subheading, string? Body, string? ButtonText)
+{
+    public bool Any => Heading != null || Subheading != null || Body != null || ButtonText != null;
+}
 
 public sealed record BuilderImage(string Ref, string FileName, string ContentType, string Sha256, byte[] Bytes)
 {

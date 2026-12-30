@@ -496,9 +496,31 @@ public sealed class SiteImportPlan
                     var shown = b.IsVisible == host.IsVisible ? wasShown : b.IsVisible;
                     block = onSite == null ? host.ToBlock(b.SortOrder, shown) : HandoverHostSection.Copy(onSite, b.SortOrder);
                     block.IsVisible = shown;
+                    // 818 (decision 93): the words the builder's user changed on the box, and nothing else of the
+                    // section: what it is, its settings, its picture and its link stay as the site has them.
+                    var wordsChanged = new List<string>();
+                    if (b.HostWords is { } words)
+                    {
+                        if (words.Heading != null && words.Heading != (block.Heading ?? string.Empty)) { block.Heading = words.Heading; wordsChanged.Add("heading"); }
+                        if (words.Subheading != null && words.Subheading != (block.Subheading ?? string.Empty)) { block.Subheading = words.Subheading; wordsChanged.Add("supporting line"); }
+                        if (words.Body != null && words.Body != (block.Body ?? string.Empty)) { block.Body = words.Body; wordsChanged.Add("body"); }
+                        if (words.ButtonText != null && BuilderContract.HostHasButtonWords(block.BlockType) && words.ButtonText != (block.ButtonText ?? string.Empty))
+                        {
+                            block.ButtonText = words.ButtonText;
+                            wordsChanged.Add("button");
+                        }
+                    }
                     // What a reviewer cannot tell from the list of sections: nobody could look at this
                     // section in the builder, and here it changes what visitors see.
                     var name = Named(block.BlockType, block.Heading);
+                    if (wordsChanged.Count > 0)
+                    {
+                        boxNotes.Add($"{name}: its {string.Join(", ", wordsChanged)} {(wordsChanged.Count == 1 ? "was" : "were")} changed in the builder.");
+                    }
+                    if (b.HostWords?.ButtonText != null && !BuilderContract.HostHasButtonWords(block.BlockType))
+                    {
+                        boxNotes.Add($"{name}: words for a button came with it and were not used, because this kind of section has no button of its own.");
+                    }
                     if (onSite == null)
                     {
                         var otherwise = shown == host.IsVisible ? string.Empty : shown ? ", but SHOWN though it was hidden" : ", but HIDDEN though it was shown";

@@ -334,7 +334,7 @@
           <div class="col-md-3"><label for="f-buttonText-@block.Id" class="form-label fw-semibold">Button Text</label><input id="f-buttonText-@block.Id" name="buttonText" value="@block.ButtonText" maxlength="@IPRO.Web.Infrastructure.WebsiteTextLimits.ButtonText" class="form-control" placeholder="@(block.BlockType == IPRO.Entities.WebsiteBlockTypes.PriceList ? "Call to order" : null)" /></div>
           <div class="col-md-3"><label for="f-buttonUrl-@block.Id" class="form-label fw-semibold">Button Link</label><input id="f-buttonUrl-@block.Id" name="buttonUrl" value="@block.ButtonUrl" maxlength="@IPRO.Web.Infrastructure.WebsiteTextLimits.Link" class="form-control" placeholder="@(block.BlockType == IPRO.Entities.WebsiteBlockTypes.PriceList ? "tel:4165551234" : "/contact")" />@if (block.BlockType == IPRO.Entities.WebsiteBlockTypes.PriceList){<div class="form-text">A page (/contact), a web address, tel: and a number to call, or mailto: and an email address.</div>}</div>
           }
-          @if (block.BlockType is IPRO.Entities.WebsiteBlockTypes.Services or IPRO.Entities.WebsiteBlockTypes.CallToAction or IPRO.Entities.WebsiteBlockTypes.Text or IPRO.Entities.WebsiteBlockTypes.Reviews or IPRO.Entities.WebsiteBlockTypes.TestimonialForm or IPRO.Entities.WebsiteBlockTypes.Maps or IPRO.Entities.WebsiteBlockTypes.Gallery or IPRO.Entities.WebsiteBlockTypes.SocialLinks or IPRO.Entities.WebsiteBlockTypes.PriceList)
+          @if (block.BlockType is IPRO.Entities.WebsiteBlockTypes.Services or IPRO.Entities.WebsiteBlockTypes.CallToAction or IPRO.Entities.WebsiteBlockTypes.Text or IPRO.Entities.WebsiteBlockTypes.Reviews or IPRO.Entities.WebsiteBlockTypes.TestimonialForm or IPRO.Entities.WebsiteBlockTypes.Maps or IPRO.Entities.WebsiteBlockTypes.Gallery or IPRO.Entities.WebsiteBlockTypes.SocialLinks or IPRO.Entities.WebsiteBlockTypes.PriceList or IPRO.Entities.WebsiteBlockTypes.Blog)
           {
             <div class="col-md-4">
               <label for="f-layoutVariant-@block.Id" class="form-label fw-semibold">Layout</label>
@@ -389,6 +389,12 @@
                   <option value="list" selected="@(block.LayoutVariant == "list" ? "selected" : null)">List (name, dotted line, price)</option>
                   <option value="cards" selected="@(block.LayoutVariant == "cards" ? "selected" : null)">Cards (a photo for each item)</option>
                   <option value="compact" selected="@(block.LayoutVariant == "compact" ? "selected" : null)">Compact (two columns, for long lists)</option>
+                }
+                else if (block.BlockType == IPRO.Entities.WebsiteBlockTypes.Blog)
+                {
+                  @* 818 (decision 94): "Match template default" is the list, as the blog has always been drawn. *@
+                  <option value="list" selected="@(block.LayoutVariant == "list" ? "selected" : null)">List (one column)</option>
+                  <option value="cards" selected="@(block.LayoutVariant == "cards" ? "selected" : null)">Cards (three across)</option>
                 }
               </select>
               <div class="form-text">Changes how this block's items are arranged. Leave as default to match your template's usual style.@(block.BlockType == IPRO.Entities.WebsiteBlockTypes.Text ? " Only affects blocks with an image selected." : "")@(block.BlockType == IPRO.Entities.WebsiteBlockTypes.TestimonialForm ? " Only affects approved testimonials shown below the form." : "")</div>

@@ -25,8 +25,9 @@ calculator, a photo gallery, a price list, a poll and others, fifteen kinds toda
 one of them could not be handed over at all, and iPro's own site has fourteen such pages. From v0.5 each
 of those sections travels as a **locked box**: a ninth block type, `HostSection` (§4.10), that says which
 section it is and carries none of its content. (The hand-over names each box by its kind and its
-heading, §9.3; nothing else of the section leaves iPro.) The builder shows the box and lets the designer
-move, hide or remove it; iPro puts the real section back where the box is. Nothing else changed: a site
+heading, §9.3. Since iPro TODO 818 it also gives the section's words, so they can be changed in the builder,
+§4.10; what the section holds besides its words does not leave iPro.) The builder shows the box and lets the
+designer move, hide or remove it; iPro puts the real section back where the box is. Nothing else changed: a site
 with no host section is handed over, and comes back, as the v0.4 package it always was (§0).
 
 **v0.6 (2026-12-26): the design travels back.** Until now an adviser who opened their site in the builder
@@ -422,7 +423,9 @@ Lists the adviser's published articles newest first; a visitor opens a post on t
 `subheading` = small kicker, `heading` = section title, `body` = lead paragraph (plain text).
 `imageRef`, button: unused, emit `""`.
 
-`layoutVariant`: none (`""`). `settings`:
+`layoutVariant`: `""` or `"list"` (one column, the way the blog has always been drawn) or `"cards"` (the posts
+side by side, three across on a wide screen; iPro TODO 818, 2026-12-30). A builder or an iPro from before that
+knows only `""`. `settings`:
 
 ```json
 "settings": { "postCount": 6, "showImages": true }   // postCount: integer 1–50; showImages: boolean
@@ -463,13 +466,27 @@ is and nothing about what is in it:
 }
 ```
 
-- Every text field, `imageRef` and `layoutVariant` are `""`. `settings` is exactly
-  `{ "hostSectionId": n }`.
+- Every text field, `imageRef` and `layoutVariant` are `""`. `settings` is `{ "hostSectionId": n }`,
+  and may also hold `words` (below).
 - **Only iPro makes one.** It exists only in a `"0.5"` template that came from a handover, and only
   with an `id` that handover lists. The builder never offers it in the palette, and it is not in
   `allowedBlockTypes`.
 - **What a return may do with a box:** place it anywhere, on its page or on another; hide or show it
-  (`isVisible`); leave it out. Nothing else: what the section says is changed in iPro's page editor.
+  (`isVisible`); leave it out; change its words (next point). Nothing else: what the section is and how it
+  is set up is changed in iPro's page editor.
+- **The words of a box** (iPro TODO 818, 2026-12-30). When the box's catalogue entry has `words` (§9.3), the
+  builder shows them as fields, and a return names the ones that were changed, inside `settings`:
+
+  ```json
+  "settings": { "hostSectionId": 3, "words": { "heading": "Stay in touch", "body": "News from us, now and then." } }
+  ```
+
+  `words` holds only the words that were changed: one to four of `heading` (≤ 200), `subheading` (≤ 300),
+  `body` (≤ 10,000) and `buttonText` (≤ 60), each plain text, `""` when the word was emptied. A word the
+  catalogue entry did not offer is never sent, and with nothing changed `words` is left out. iPro writes the
+  named words onto the section as the site has it now and leaves everything else of it alone; `buttonText` is
+  used only for a kind that has a button of its own. A builder that does not know `words` ignores it in the
+  catalogue and returns its boxes as before.
   (The builder's editor moves a box within its page, hides and removes it; it has no move to another
   page for any section.)
 - **The same `id` may appear more than once** (a page duplicated in a builder carries its boxes).
@@ -664,7 +681,8 @@ a new one):
 - a `HostSection` block in a `"0.4"` template, or in a template with no `handoverId` (§4.10);
 - a `hostSectionId` the hand-over did not list (§4.10, §9.3);
 - a `HostSection` with a text field, an `imageRef` or a `layoutVariant` that is not `""`, or with
-  `settings` other than exactly `{ "hostSectionId": integer ≥ 1 }` (§4.10);
+  `settings` other than `{ "hostSectionId": integer ≥ 1 }` and, optionally, `words` as §4.10 describes it
+  (a `words` that names no word, or has a key that is not one of the four, is refused);
 - a template built from scratch (no `handoverId`) that states `"0.5"` (§0);
 - a return that does not state the `contractVersion` of the hand-over it answers (§0).
 
@@ -1231,7 +1249,7 @@ catalog/               (catalogue article images, flat; omit if none)
 | `issuedAt` | string | ISO 8601 UTC, e.g. `"2026-09-29T15:00:00Z"` |
 | `sessionToken` | string | opaque, 32–200 characters; the only credential the builder ever holds (§11). In fixtures, a dummy value |
 | `sessionExpiresAt` | string | ISO 8601 UTC; normally 12 hours after `issuedAt`. Use the value given as the deadline; don't check the arithmetic |
-| `adviser` | object | exactly `{ "businessName": string ≤ 120, plain text, "vertical": "advisers" \| "accountants" \| "mortgage" }` — for display and brand defaults only |
+| `adviser` | object | exactly `{ "businessName": string ≤ 120, plain text, "vertical": "advisers" \| "accountants" \| "mortgage" }` — for display and brand defaults only. To a builder that asks (`businessKinds=true` on its request for the hand-over; iPro TODO 818) `vertical` may also be `"general"`, `"home-trades"`, `"building"`, `"outdoor"`, `"health"` or `"creative"`: the kind of business, for the sample wording of the section library |
 | `allowedBlockTypes` | array | the export types this adviser's package includes: always the five v0.3 types, plus any of `ArticleContent`, `Blog`, `Form`. Offer only these in the palette |
 | `uploads` | object | exactly `{ "maxFileBytes": 8388608, "remainingBytes": integer ≥ 0 }` — `remainingBytes` is the adviser's remaining storage (§10) |
 | `catalog` | object | `"1.0"`: exactly `{ "articles": [...], "forms": [...] }`. `"1.1"`: exactly `{ "articles": [...], "forms": [...], "hostSections": [...] }` (§9.3). Any array may be empty |
@@ -1278,10 +1296,11 @@ locked boxes (§4.10), in the order they stand on the site:
 | `kind` | string | iPro's own name for the kind of section: matches `[A-Za-z][A-Za-z0-9]{0,39}` as a whole value (`Gallery`, `Calculator`, `PriceList`). For an icon at most; do not rely on a fixed list |
 | `label` | string | 1–60, plain text: what to call the box (`Photo Gallery`) |
 | `title` | string | ≤ 200, plain text: the section's own heading, `""` when it has none. It tells two boxes of one kind apart |
+| `words` | object | Optional (iPro TODO 818): the section's words as the site has them, for the builder to show and change (§4.10). `heading`, `subheading` and `body`, each a string, and `buttonText` for a kind that has a button of its own. A builder that does not know it ignores it |
 
 Every `HostSection` block of the hand-over's `template.json` has its `id` here, and every entry here is
-used by exactly one block of it. The `title` is the one thing of a host section that travels: its
-text, its settings and its pictures stay in iPro.
+used by exactly one block of it. The `title` and, where given, the `words` are what travels of a host
+section: its settings and its pictures stay in iPro.
 
 The catalogue is for **picking and stand-ins only** (§5.1). It is never exported: only an `id` travels
 back, inside a block's `settings`. The host's standard contact fields (first name, last name, email,
@@ -1527,8 +1546,9 @@ A package is brought in by iPro's staff for one customer. It is either a templat
 - **A replaced page's sections are replaced as a set,** and for a section of a kind the builder cannot
   carry (a map, a gallery, a price list) that means one of these:
   - *a locked box in the return* (§4.10) becomes the section it stands for **as the site has it now**,
-    at the place the box has. Nothing in a box could be changed in the builder, so a change the adviser
-    made to that section in iPro meanwhile is kept, not undone (an exception to the line above).
+    at the place the box has. Only a box's words can be changed in the builder (§4.10), so everything else
+    the adviser changed on that section in iPro meanwhile is kept, not undone (an exception to the line
+    above); a word the return names is written over what the site says.
     It is hidden or shown as the site has it, unless the return changed that on the box. Only when the
     site no longer has the section is it written as it was at the hand-over. iPro's review says when
     that happens, and when a box comes back shown though its section is hidden on the site (or hidden

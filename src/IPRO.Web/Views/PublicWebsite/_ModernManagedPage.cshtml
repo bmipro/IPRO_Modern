@@ -299,7 +299,10 @@
     var blog = Model.BlogByBlockId.GetValueOrDefault(block.Id);
     if (blog != null)
     {
-      <section class="mp-section"><div class="mp-inner" style="max-width:860px">
+      // 818 (decision 94): the list of posts as cards, three across where there is room. A single post is read in
+      // the narrow column either way.
+      var blogCards = block.LayoutVariant == "cards" && blog.SelectedPost == null;
+      <section class="mp-section"><div class="mp-inner" style="@(blogCards ? null : "max-width:860px")">
         @if(!string.IsNullOrWhiteSpace(block.Subheading)){<div class="mp-kicker">@block.Subheading</div>}
         @if(!string.IsNullOrWhiteSpace(block.Heading)){<h2 class="display-6">@block.Heading</h2>}
         @if(!string.IsNullOrWhiteSpace(block.Body)){<p class="mp-lead">@block.Body</p>}
@@ -320,10 +323,10 @@
         }
         else
         {
-          <div style="display:grid;gap:28px;margin-top:24px">
+          <div style="display:grid;gap:28px;margin-top:24px;@(blogCards ? "grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))" : null)">
             @foreach (var post in blog.Posts)
             {
-              <article style="display:grid;gap:14px">
+              <article style="display:grid;gap:14px;align-content:start">
                 @if(blog.ShowImages && !string.IsNullOrWhiteSpace(post.ImageUrl)){<img src="@post.ImageUrl" alt="@post.ImageDescription" style="width:100%;border-radius:12px;object-fit:cover;max-height:260px" loading="lazy" />}
                 <div>
                   <h3 style="margin:0 0 4px">@post.Title</h3>

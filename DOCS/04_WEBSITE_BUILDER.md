@@ -629,6 +629,11 @@ block picker like any other block.
 2. Visitors see each post's title, date, summary and cover image, and click **Read more** to read
    the full post on the same page.
 3. Block settings: how many posts to show (1-50) and whether the list shows cover images.
+4. **Layout:** **List (one column)** shows the posts one under another, which is also what
+   **Match template default** means; **Cards (three across)** shows them side by side where the
+   screen is wide enough. In the builder the same section is called **Blog: latest articles**, and
+   it is drawn there in the layout you chose. (**One article** in the builder is the section that
+   shows a single article in full.)
 
 **Where post images come from:** each post shows its article's own cover image, set when editing
 that article under **Articles**. The page's Image Library does not affect the Blog block -- the
@@ -669,7 +674,8 @@ Good to know:
 - **Your draft is never thrown away.** When the builder cannot carry on with your draft as it is (its changes are already on your website, you put your previous site back, or your site was opened for the builder again since), it opens your website as it is now, says why, and keeps your draft under **History** as **Kept draft** (the three newest kept drafts stay, however many times you save). Restore it there to carry on with it: it comes back on your website as it is now, and sections and pages added on your website since it was started are added to it, at the end of their pages, for you to look at before you send. After you publish, the builder opens your website as it is now the next time, with your published changes in it.
 - **If iPro cannot be reached** for a quarter of an hour, the builder closes; a save you made at that moment is kept.
 - **Your website's design.** The design, its colours and its font are chosen in iPro, on **My Website** under **Your website's design** (see Choose a Design). The builder draws your pages in that design; its **Styles** tab names it, and **Change it** takes you to the Design page. **Put my previous site back** still brings back the look your website had before your changes from the builder.
-- Sections the builder does not have (a calculator, a map, a gallery, reviews and others) show as locked boxes: you can move, hide or remove them there, and change what they say in the page editor. A locked box you remove cannot be added again in the builder; it says so when you remove one, and **Undo** brings it back.
+- Sections the builder does not have (a calculator, a map, a gallery, reviews and others) show as locked boxes: you can move, hide or remove them there. Click a locked box to change its words in the panel beside the page: its **Heading**, **Supporting line** and **Body**, and its **Button text** where the section has a button of its own. What the section is set up to do (which poll, which form, the map's address) is changed in the page editor. A locked box you remove cannot be added again in the builder; it says so when you remove one, and **Undo** brings it back.
+- A section you add from the builder's list arrives with sample wording for your kind of business (a builder's **Services** says "What we build", a salon's "What we offer"); replace it with your own.
 - The builder offers your own pictures, the shared starter banners and a few pictures made for the builder. A new picture you upload counts against your storage.
 - The builder is made for a computer. On a phone, use the page editor.
 - A draft you do not open for 90 days is deleted. Your website is not affected.

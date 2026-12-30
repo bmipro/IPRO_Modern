@@ -84,12 +84,33 @@ public class HostSections576Tests
             said["catalog"]!["hostSections"]!.AsArray().Select(h => $"{h!["id"]}|{h["kind"]}|{h["label"]}|{h["title"]}"));
         Assert.DoesNotContain("HostSection", said["allowedBlockTypes"]!.AsArray().Select(t => t!.GetValue<string>()));
 
-        // Of a section only its heading travels. Not its other words, its settings or its pictures:
-        // the calculator's chart and the gallery's photo are not in the package at all.
+        // 818 (decision 93): a hand-over nobody asked words of says what it always said about a box, and no more.
+        Assert.All(said["catalog"]!["hostSections"]!.AsArray(), h => Assert.Equal(new[] { "id", "kind", "label", "title" }, h!.AsObject().Select(p => p.Key)));
+        foreach (var word in new[] { "Rates change weekly", "What would it cost", "12 Main Street" })
+            Assert.DoesNotContain(word, Encoding.UTF8.GetString(files["template.json"]) + Encoding.UTF8.GetString(files["handover.json"]));
+        // Asked by a builder that changes words (the builder's own request says hostWords=true), it gives them too.
+        var withWords = await SiteHandoverService.BuildAsync(db, blob, seeded.Site, SiteHandoverService.AllowedBlockTypes(true, true, true), 0, hostWords: true);
+        files = Entries(withWords.Zip);
+        said = JsonNode.Parse(Encoding.UTF8.GetString(files["handover.json"]))!.AsObject();
+        Assert.All(said["catalog"]!["hostSections"]!.AsArray(), h => Assert.Equal(new[] { "id", "kind", "label", "title", "words" }, h!.AsObject().Select(p => p.Key)));
+        // 818 (decision 93): a section's WORDS travel in the catalogue, so they can be changed in the builder: its
+        // heading, supporting line and body, and its button's words only for a kind with a button of its own (a
+        // calculator has none, so "Ask us" stays). Never in template.json, where a box says only which section it is.
+        var words = said["catalog"]!["hostSections"]!.AsArray().Select(h => h!["words"]!.AsObject()).ToList();
+        Assert.Equal(new[] { "heading", "subheading", "body" }, words[0].Select(p => p.Key));
+        Assert.Equal(("Mortgage payment", "What would it cost?", "Rates change weekly."),
+            (words[0]["heading"]!.GetValue<string>(), words[0]["subheading"]!.GetValue<string>(), words[0]["body"]!.GetValue<string>()));
+        Assert.Equal(("Our shop", "Inside and out", ""), (words[1]["heading"]!.GetValue<string>(), words[1]["subheading"]!.GetValue<string>(), words[1]["body"]!.GetValue<string>()));
+        Assert.Equal("12 Main Street", words[2]["body"]!.GetValue<string>());
+        Assert.DoesNotContain("Rates change weekly", Encoding.UTF8.GetString(files["template.json"]));
+        Assert.DoesNotContain("\"words\"", Encoding.UTF8.GetString(files["template.json"]));
+
+        // Nothing else of a section travels. Not its settings, its pictures or its link: the calculator's chart
+        // and the gallery's photo are not in the package at all.
         Assert.Equal(2, files.Keys.Count(name => name.StartsWith("assets/")));   // the logo and the hero picture, as before
         Assert.DoesNotContain(files.Keys, name => name.Contains("inside") || name.Contains("rates-chart"));
         var everything = Encoding.UTF8.GetString(files["template.json"]) + Encoding.UTF8.GetString(files["handover.json"]);
-        foreach (var kept in new[] { "website-gallery", "rates-chart", "12 Main Street", "zq-only-in-ipro", "Rates change weekly", "What would it cost", "Ask us", "masonry" })
+        foreach (var kept in new[] { "website-gallery", "rates-chart", "zq-only-in-ipro", "Ask us", "masonry" })
         {
             Assert.DoesNotContain(kept, everything);
         }
@@ -698,6 +719,20 @@ public class HostSections576Tests
         Assert.Contains(Problems(template => Box(template)["layoutVariant"] = "cards"), p => p.Message.Contains("has no layoutVariant"));
         Assert.Contains(Problems(template => Box(template)["settings"] = new JsonObject()), p => p.Rule == "4.10" && p.Message.Contains("is missing \"hostSectionId\""));
         Assert.Contains(Problems(template => Box(template)["settings"]!["extra"] = 1), p => p.Rule == "4.10" && p.Message.Contains("a key the contract does not have"));
+        // 818 (decision 93): a box may name the words that were changed in the builder, and nothing else.
+        Assert.Empty(Problems(template => Box(template)["settings"]!["words"] = new JsonObject { ["heading"] = "What a mortgage costs", ["body"] = "" }));
+        Assert.Empty(Problems(template => Box(template)["settings"]!["words"] = new JsonObject { ["subheading"] = "A", ["buttonText"] = "Call us" }));
+        Assert.Contains(Problems(template => Box(template)["settings"]!["words"] = new JsonObject()),
+            p => p.Rule == "4.10" && p.Message == "A HostSection's words name the ones that were changed (heading, subheading, body, buttonText). With none changed, leave \"words\" out.");
+        Assert.Contains(Problems(template => Box(template)["settings"]!["words"] = new JsonObject { ["buttonUrl"] = "/contact" }),
+            p => p.Rule == "4.10" && p.Message == "A HostSection's words has a key the contract does not have: \"buttonUrl\".");
+        Assert.Contains(Problems(template => Box(template)["settings"]!["words"] = "Mine now"), p => p.Rule == "4.10" && p.Message == "A HostSection's words must be a JSON object.");
+        Assert.Contains(Problems(template => Box(template)["settings"]!["words"] = new JsonObject { ["heading"] = new string('x', 201) }),
+            p => p.Message == "heading is 201 characters. It may be at most 200.");
+        Assert.Contains(Problems(template => Box(template)["settings"]!["words"] = new JsonObject { ["heading"] = 7 }), p => p.Message.Contains("heading"));
+        // The box's own text fields stay empty, as they always were.
+        Assert.Contains(Problems(template => { Box(template)["settings"]!["words"] = new JsonObject { ["heading"] = "A" }; Box(template)["heading"] = "A"; }),
+            p => p.Message == "A HostSection section does not use heading. It must be empty.");
         // 808: "0.6" is a version now (a return with a design); the one after it is still unknown.
         var unknown = Assert.Single(Problems(template => template["contractVersion"] = "0.7"));
         Assert.Contains("This iPro takes versions \"0.4\", \"0.5\" and \"0.6\" only.", unknown.Message);
@@ -1103,6 +1138,72 @@ public class HostSections576Tests
         // The same when the site no longer has it: one sentence, and not "is hidden on the site".
         var gone = Plan(new[] { SitePage(1, "home", true, Section(5, WebsiteBlockTypes.Hero, "Welcome", 0)) }, hiddenThen, PackagePage("home", true, 0, Box(1, 0, true))).Pages.Single();
         Assert.Equal("Calculator \"Mortgage\" is not on the site any more as it was handed over: it comes back with its box, as it was then, but SHOWN though it was hidden.", gone.BoxNotes.Single());
+    }
+
+    // 818 (decision 93, the owner on staging 2026-12-30): the words changed on a box in the builder are written onto
+    // the section, and nothing else of it is. A word that was not named keeps what the site says NOW, a change made in
+    // iPro meanwhile included; the review says which words were changed.
+    [Fact]
+    public void The_words_changed_on_a_box_are_written_and_nothing_else_of_the_section()
+    {
+        WebsiteContentBlock Newsletter(string heading, string body) => new()
+        {
+            Id = 10, BlockType = WebsiteBlockTypes.NewsletterSignup, Heading = heading, Subheading = "Short, useful updates.", Body = body,
+            ButtonText = "kept", ButtonUrl = "/kept", ImageUrl = "kept.png", SettingsJson = "{\"kept\":true}", LayoutVariant = "kept", SortOrder = 0, IsVisible = true
+        };
+        var hosts = new[] { HandoverHostSection.From(Newsletter("Stay in the loop", "Sign up for our free newsletter."), 1, "home") };
+        (WebsiteContentBlock Block, IReadOnlyList<string> Notes) Back(WebsiteContentBlock onSite, BuilderHostWords? words)
+        {
+            var site = new[] { SitePage(1, "home", true, onSite) };
+            var home = Plan(site, hosts, PackagePage("home", true, 0, Box(1, 0) with { HostWords = words })).Pages.Single();
+            return (home.Page.Blocks.Single(), home.BoxNotes);
+        }
+
+        // No words named: the section as the site has it, and nothing to say (as before 818).
+        var untouched = Back(Newsletter("Stay in the loop", "Sign up for our free newsletter."), null);
+        Assert.Equal(("Stay in the loop", "Sign up for our free newsletter."), (untouched.Block.Heading, untouched.Block.Body));
+        Assert.Empty(untouched.Notes);
+
+        // The heading changed in the builder. The supporting line and the body are not named and stay; so does
+        // everything that is not a word.
+        var renamed = Back(Newsletter("Stay in the loop", "Sign up for our free newsletter."), new BuilderHostWords("News from the shop", null, null, null));
+        Assert.Equal(("News from the shop", "Short, useful updates.", "Sign up for our free newsletter."), (renamed.Block.Heading, renamed.Block.Subheading, renamed.Block.Body));
+        Assert.Equal(("kept", "/kept", "kept.png", "{\"kept\":true}", "kept", WebsiteBlockTypes.NewsletterSignup),
+            (renamed.Block.ButtonText, renamed.Block.ButtonUrl, renamed.Block.ImageUrl, renamed.Block.SettingsJson, renamed.Block.LayoutVariant, renamed.Block.BlockType));
+        Assert.Equal("Newsletter Signup \"News from the shop\": its heading was changed in the builder.", renamed.Notes.Single());
+
+        // The body was changed in iPro while the package was out, and the builder changed only the heading: both stand.
+        var both = Back(Newsletter("Stay in the loop", "Changed in iPro since."), new BuilderHostWords("News from the shop", null, null, null));
+        Assert.Equal(("News from the shop", "Changed in iPro since."), (both.Block.Heading, both.Block.Body));
+
+        // A word emptied on purpose is emptied; several words are named together; a word equal to what the site
+        // says changes nothing and is not reported.
+        var emptied = Back(Newsletter("Stay in the loop", "Sign up for our free newsletter."), new BuilderHostWords("Stay in the loop", "", "New body.", null));
+        Assert.Equal(("Stay in the loop", "", "New body."), (emptied.Block.Heading, emptied.Block.Subheading, emptied.Block.Body));
+        Assert.Equal("Newsletter Signup \"Stay in the loop\": its supporting line, body were changed in the builder.", emptied.Notes.Single());
+
+        // A newsletter sign-up has no button of its own: words for one are not used, and the review says so.
+        var button = Back(Newsletter("Stay in the loop", "Sign up for our free newsletter."), new BuilderHostWords(null, null, null, "Join"));
+        Assert.Equal("kept", button.Block.ButtonText);
+        Assert.Equal("Newsletter Signup \"Stay in the loop\": words for a button came with it and were not used, because this kind of section has no button of its own.", button.Notes.Single());
+
+        // A booking section has one: its button's words are taken, its link is not touched.
+        var bookingHosts = new[] { HandoverHostSection.From(new WebsiteContentBlock { Id = 11, BlockType = WebsiteBlockTypes.Booking, Heading = "Book a meeting", ButtonText = "Book a meeting", ButtonUrl = "/kept", SortOrder = 0, IsVisible = true }, 1, "home") };
+        var bookingSite = new[] { SitePage(1, "home", true, new WebsiteContentBlock { Id = 11, BlockType = WebsiteBlockTypes.Booking, Heading = "Book a meeting", ButtonText = "Book a meeting", ButtonUrl = "/kept", SortOrder = 0, IsVisible = true }) };
+        var booked = Plan(bookingSite, bookingHosts, PackagePage("home", true, 0, Box(1, 0) with { HostWords = new BuilderHostWords(null, null, null, "Pick a time") })).Pages.Single();
+        Assert.Equal(("Pick a time", "/kept"), (booked.Page.Blocks.Single().ButtonText, booked.Page.Blocks.Single().ButtonUrl));
+        Assert.Contains("its button was changed in the builder.", booked.BoxNotes.Single());
+
+        // The section is gone from the site: it comes back from the hand-over's record, with the changed words.
+        var gone = Plan(new[] { SitePage(1, "home", true, Section(5, WebsiteBlockTypes.Hero, "Welcome", 0)) }, hosts,
+            PackagePage("home", true, 0, Box(1, 0) with { HostWords = new BuilderHostWords("News from the shop", null, null, null) })).Pages.Single();
+        var returned = gone.Page.Blocks.Single(b => b.BlockType == WebsiteBlockTypes.NewsletterSignup);
+        Assert.Equal(("News from the shop", "Sign up for our free newsletter."), (returned.Heading, returned.Body));
+
+        // Which kinds have a button of their own, and the four words there are.
+        Assert.Equal(new[] { "heading", "subheading", "body", "buttonText" }, BuilderContract.HostWordKeys);
+        Assert.True(BuilderContract.HostHasButtonWords(WebsiteBlockTypes.Booking) && BuilderContract.HostHasButtonWords(WebsiteBlockTypes.PriceList) && BuilderContract.HostHasButtonWords(WebsiteBlockTypes.Reviews));
+        Assert.False(BuilderContract.HostHasButtonWords(WebsiteBlockTypes.NewsletterSignup) || BuilderContract.HostHasButtonWords(WebsiteBlockTypes.Calculator) || BuilderContract.HostHasButtonWords(null));
     }
 
     private static WebsiteContentBlock Section(int id, string type, string heading, int sort, string settings = "{}", bool visible = true) =>

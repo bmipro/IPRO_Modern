@@ -84,6 +84,15 @@ public sealed record HandoverHostSection(
 
 public sealed class SiteHandover
 {
+    // 818 (decision 93): the words of a locked box as the catalogue gives them (contract section 9.3). The button's
+    // words only for the kinds that have a button of their own.
+    public static Dictionary<string, object?> HostWords(HandoverHostSection h)
+    {
+        var words = new Dictionary<string, object?> { ["heading"] = h.Heading, ["subheading"] = h.Subheading, ["body"] = h.Body };
+        if (BuilderContract.HostHasButtonWords(h.BlockType)) words["buttonText"] = h.ButtonText;
+        return words;
+    }
+
     // Why the site cannot be handed over. Empty = the package below is ready.
     public IReadOnlyList<string> Blockers { get; init; } = Array.Empty<string>();
     // What was left out or tidied on the way; the site can still be handed over.
@@ -137,7 +146,18 @@ public static class SiteHandoverBuilder
         IReadOnlyList<Article> PublishedArticles,
         IReadOnlyList<HandoverForm> ActiveForms,
         long RemainingBytes,
-        DateTime UtcNow);
+        DateTime UtcNow)
+    {
+        // 818 (decision 93): the builder that asks for this hand-over shows and changes the words of a locked box, so
+        // the catalogue gives them (contract 9.3). False for every other hand-over: a package that is downloaded, and
+        // one for a builder from before 818.
+        public bool HostWords { get; init; }
+        // 818 (the owner's staging test: a contractor's added Services section read "Retirement planning"): the builder
+        // that asks for this hand-over has sample wording for more kinds of business than the three financial ones,
+        // so it is told the kind (KindFor). Profession is the line of work the account gave, "" when none.
+        public bool BusinessKinds { get; init; }
+        public string Profession { get; init; } = string.Empty;
+    }
 
     // fetchImage: the bytes of an image iPro stores, or null when it cannot be read.
     public static async Task<SiteHandover> BuildAsync(Input input, Func<string, Task<byte[]?>> fetchImage)
@@ -446,12 +466,20 @@ public static class SiteHandoverBuilder
         {
             // Section 9.3: enough to name each box (its kind, and its heading to tell two of a kind
             // apart), and nothing else of what its section holds.
-            catalogue["hostSections"] = hostSections.Select(h => (object?)new Dictionary<string, object?>
+            catalogue["hostSections"] = hostSections.Select(h =>
             {
-                ["id"] = h.Id,
-                ["kind"] = HostKind(h.BlockType),
-                ["label"] = HostLabel(h.BlockType),
-                ["title"] = Clip(OneLine(h.Heading), BuilderContract.MaxHostSectionTitle)
+                var entry = new Dictionary<string, object?>
+                {
+                    ["id"] = h.Id,
+                    ["kind"] = HostKind(h.BlockType),
+                    ["label"] = HostLabel(h.BlockType),
+                    ["title"] = Clip(OneLine(h.Heading), BuilderContract.MaxHostSectionTitle)
+                };
+                // 818 (decision 93): the section's words, so they can be read and changed in the builder. Only the
+                // words (what the section holds besides them stays here), and only for a builder that asked for
+                // them: one from before 818 refuses a catalogue entry with a key it does not know.
+                if (input.HostWords) entry["words"] = SiteHandover.HostWords(h);
+                return (object?)entry;
             }).ToList();
         }
         var handover = new Dictionary<string, object?>
@@ -462,7 +490,7 @@ public static class SiteHandoverBuilder
             ["issuedAt"] = Iso(issuedAt),
             ["sessionToken"] = sessionToken,
             ["sessionExpiresAt"] = Iso(expiresAt),
-            ["adviser"] = new Dictionary<string, object?> { ["businessName"] = businessName, ["vertical"] = VerticalFor(input.BusinessType) },
+            ["adviser"] = new Dictionary<string, object?> { ["businessName"] = businessName, ["vertical"] = input.BusinessKinds ? KindFor(input.BusinessType, input.Profession) : VerticalFor(input.BusinessType) },
             ["allowedBlockTypes"] = allowed.Cast<object?>().ToList(),
             ["uploads"] = new Dictionary<string, object?>
             {
@@ -646,6 +674,23 @@ public static class SiteHandoverBuilder
         return key.Contains("classic", StringComparison.OrdinalIgnoreCase) ? "classic"
             : key.Contains("editorial", StringComparison.OrdinalIgnoreCase) ? "editorial"
             : "modern";
+    }
+
+    // 818: the kind of business, for a builder that knows more than the three (contract 9.2). The financial editions
+    // as VerticalFor names them; any other profession by the family its line of work belongs to (a plumber is
+    // "home-trades"), and "general" when that is an office or is not known: wording that is true of any business.
+    public static string KindFor(string? businessType, string? profession)
+    {
+        if (!string.Equals((businessType ?? string.Empty).Trim(), Professions.Generic, StringComparison.OrdinalIgnoreCase)) return VerticalFor(businessType);
+        return DesignFamilies.For(profession, businessType) switch
+        {
+            DesignFamilies.HomeTrades => DesignFamilies.HomeTrades,
+            DesignFamilies.Building => DesignFamilies.Building,
+            DesignFamilies.Outdoor => DesignFamilies.Outdoor,
+            DesignFamilies.Health => DesignFamilies.Health,
+            DesignFamilies.Creative => DesignFamilies.Creative,
+            _ => "general"
+        };
     }
 
     // The contract names three verticals. A business of any other kind travels as "advisers" until the

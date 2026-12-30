@@ -171,8 +171,13 @@ public class BuilderApiController : Controller
 
     // A fresh hand-over (572) of the site as it is now. From then on the session works on it: only a
     // package of THIS hand-over is taken back (it is also the site's newest, so no older one can be).
+    // 818 (decision 93): hostWords=true is how a builder says it shows and changes the words of a locked box; the
+    // catalogue then gives them. A builder from before 818 does not ask, and gets the catalogue it has always had
+    // (it refuses an entry with a key it does not know), so the two products can be released in either order.
+    // businessKinds=true the same way: such a builder has wording for more kinds of business than the three financial
+    // ones and is told which this is (SiteHandoverBuilder.KindFor); any other builder is told one of the three.
     [HttpGet("handover")]
-    public async Task<IActionResult> Handover()
+    public async Task<IActionResult> Handover([FromQuery] bool hostWords = false, [FromQuery] bool businessKinds = false)
     {
         if (!FromTheBuilder()) return NotFound();
         var (session, site, _) = await FindStandingSessionAsync();
@@ -188,7 +193,7 @@ public class BuilderApiController : Controller
         if (blob == null) return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = "iPro's file storage did not answer. Try again in a minute." });
 
         var full = await _db.AgentWebsites.AsNoTracking().Include(w => w.AgentUser).Include(w => w.Template).FirstAsync(w => w.Id == site.Id);
-        var handover = await SiteHandoverService.BuildAsync(_db, blob, full, allowed, AgentStorage.LimitBytes(capacity.LimitValue), ReadStarterBannerAsync, ReadPortalImageAsync);
+        var handover = await SiteHandoverService.BuildAsync(_db, blob, full, allowed, AgentStorage.LimitBytes(capacity.LimitValue), ReadStarterBannerAsync, ReadPortalImageAsync, hostWords, businessKinds);
         // 683 (audit 2026-11-26, W09-17): storage not answering is "try again in a minute" (503, as when there is no
         // storage at all), not a 422 that reads as something to change in the page editor first.
         if (handover.StorageDidNotAnswer) return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = "iPro's file storage did not answer. Try again in a minute." });

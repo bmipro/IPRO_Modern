@@ -25,6 +25,13 @@ public static class BuilderContract
     // Section 9.3, catalog.hostSections[].kind: iPro's own name for the kind of section.
     public static readonly Regex HostSectionKind = new(@"\A[A-Za-z][A-Za-z0-9]{0,39}\z", RegexOptions.CultureInvariant);
     public const int MaxHostSectionLabel = 60, MaxHostSectionTitle = 200;
+    // 818 (decision 93, the owner on staging 2026-12-30: "There is no way that I know as how to make changes to the
+    // text for newsletter subscription"): the words of a locked box may be changed in the builder. What the section
+    // IS stays iPro's (its kind, its settings, its picture, its link); its heading, supporting line and body are
+    // words like any other section's, and three kinds have a button whose words are theirs too.
+    public static readonly string[] HostWordKeys = { "heading", "subheading", "body", "buttonText" };
+    public static bool HostHasButtonWords(string? blockType) =>
+        blockType is WebsiteBlockTypes.Reviews or WebsiteBlockTypes.PriceList or WebsiteBlockTypes.Booking;
 
     // Section 1: the package.
     public const long MaxZipBytes = 40L * 1024 * 1024;                    // rule 5

@@ -564,7 +564,7 @@ public class Setup810Tests
         Assert.True(handed.CanHandOver, string.Join(" | ", handed.Blockers));
         Assert.Equal(new[] { "stock/open-plan-office.jpg" }, asked.Distinct().ToArray());
 
-        Assert.Contains("ReadStarterBannerAsync, ReadPortalImageAsync);", Read("src", "IPRO.Web", "Controllers", "BuilderApiController.cs"));
+        Assert.Contains("ReadStarterBannerAsync, ReadPortalImageAsync, hostWords, businessKinds);", Read("src", "IPRO.Web", "Controllers", "BuilderApiController.cs"));   // 818: and what the builder asked for
         Assert.Contains("if (!path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return null;", Read("src", "IPRO.Web", "Controllers", "BuilderApiController.cs"));
         Assert.Contains("ReadStarterBannerAsync, ReadPortalImageAsync);", Read("src", "IPRO.Admin", "Controllers", "BuilderImportsController.cs"));
     }

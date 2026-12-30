@@ -255,6 +255,7 @@
     var blog = Model.BlogByBlockId.GetValueOrDefault(block.Id);
     if (blog != null)
     {
+      var blogCards = block.LayoutVariant == "cards" && blog.SelectedPost == null;   // 818 (decision 94)
       <section class="ep-section"><div class="ep-inner">
         @if(!string.IsNullOrWhiteSpace(block.Subheading)){<div class="ep-kicker">@block.Subheading</div>}
         @if(!string.IsNullOrWhiteSpace(block.Heading)){<h2>@block.Heading</h2>}
@@ -276,7 +277,7 @@
         }
         else
         {
-          <div style="display:grid;gap:30px;margin-top:24px">
+          <div style="display:grid;gap:30px;margin-top:24px;@(blogCards ? "grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))" : null)">
             @foreach (var post in blog.Posts)
             {
               <article>
