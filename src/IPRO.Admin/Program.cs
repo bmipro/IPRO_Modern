@@ -465,6 +465,7 @@ using (var scope = app.Services.CreateScope())
     // 495: the Generic edition's own six starter pages (one-time, its own guard).
     await StartupGuard.RunStepAsync("WebsiteStarterContentSeeder.SeedGenericEditionAsync", () => WebsiteStarterContentSeeder.SeedGenericEditionAsync(db, seedLogger), db, app.Logger);
     await StartupGuard.RunStepAsync("WebsiteStarterPackSeeder.SeedAsync", () => WebsiteStarterPackSeeder.SeedAsync(db, seedLogger), db, app.Logger);
+    await StartupGuard.RunStepAsync("WebsiteStarterAboutSeeder.SeedAsync", () => WebsiteStarterAboutSeeder.SeedAsync(db, seedLogger), db, app.Logger);
 
     // LAST, after every schema repair and seeder: report any model relationship whose foreign key
     // the database does not enforce and that is not in the known baseline (auditor 5, F14). Never

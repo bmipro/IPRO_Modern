@@ -27,7 +27,9 @@ The request page has a form with the questions that kind of business asks; answe
 can change the questions there. **Tips** holds three short articles written for your customers; edit or remove them
 under **Articles**. **Book a Visit** also carries the online booking section, which shows your free times once you
 switch **Online Booking** on. An office (a lawyer, a consultant), or a line of work iPro cannot place, starts with
-the general pages: Home, About, Testimonials, Contact, Free Newsletter, Request Meeting and Resources. Every page is
+the general pages: Home, About, Testimonials, Contact, Free Newsletter, Request Meeting and Resources. Whatever your
+kind of business, the **About** page ends with a short invitation and a button, to your request page or to Contact;
+change its words or remove it like any other section. Every page is
 yours to change, and the set-up below rewrites Home, Services, About and Contact from your own answers. A website
 that already exists is never changed by this.
 

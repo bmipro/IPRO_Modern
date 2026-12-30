@@ -374,6 +374,9 @@ at sign-up: six pages, one request form, three articles. Such an account gets it
 - Switch off every page of a set and accounts of that kind get the "Generic" set again, whole.
 - A line of work iPro cannot place, and every office (lawyer, consultant), keeps the "Generic" set.
 - No existing website changes when a set is edited: a set is copied to a website when the website is made.
+- Every starter set's **About** page (the five above, "Generic", "All" and the three editions) was given a call to
+  action as its last section, once: the request button for the five sets above, **Contact us** for the others. An
+  About page that already had a call to action was left alone, and one you remove stays removed.
 
 ### Starter Articles
 
