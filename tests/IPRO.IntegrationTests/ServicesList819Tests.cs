@@ -82,6 +82,7 @@ public class ServicesList819Tests
     public void The_writer_is_told_that_the_lines_in_a_services_body_are_samples()
     {
         Assert.Contains("are samples, not this business's services", FirstPagesWriter.SystemPrompt);
-        Assert.Contains("every Services block of the website gets the same list", FirstPagesWriter.SystemPrompt);
+        // 822: the same services everywhere, at two lengths (Services822Tests).
+        Assert.Contains("every Services block names the same services in the same order", FirstPagesWriter.SystemPrompt);
     }
 }

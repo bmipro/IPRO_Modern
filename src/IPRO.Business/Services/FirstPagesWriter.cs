@@ -26,9 +26,12 @@ public static class FirstPagesWriter
     };
 
     public const int HeadingMax = 120, SubheadingMax = 220, BodyMax = 1500, MaxBlocks = 24;
+    // 822 (decision 97): the Services page names every service, each with one sentence; every other Services
+    // section (the Home page's) names the first few, names only.
+    public const int HomeServices = 4, ServiceNameMax = 120, ServiceDetailMax = 160, ServicesRawMax = 4000;
 
     public sealed record Facts(string BusinessName, string City, string Province, FirstPagesAnswers Answers);
-    public sealed record Block(int Id, int PageId, string PageTitle, string Type, string Heading, string Subheading, string Body);
+    public sealed record Block(int Id, int PageId, string PageTitle, string Type, string Heading, string Subheading, string Body, bool ServicesPage = false);
 
     public static bool Covers(WebsitePage page) =>
         page.IsHomePage || PageSlugs.Contains((page.Slug ?? "").Trim().ToLowerInvariant());
@@ -36,7 +39,8 @@ public static class FirstPagesWriter
     public static List<Block> BlocksOf(IEnumerable<WebsitePage> pages) =>
         pages.Where(Covers).OrderBy(p => p.SortOrder)
             .SelectMany(p => p.Blocks.Where(b => b.IsVisible && BlockTypes.Contains(b.BlockType)).OrderBy(b => b.SortOrder)
-                .Select(b => new Block(b.Id, p.Id, p.Title, b.BlockType, b.Heading ?? "", b.Subheading ?? "", b.Body ?? "")))
+                .Select(b => new Block(b.Id, p.Id, p.Title, b.BlockType, b.Heading ?? "", b.Subheading ?? "", b.Body ?? "",
+                    string.Equals((p.Slug ?? "").Trim(), ServiceLines.ServicesSlug, StringComparison.OrdinalIgnoreCase))))
             .Take(MaxBlocks).ToList();
 
     public const string SystemPrompt =
@@ -53,7 +57,12 @@ public static class FirstPagesWriter
         "listed, in their words tidied up, nothing added. Every line names a service: a slogan or a promise ('On time, every time') " +
         "is not a service and never goes in this list. If the owner listed no services, return this block's body unchanged. " +
         "The lines already in a Services body are samples, not this business's services: when the owner listed services, no sample line " +
-        "stays unless the owner listed that service, and every Services block of the website gets the same list.\n" +
+        "stays unless the owner listed that service, and every Services block names the same services in the same order, the ones a " +
+        "customer asks for most first. A Services block marked \"detail\": \"full\" (the Services page) gives EVERY service the owner " +
+        "listed, each line as the service's name, a colon and a space, then ONE plain sentence of at most twenty words on what that " +
+        "service covers or when a customer needs it, such as 'Panel upgrades: Replacing an old panel or adding room for new circuits.' " +
+        "The sentence describes the kind of work in general terms: no number, price, time, brand, promise, credential, or anything " +
+        "about this business the owner did not give. A Services block without that mark gives the names only, one per line, no sentence.\n" +
         "- Text on the Home page: how working with this business goes, in terms of its line of work.\n" +
         "- Text on the About page: who the business is. Name the business. Say its line of work, the area it serves, who it serves, " +
         "how long it has been in business and what sets it apart, each ONLY if the owner gave it. ONE paragraph of three to five " +
@@ -102,6 +111,7 @@ public static class FirstPagesWriter
         text.Append(JsonSerializer.Serialize(blocks.Select(b => new
         {
             id = b.Id, page = b.PageTitle, type = b.Type, heading = b.Heading, subheading = b.Subheading, body = b.Body,
+            detail = b.Type == WebsiteBlockTypes.Services && b.ServicesPage ? "full" : null,
         })));
         return text.ToString();
     }
@@ -133,8 +143,9 @@ public static class FirstPagesWriter
             if (!byId.TryGetValue(id, out var block) || !seen.Add(id)) continue;
             var heading = Plain(Text(item, "heading"), HeadingMax, oneLine: true);
             var subheading = Plain(Text(item, "subheading"), SubheadingMax, oneLine: true);
-            var body = Plain(Text(item, "body"), BodyMax, oneLine: false);
-            if (block.Type == WebsiteBlockTypes.Services) body = OwnServices(body, block.Body, facts.Answers.Services);
+            var body = Plain(Text(item, "body"), block.Type == WebsiteBlockTypes.Services ? ServicesRawMax : BodyMax, oneLine: false);
+            if (block.Type == WebsiteBlockTypes.Services)
+                body = ServicesBody(OwnServices(body, block.Body, facts.Answers.Services), block, given);
             if (heading.Length == 0) continue;
             if (heading == block.Heading.Trim() && subheading == block.Subheading.Trim() && body == block.Body.Trim()) continue;
             if (ClaimNotGiven(heading + "\n" + subheading + "\n" + body, given, block) != null) continue;
@@ -144,16 +155,21 @@ public static class FirstPagesWriter
             page.Blocks.Add(new FirstPagesProposedBlock { BlockId = id, Heading = heading, Subheading = subheading, Body = body });
         }
 
-        // One list of services on the whole website: where the drafts for two Services blocks differ (the Home page
-        // named a service the Services page left out, the same staging try), every one of them gets the fullest list.
+        // One set of services on the whole website, told at two lengths (822, the owner's staging try: "the AI made the
+        // home page and services the same"): the Services page's section names every one, each with its sentence;
+        // every other Services section names the first few of that same list. A website without a Services page
+        // keeps the fullest list everywhere, names only, as before.
         if (!string.IsNullOrWhiteSpace(facts.Answers.Services))
         {
             var lists = proposed.SelectMany(p => p.Blocks)
                 .Where(b => byId[b.BlockId].Type == WebsiteBlockTypes.Services && b.Body.Length > 0).ToList();
-            if (lists.Count > 1)
+            var full = lists.FirstOrDefault(b => byId[b.BlockId].ServicesPage);
+            var source = full ?? lists.OrderByDescending(b => b.Body.Split('\n').Length).FirstOrDefault();
+            if (source != null)
             {
-                var fullest = lists.OrderByDescending(b => b.Body.Split('\n').Length).First().Body;
-                foreach (var list in lists) list.Body = fullest;
+                var names = source.Body.Split('\n').Select(ServiceLines.Name).Where(n => n.Length > 0).ToList();
+                foreach (var list in lists.Where(l => l != full))
+                    list.Body = string.Join("\n", full != null ? names.Take(HomeServices) : names);
             }
         }
         return proposed;
@@ -167,14 +183,34 @@ public static class FirstPagesWriter
     {
         if (string.IsNullOrWhiteSpace(listed)) return body;
         var own = ServiceWords(listed).ToHashSet();
-        var samples = (sample ?? "").Split('\n').Select(ServiceKey).Where(k => k.Length > 0).ToHashSet();
+        var samples = (sample ?? "").Split('\n').Select(l => ServiceKey(ServiceLines.Name(l))).Where(k => k.Length > 0).ToHashSet();
         var lines = body.Split('\n')
-            .Where(l => l.Length > 0 && (!samples.Contains(ServiceKey(l)) || ServiceWords(l).All(own.Contains))).ToList();
+            .Where(l => l.Length > 0 && (!samples.Contains(ServiceKey(ServiceLines.Name(l))) || ServiceWords(ServiceLines.Name(l)).All(own.Contains))).ToList();
         if (lines.Count == 0)
             lines = listed.Split(new[] { ',', ';', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries)
                 .Select(l => Plain(l, 120, oneLine: true)).Where(l => l.Length > 0)
                 .Select(l => char.ToUpperInvariant(l[0]) + l[1..]).ToList();
         return string.Join("\n", lines);
+    }
+
+    // A Services body as it is stored: one service per line. On the Services page a line keeps the sentence the AI
+    // wrote after the name ("Name: sentence", ServiceLines), unless the sentence states something the owner did not
+    // give (a number, a licence, a guarantee: ClaimNotGiven), in which case the name stands alone. Anywhere else a
+    // line is the name alone. Sentences are let go from the last line up until the body fits.
+    internal static string ServicesBody(string body, Block block, string givenLower)
+    {
+        var lines = new List<string>();
+        foreach (var line in ServiceLines.Of(body))
+        {
+            var name = line.Name.Length > ServiceNameMax ? line.Name[..ServiceNameMax].TrimEnd() : line.Name;
+            if (name.Length == 0) continue;
+            var detail = block.ServicesPage && line.HasDetail && ClaimNotGiven(line.Detail, givenLower, block) == null ? line.Detail : "";
+            if (detail.Length > ServiceDetailMax) detail = detail[..ServiceDetailMax].TrimEnd();
+            lines.Add(detail.Length > 0 ? name + ": " + detail : name);
+        }
+        for (var i = lines.Count - 1; i >= 0 && string.Join("\n", lines).Length > BodyMax; i--) lines[i] = ServiceLines.Name(lines[i]);
+        var text = string.Join("\n", lines);
+        return text.Length > BodyMax ? text[..BodyMax].TrimEnd() : text;
     }
 
     private static readonly Regex NotLetters = new(@"[^\p{L}\p{Nd}]+", RegexOptions.Compiled);

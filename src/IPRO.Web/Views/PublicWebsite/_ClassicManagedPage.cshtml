@@ -63,6 +63,10 @@
   .classic-managed .cp-list { margin:24px 0 0; padding:0; list-style:none; display:grid; grid-template-columns:1fr 1fr; gap:0 28px; }
   .classic-managed .cp-list li { padding:13px 0; border-bottom:1px solid var(--line); font-weight:700; }
   .classic-managed .cp-list i { color:var(--site-theme); width:24px; }
+  .classic-managed .svc-detail { font-weight:400; font-size:.95em; line-height:1.5; margin-top:6px; opacity:.88; }
+  .classic-managed .cp-list .svc-detail { margin-left:24px; }
+  .classic-managed .svc-all { margin:22px 0 0; font-weight:700; }
+  .classic-managed .svc-all a { color:var(--site-theme-ink); }
   .classic-managed .cp-quote { border-left:4px solid var(--site-theme); padding:18px 20px; margin:18px 0; background:#f7f9fc; font-family:Georgia,serif; }
   .classic-managed .cp-quote-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin-top:18px; }
   .classic-managed .cp-quote-grid .cp-quote { margin:0; }
@@ -129,20 +133,21 @@
   }
   else if(block.BlockType == IPRO.Entities.WebsiteBlockTypes.Services)
   {
-    var items=block.Body.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
+    var items=IPRO.Entities.ServiceLines.Of(block.Body); var allServices=IPRO.Entities.ServiceLines.PageToLinkTo(Model.Pages, Model.CurrentPage);
     <section class="cp-section cp-alt"><div class="cp-kicker" lang="@en">Services</div><h2 class="h2 fw-bold">@block.Heading</h2><p class="cp-copy">@block.Subheading</p>
       @if(block.LayoutVariant == "cards")
       {
-        <div class="cp-card-grid">@foreach(var item in items){<div class="cp-service-card"><i class="fas fa-check-circle"></i><div class="fw-bold">@item</div></div>}</div>
+        <div class="cp-card-grid">@foreach(var item in items){<div class="cp-service-card"><i class="fas fa-check-circle"></i><div class="fw-bold">@item.Name</div>@if(item.HasDetail){<div class="svc-detail">@item.Detail</div>}</div>}</div>
       }
       else if(block.LayoutVariant == "icons")
       {
-        <div class="cp-icon-row">@foreach(var item in items){<div><i class="fas fa-check-circle"></i><div class="fw-bold">@item</div></div>}</div>
+        <div class="cp-icon-row">@foreach(var item in items){<div><i class="fas fa-check-circle"></i><div class="fw-bold">@item.Name</div>@if(item.HasDetail){<div class="svc-detail">@item.Detail</div>}</div>}</div>
       }
       else
       {
-        <ul class="cp-list">@foreach(var item in items){<li><i class="fas fa-check-circle"></i>@item</li>}</ul>
+        <ul class="cp-list">@foreach(var item in items){<li><i class="fas fa-check-circle"></i>@(item.Name)@if(item.HasDetail){<div class="svc-detail">@item.Detail</div>}</li>}</ul>
       }
+      @if(allServices!=null){<p class="svc-all"><a href="@PageHref(allServices.Slug)" lang="@en">@IPRO.Entities.ServiceLines.SeeAll</a></p>}
     </section>
   }
   else if(block.BlockType == IPRO.Entities.WebsiteBlockTypes.Maps){

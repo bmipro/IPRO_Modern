@@ -19,6 +19,25 @@ public class AnthropicAiSuggestionService : IAiSuggestionService
     // 730: four pages of wording take longer than one sentence or one article; it runs in a background job, never in a request.
     private static readonly HttpClient LongHttp = new() { Timeout = TimeSpan.FromSeconds(90) };
     public const int FirstPagesMaxTokens = 4000;
+    // 822: a model that thinks before it answers (every current one but Haiku 4.5) spends part of max_tokens on
+    // that thinking, so its ceiling leaves room for both; and it takes an effort level, which Haiku 4.5 refuses.
+    public const int FirstPagesThinkingMaxTokens = 16000;
+    public static bool ThinksByDefault(string model) => !model.StartsWith("claude-haiku-4-5", StringComparison.OrdinalIgnoreCase);
+    // Decision 98 (2027-01-01, after the owner read its drafts on the work PC): Claude Sonnet 5.6 writes a website's
+    // first pages. The setting Ai:FirstPagesModel still names another model without a release.
+    public const string FirstPagesDefaultModel = "claude-sonnet-5-6";
+    public static string FirstPagesModelOf(AiSettings settings) =>
+        string.IsNullOrWhiteSpace(settings.FirstPagesModel) ? FirstPagesDefaultModel : settings.FirstPagesModel.Trim();
+    // A request a safety classifier declines comes back as an ordinary answer with stop_reason "refusal". The
+    // models that can decline this way take "fallbacks": "default" (beta server-side-fallback-2026-07-01), which
+    // has Anthropic run the same request again on its recommended substitute inside the same call. The Haiku
+    // models take no such parameter.
+    public const string FallbackBeta = "server-side-fallback-2026-07-01";
+    public static bool TakesFallbacks(string model) =>
+        model.StartsWith("claude-sonnet-5-5", StringComparison.OrdinalIgnoreCase)
+        || model.StartsWith("claude-sonnet-5-6", StringComparison.OrdinalIgnoreCase)
+        || model.StartsWith("claude-opus-5", StringComparison.OrdinalIgnoreCase)
+        || model.StartsWith("claude-fable-5", StringComparison.OrdinalIgnoreCase);
 
     private readonly AiSettings _settings;
     private readonly ILogger<AnthropicAiSuggestionService> _logger;
@@ -145,9 +164,11 @@ public class AnthropicAiSuggestionService : IAiSuggestionService
     // connection broke after the request was on its way (Anthropic may still finish it), or a good answer came
     // back that could not be read.
     public Task<AiActionReasonResult> DraftFirstPagesAsync(string systemPrompt, string userMessage, CancellationToken cancellationToken = default) =>
-        CallAnthropicAsync(systemPrompt, userMessage, FirstPagesMaxTokens, cancellationToken, LongHttp);
+        CallAnthropicAsync(systemPrompt, userMessage,
+            ThinksByDefault(FirstPagesModelOf(_settings)) ? FirstPagesThinkingMaxTokens : FirstPagesMaxTokens,
+            cancellationToken, LongHttp, FirstPagesModelOf(_settings));
 
-    private async Task<AiActionReasonResult> CallAnthropicAsync(string systemPrompt, string userMessage, int maxTokens, CancellationToken cancellationToken, HttpClient? client = null)
+    private async Task<AiActionReasonResult> CallAnthropicAsync(string systemPrompt, string userMessage, int maxTokens, CancellationToken cancellationToken, HttpClient? client = null, string? model = null)
     {
         if (!IsConfigured())
         {
@@ -157,17 +178,20 @@ public class AnthropicAiSuggestionService : IAiSuggestionService
         var answered = false;
         try
         {
-            var payload = new
+            var useModel = string.IsNullOrWhiteSpace(model) ? Model : model;
+            var messages = new[] { new { role = "user", content = userMessage } };
+            var fallbacks = useModel != Model && TakesFallbacks(useModel);
+            var payload = new Dictionary<string, object>
             {
-                model = Model,
-                max_tokens = maxTokens,
-                system = systemPrompt,
-                messages = new[] { new { role = "user", content = userMessage } }
+                ["model"] = useModel, ["max_tokens"] = maxTokens, ["system"] = systemPrompt, ["messages"] = messages,
             };
+            if (useModel != Model && ThinksByDefault(useModel)) payload["output_config"] = new { effort = "medium" };
+            if (fallbacks) payload["fallbacks"] = "default";
 
             using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.anthropic.com/v1/messages");
             request.Headers.Add("x-api-key", _settings.AnthropicApiKey);
             request.Headers.Add("anthropic-version", "2023-06-01");
+            if (fallbacks) request.Headers.Add("anthropic-beta", FallbackBeta);
             request.Content = JsonContent.Create(payload);
 
             using var response = await (client ?? Http).SendAsync(request, cancellationToken);
@@ -185,10 +209,21 @@ public class AnthropicAiSuggestionService : IAiSuggestionService
             // The use is read first, so an answer whose text cannot be read still records what it cost.
             var inputTokens = json.TryGetProperty("usage", out var usage) && usage.TryGetProperty("input_tokens", out var inTok) ? inTok.GetInt32() : 0;
             var outputTokens = json.TryGetProperty("usage", out usage) && usage.TryGetProperty("output_tokens", out var outTok) ? outTok.GetInt32() : 0;
+            // Declined by a safety classifier, the substitute included: an answer with nothing to use. It is told
+            // apart in the log from an answer that could not be read.
+            if (json.TryGetProperty("stop_reason", out var stop) && stop.ValueKind == JsonValueKind.String && stop.GetString() == "refusal")
+            {
+                _logger.LogWarning("Anthropic API declined the request (stop_reason refusal) on {Model}.", useModel);
+                return new AiActionReasonResult(null, inputTokens, outputTokens) { Failure = AiFailure.MayBeBilled };
+            }
             string? text = null;
             try
             {
-                text = json.GetProperty("content")[0].GetProperty("text").GetString();
+                // The text blocks of the answer, whichever place they hold: a model that thinks first puts a
+                // thinking block ahead of its text (822).
+                text = string.Concat(json.GetProperty("content").EnumerateArray()
+                    .Where(b => b.TryGetProperty("type", out var kind) && kind.GetString() == "text")
+                    .Select(b => b.GetProperty("text").GetString()));
             }
             catch (Exception ex)
             {

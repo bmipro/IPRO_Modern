@@ -68,6 +68,10 @@
   .editorial-page .ep-list { display:grid; gap:0; }
   .editorial-page .ep-list-item { padding:24px 0; border-bottom:1px solid #d9d3c9; font:700 20px/1.4 Georgia,serif; }
   .editorial-page .ep-list-item span { display:inline-flex; width:34px; color:var(--site-theme-ink); font:800 12px Arial,sans-serif; }
+  .editorial-page .svc-detail { font:400 16px/1.55 Arial,sans-serif; margin-top:6px; opacity:.88; }
+  .editorial-page .ep-list-item .svc-detail { margin-left:34px; }
+  .editorial-page .svc-all { margin:18px 0 0; font-weight:700; }
+  .editorial-page .svc-all a { color:var(--site-theme-ink); }
   .editorial-page .ep-image { width:100%; max-height:540px; object-fit:cover; margin-top:26px; }
   .editorial-page .ep-quote { font:italic 27px/1.55 Georgia,serif; padding:26px 0; border-bottom:1px solid #d9d3c9; }
   .editorial-page .ep-quote-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; }
@@ -126,19 +130,19 @@
   }
   else if(block.BlockType == IPRO.Entities.WebsiteBlockTypes.Services)
   {
-    var items=block.Body.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
-    <section class="ep-section ep-alt"><div class="ep-inner ep-feature @(index%2==0?"reverse":"")"><div class="ep-heading"><div class="ep-kicker" lang="@en">Services</div><h2>@block.Heading</h2><p class="ep-copy">@block.Subheading</p></div>
+    var items=IPRO.Entities.ServiceLines.Of(block.Body); var allServices=IPRO.Entities.ServiceLines.PageToLinkTo(Model.Pages, Model.CurrentPage);
+    <section class="ep-section ep-alt"><div class="ep-inner ep-feature @(index%2==0?"reverse":"")"><div class="ep-heading"><div class="ep-kicker" lang="@en">Services</div><h2>@block.Heading</h2><p class="ep-copy">@block.Subheading</p>@if(allServices!=null){<p class="svc-all"><a href="@PageHref(allServices.Slug)" lang="@en">@IPRO.Entities.ServiceLines.SeeAll</a></p>}</div>
       @if(block.LayoutVariant == "cards")
       {
-        <div class="ep-card-grid">@foreach(var item in items){<div class="ep-service-card"><i class="fas fa-check"></i><div>@item</div></div>}</div>
+        <div class="ep-card-grid">@foreach(var item in items){<div class="ep-service-card"><i class="fas fa-check"></i><div>@if(item.HasDetail){<strong>@item.Name</strong><div class="svc-detail">@item.Detail</div>}else{@item.Name}</div></div>}</div>
       }
       else if(block.LayoutVariant == "icons")
       {
-        <div class="ep-icon-row">@foreach(var item in items){<div><i class="fas fa-check"></i><div>@item</div></div>}</div>
+        <div class="ep-icon-row">@foreach(var item in items){<div><i class="fas fa-check"></i><div>@if(item.HasDetail){<strong>@item.Name</strong><div class="svc-detail">@item.Detail</div>}else{@item.Name}</div></div>}</div>
       }
       else
       {
-        <div class="ep-list">@for(var i=0;i<items.Length;i++){<div class="ep-list-item"><span>@((i+1).ToString("00"))</span>@items[i]</div>}</div>
+        <div class="ep-list">@for(var i=0;i<items.Count;i++){<div class="ep-list-item"><span>@((i+1).ToString("00"))</span>@(items[i].Name)@if(items[i].HasDetail){<div class="svc-detail">@items[i].Detail</div>}</div>}</div>
       }
     </div></section>
   }

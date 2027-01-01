@@ -42,6 +42,7 @@ else if (asking)
       </div>
       <div class="mb-3">
         <label for="fpServices" class="form-label fw-semibold">What services do you offer?</label>
+        @await Html.PartialAsync("_TypicalServices", ("fpProfession", "fpServices"))
         <textarea id="fpServices" name="Services" class="form-control" rows="4" maxlength="@FirstPagesAnswers.ServicesMax" placeholder="One a line, in your own words">@Model.Form.Services</textarea>
         <div class="form-text">Only what you list here is named on your pages.</div>
       </div>

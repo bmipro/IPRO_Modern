@@ -164,6 +164,7 @@ A new account is offered this on the Dashboard for its first 30 days: **We can w
 
 1. Open **Write my first pages** from the Dashboard.
 2. Answer what you like: your line of work (pick from the list or type your own), your services (one a line), the area you cover, your years in business, who your customers are and what sets you apart. Every question is optional.
+   - Once your line of work is filled in, **Common services in your line of work** appears above the services box. Tick the ones you offer: each is added to your answer as its own line, where you can change its wording or add services of your own. Untick one to take it out. If you change your line of work, the services you ticked for the earlier one are taken out when you leave that box; lines you typed or reworded yourself stay.
 3. Select **Write my pages**. The wording is drafted in the background, usually in under a minute. Your website does not change.
 4. For each page (Home, About, Services, Contact), read **New wording** beside **The page now**, then select **Use this** or **Keep what I have**.
 5. To change any wording afterwards, open **Pages** and edit the page as usual.
@@ -172,6 +173,7 @@ What to know:
 
 - Your answers, your business name and your city are sent to our AI provider, Anthropic (United States), to draft the pages. Nothing else is sent.
 - Only the wording of the blocks your pages already have is drafted. The layout, pictures, buttons and forms stay as they are.
+- **Your services, at two lengths.** Your **Services** page names every service you listed, each with one plain sentence on what it covers. Your **Home** page names the first four, and a **See all services** link under them leads to the Services page. Only the services you listed or ticked are named.
 - The draft uses only what you typed. A licence, an award, a guarantee or a number is mentioned only if you wrote it yourself; a passage that states one you did not give is left out and that part of the page keeps its present wording.
 - It is a first draft, not advice. Read it before you use it.
 - **Skip** leaves your pages as they are, and it is not final: open **Write my pages with AI** on the Pages screen and choose **Have them drafted after all**.
@@ -531,7 +533,7 @@ The block appears on your site once it has at least one item.
 
 Services, Call to Action, Text, Review Badge, Social links, Testimonial Submission Form, Map, Photo Gallery, and Price List / Menu blocks offer a **Layout** dropdown independent of your selected template:
 
-- **Services**: Cards, List, or Icons.
+- **Services**: Cards, List, or Icons. Each line of **Items** is one service. To put a short description under a service, type it on the same line after the name and a colon, as in `Panel upgrades: Replacing an old panel or adding room for new circuits.` A line without a colon is drawn as the name alone. When a Services block sits on a page other than your **Services** page, and that page is published, a **See all services** link is shown under the list.
 - **Call to Action**: Banner, Card, or Split.
 - **Text**: Image on the left or Image on the right — only takes effect when the block has an image selected.
 - **Review Badge**: Badge (a centered card) or Banner (a full-width, colored strip matching your Call to Action banner style).

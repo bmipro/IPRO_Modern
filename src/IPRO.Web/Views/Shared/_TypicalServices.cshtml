@@ -1,0 +1,15 @@
+@using IPRO.Entities
+@model (string Work, string Answer)
+@* 822 (decision 97): the services this line of work usually offers, as boxes to tick. Model: the ids of the line-of-work
+   box and of the answer box. The boxes are drawn by typical-services.js from TypicalServices, for the line of work as
+   it is typed; a tick writes its line into the answer box, so the answer stays the one thing that is saved and the
+   promise under it ("only what you list here is named on your pages") holds. Hidden until a line of work with a list
+   is named, and without the script the screen is the answer box alone. *@
+<fieldset id="typical-@Model.Answer" class="border rounded p-3 mb-2 bg-light" data-typical-work="@Model.Work" data-typical-answer="@Model.Answer" hidden>
+  <legend class="fs-6 fw-semibold mb-1 float-none w-auto">Common services in your line of work</legend>
+  <p class="small text-muted mb-2">Tick the ones you offer. Each is added to your answer below, where you can change its wording or add your own.</p>
+  <div data-typical-list style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.25rem 1rem"></div>
+  <p class="small text-danger mb-0 mt-2" data-typical-full role="status" hidden>Your answer is full. Shorten it to add more.</p>
+</fieldset>
+<script type="application/json" id="typicalServicesData">@Html.Raw(TypicalServices.Json())</script>
+<script src="~/js/typical-services.js" asp-append-version="true"></script>
