@@ -139,7 +139,7 @@ public class BuilderBeta585Tests
         Assert.Equal("Sample Bakery", opened["site"]!.GetValue<string>());
         Assert.Equal(free, opened["address"]!.GetValue<string>());
         Assert.Equal("#1457d9", opened["accent"]!.GetValue<string>());
-        Assert.Equal("https://portal.example.test/portal/Support/Article/website-builder#try-the-new-builder-beta", opened["help"]!.GetValue<string>());
+        Assert.Equal("https://portal.example.test/portal/Support/Article/website-builder#the-website-builder", opened["help"]!.GetValue<string>());
         // 614: and what the builder needs to draw the page in the site's own design.
         var owner = await db.AgentUsers.AsNoTracking().SingleAsync(a => a.Id == seeded.Site.AgentUserId);
         var siteLook = opened["look"]!;

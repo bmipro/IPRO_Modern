@@ -1,7 +1,7 @@
 # Privacy Policy
 
 **iPro Advisers Inc.**
-Effective date: **15 February 2012** · Last updated: 21 December 2026
+Effective date: **15 February 2012** · Last updated: 1 January 2027
 
 > **Working copy for maintainers.** This is the text published at `/privacy`; what the site shows is
 > `src/IPRO.Web/Views/Shared/_LegalPrivacy.cshtml`, and the two are kept in step.
@@ -198,6 +198,9 @@ responsible for having permission to email the people you upload.
 - **Backups** — expire on their own cycle, after which deleted data is gone from those too.
 - **Unsubscribe records** — kept after deletion of the underlying contact where needed, so we
   do not accidentally start emailing someone again.
+- **The website builder** — If you use the website builder, it keeps a working copy of your pages (your
+  draft and its earlier versions) until 90 days after you last opened it, then deletes it. Your previous
+  website is kept for 90 days after a change made from the builder, so you can put it back.
 
 ## 7. How we protect it
 

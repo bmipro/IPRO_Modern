@@ -360,6 +360,8 @@ builder.Services.Configure<StaticFileOptions>(IPRO.Utility.LocalLibraries.LongCa
 builder.Services.AddResponseCompression(IPRO.Utility.LocalLibraries.Compression);
 
 var app = builder.Build();
+// 823: whether the builder still carries the word Beta in the adviser's portal.
+IPRO.Web.Infrastructure.BuilderWords.Configure(app.Configuration[IPRO.Web.Infrastructure.BuilderWords.Setting]);
 // 683 (audit 2026-11-26, A02-07): a setup-fee waiver's last day ends on the platform's clock (BillingRule.IsSetupFeeWaivedOn).
 IPRO.Entities.BillingRule.WaiverZone = IPRO.DataAccess.AgentLocalTime.Zone(app.Configuration["Admin:TimeZone"]);
 

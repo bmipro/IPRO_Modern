@@ -71,7 +71,8 @@ public class PrivacyPolicyTests
     public void Both_copies_carry_the_same_last_updated_date(string file)
     {
         var text = Read(file);
-        Assert.Contains("Last updated: 21 December 2026", text);   // 730: the lawyer's wording of 21 December
+        Assert.Contains("Last updated: 1 January 2027", text);   // 823: the website builder's 90 days (decision 102)
+        Assert.DoesNotContain("Last updated: 21 December 2026", text);   // 730: the lawyer's wording of 21 December
         Assert.DoesNotContain("Last updated: 19 November 2026", text);   // 529: the pop-up's cookie named
         Assert.Contains("ipro_popup_seen", text);
         Assert.DoesNotContain("Last updated: 18 November 2026", text);   // 528: the two visitor cookies named

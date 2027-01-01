@@ -58,7 +58,7 @@ public static class HelpLinks
         ["EmailActivity"] = new(StringComparer.OrdinalIgnoreCase) { ["*"] = Article("email-activity", "Help: email activity") },
 
         // 585: the new website builder (Beta): its review and its way in.
-        ["WebsiteBuilder"] = new(StringComparer.OrdinalIgnoreCase) { ["*"] = Article("website-builder", "Help: the new builder (Beta)", "try-the-new-builder-beta") },
+        ["WebsiteBuilder"] = new(StringComparer.OrdinalIgnoreCase) { ["*"] = Article("website-builder", "Help: the website builder", "the-website-builder") },
         // 730: "Write my first pages" (opened from the Dashboard of a new account).
         ["FirstPages"] = new(StringComparer.OrdinalIgnoreCase) { ["*"] = Article("website-builder", "Help: your first pages", "write-my-first-pages") },
         // 810 (decision 84): the guided set-up (your business, your look, your pages).

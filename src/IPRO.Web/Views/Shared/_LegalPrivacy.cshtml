@@ -27,7 +27,7 @@
   Effective date:
   @if (string.IsNullOrWhiteSpace(effDate)) { <span class="lg-todo">SET ON PUBLICATION</span> }
   else { <strong>@effDate</strong> }
-  &nbsp;&middot;&nbsp; Last updated: 21 December 2026
+  &nbsp;&middot;&nbsp; Last updated: 1 January 2027
 </p>
 
 <h2>The short version</h2>
@@ -205,6 +205,11 @@ having permission to email the people you upload.</p>
   <li><strong>Backups</strong> &mdash; expire on their own cycle, after which deleted data is gone from those too.</li>
   <li><strong>Unsubscribe records</strong> &mdash; kept after deletion of the underlying contact where needed, so we do not
       accidentally start emailing someone again.</li>
+  @* 823, decision 102 (the owner approved this wording 2027-01-01). The two figures are the code's own: the builder's
+     HostingOptions.KeepDays and iPro's BuilderBeta.KeepDays. *@
+  <li><strong>The website builder</strong> &mdash; If you use the website builder, it keeps a working copy of your pages (your
+      draft and its earlier versions) until 90 days after you last opened it, then deletes it. Your previous website is
+      kept for 90 days after a change made from the builder, so you can put it back.</li>
 </ul>
 
 <h2>7. How we protect it</h2>

@@ -57,6 +57,32 @@ public class WebsiteBuilderController : Controller
                && (uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback)) ? value : null;
     }
 
+    // 823 (R3-8). "Not answering" is an ANSWER that says the app is down: the host's 5xx for an app that is broken
+    // or starting badly, or its 403 for an app that is stopped. No answer at all within the wait (a slow first
+    // start, a name that does not resolve on a developer's computer) decides nothing: the adviser's own browser
+    // tries, as it always did, so a builder that is only waking up is never refused.
+    public const string BuilderNotAnsweringMessage =
+        "The builder is not answering right now. Your website is not affected. Please try again in a few minutes.";
+    public static bool NotAnswering(System.Net.HttpStatusCode status) => (int)status >= 500 || status == System.Net.HttpStatusCode.Forbidden;
+    public static readonly TimeSpan BuilderHealthWait = TimeSpan.FromSeconds(6);
+
+    private async Task<bool> BuilderNotAnsweringAsync(string builder)
+    {
+        try
+        {
+            var factory = _services.GetService(typeof(IHttpClientFactory)) as IHttpClientFactory;
+            if (factory == null) return false;
+            using var client = factory.CreateClient();
+            client.Timeout = BuilderHealthWait;
+            using var response = await client.GetAsync(builder + "/health", HttpContext.RequestAborted);
+            return NotAnswering(response.StatusCode);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Open(bool startFresh = false, bool auto = false)
     {
@@ -77,6 +103,15 @@ public class WebsiteBuilderController : Controller
         if (builder == null)
         {
             TempData["Error"] = "The new builder is not available here yet.";
+            return RedirectToAction("Index", "Website");
+        }
+        // 823 (R3-8): the builder is another app. When it is stopped or broken its host answers for it, and the
+        // adviser used to land on that host's own error page with no iPro sentence and no way back. Now iPro asks
+        // first and says so itself. No pass is issued, so nothing is spent.
+        if (await BuilderNotAnsweringAsync(builder))
+        {
+            _logger.LogWarning("Agent {AgentId} could not open the builder: its health address answered with an error", AgentId);
+            TempData["Error"] = BuilderNotAnsweringMessage;
             return RedirectToAction("Index", "Website");
         }
         // iPro TODO 753: the builder opens from the address the adviser signed in on -- iPro's own, or their own
