@@ -115,6 +115,9 @@ public class BookingPlanLost794Tests
         var view = File.ReadAllText(Path.Combine(RepoRoot(), "src", "IPRO.Web", "Views", "Booking", "BookedOnly.cshtml"));
         Assert.Contains("Online booking is not part of your plan now, so nobody can book a new meeting.", view);
         Assert.Contains("their reminders still go out", view);
+        // What needs the bigger plan is taking NEW bookings, said on a line of its own; moving and cancelling do not.
+        Assert.Contains("You can move or cancel each one below.</div>", view);
+        Assert.Contains("<div class=\"mt-1\">To take new bookings again: @Model.WhyClosed <a class=\"alert-link\" href=\"/portal/Billing\">Open Billing</a></div>", view);
         Assert.Contains("href=\"/portal/Booking/Move/@booking.Id\"", view);
         Assert.Contains("<form asp-action=\"Cancel\" method=\"post\">", view);
         Assert.Contains("href=\"/portal/Billing\"", view);

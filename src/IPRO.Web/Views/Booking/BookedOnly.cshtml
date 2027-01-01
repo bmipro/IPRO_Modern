@@ -9,7 +9,10 @@
 
 <div class="alert alert-warning border-0 shadow-sm" role="status">
   <div class="fw-semibold mb-1">Online booking is not part of your plan now, so nobody can book a new meeting.</div>
-  <div>The meetings already booked are still on, and their reminders still go out. You can move or cancel each one below. @Model.WhyClosed <a class="alert-link" href="/portal/Billing">Open Billing</a></div>
+  <div>The meetings already booked are still on, and their reminders still go out. You can move or cancel each one below.</div>
+  @* Its own line (the local look, 2027-01-01): joined to the sentence above, "This function is included in ..." read as if moving and
+     cancelling needed the bigger plan. *@
+  <div class="mt-1">To take new bookings again: @Model.WhyClosed <a class="alert-link" href="/portal/Billing">Open Billing</a></div>
 </div>
 
 <div class="card border-0 shadow-sm">
