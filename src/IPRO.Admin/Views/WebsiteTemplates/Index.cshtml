@@ -55,7 +55,7 @@
               </div>
             }
           </td>
-          <td><code>@template.TemplateKey</code><div class="small text-muted mt-1">@design.Renderer · v@design.Version</div></td>
+          <td><code>@template.TemplateKey</code><div class="small text-muted mt-1">@design.Renderer · v@(design.Version)</div></td>
           <td>@(string.IsNullOrWhiteSpace(template.BusinessType) ? "All" : template.BusinessType)</td>
           <td>
             <div class="fw-semibold">@item.WebsiteCount agent site@(item.WebsiteCount == 1 ? "" : "s")</div>

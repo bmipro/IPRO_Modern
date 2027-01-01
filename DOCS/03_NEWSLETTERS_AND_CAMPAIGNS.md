@@ -113,6 +113,10 @@ A recipient who marked the newsletter as spam reads **Reported spam**: it arrive
 
 The mail service's delivery reports update these results. Open tracking can be affected by privacy protection, image blocking, and email client behavior.
 
+**Delivered, but not in the main inbox list.** A newsletter is sent as bulk mail, with the one-click unsubscribe that Gmail and Yahoo require of it. Those mailbox providers often file such mail under a tab or folder of its own: **Promotions** in Gmail, **Newsletters** or **Offers** in Yahoo. It has arrived, and a search of the mailbox finds it. A client who moves one to the inbox, or adds your address to their contacts, usually gets the later ones in the inbox. Messages, document requests and invitations are sent one at a time and land in the inbox as ordinary mail.
+
+**An open in the first minute is not counted.** Mail servers and security tools often load a message the moment it arrives, before a person has seen it. So an open or a click in the first 60 seconds after sending is left out, for every kind of email. If you test on yourself, wait a minute before opening.
+
 ## Subscribers and Unsubscribe
 
 1. Open **Newsletter**.

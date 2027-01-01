@@ -68,10 +68,27 @@ public class BookingController : Controller
         return RedirectToAction("Index", "Billing");
     }
 
+    // 794 (audit 779-24). A plan that no longer has the client portal has no online booking either: nobody can book,
+    // and the set-up is closed. But the meetings already booked are still meetings: their reminders go on
+    // (BookingReminderJob), and the adviser could neither cancel nor move them here, because every action was sent to
+    // Billing. Now the booked meetings are listed with Cancel and Move, and nothing else. With none booked the screen
+    // goes to Billing as before.
+    public sealed record BookedOnlyModel(IReadOnlyList<Booking> Upcoming, string WhyClosed);
+
     [HttpGet]
     public async Task<IActionResult> Index()
     {
-        if (await GateAsync() is { } gate) return gate;
+        var access = await _entitlements.GetAccessAsync(AgentId, PackageFeatureCodes.ClientPortal);
+        if (!access.IsIncluded)
+        {
+            var booked = await UpcomingAsync();
+            if (booked.Count == 0)
+            {
+                TempData["Error"] = access.UpgradeMessage;
+                return RedirectToAction("Index", "Billing");
+            }
+            return View("BookedOnly", new BookedOnlyModel(booked, access.UpgradeMessage));
+        }
         var settings = await _db.BookingSettings.AsNoTracking().FirstOrDefaultAsync(s => s.AgentUserId == AgentId);
         return View(await ScreenAsync(FormOf(settings ?? new BookingSettings()), settings));
     }
@@ -181,7 +198,7 @@ public class BookingController : Controller
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Cancel(int id)
     {
-        if (await GateAsync() is { } gate) return gate;
+        // 794: not behind the plan. A meeting that is booked can always be cancelled by its adviser.
         var booking = await _db.Bookings.FirstOrDefaultAsync(b => b.Id == id && b.AgentUserId == AgentId);
         if (booking == null) return NotFound();
         var outcome = await _desk.CancelAsync(booking, byPerson: false, DateTime.UtcNow);
@@ -195,7 +212,7 @@ public class BookingController : Controller
     [HttpGet]
     public async Task<IActionResult> Move(int id, string? from, string? at)
     {
-        if (await GateAsync() is { } gate) return gate;
+        // 794: not behind the plan, as Cancel.
         var booking = await _db.Bookings.AsNoTracking().FirstOrDefaultAsync(b => b.Id == id && b.AgentUserId == AgentId && b.Status != BookingStatus.Held);
         if (booking == null || await _desk.ForAdviserAsync(AgentId) is not { } page) return NotFound();
         return await MoveViewAsync(page, booking, from, at, null);
@@ -204,7 +221,7 @@ public class BookingController : Controller
     [HttpPost, ActionName("Move"), ValidateAntiForgeryToken]
     public async Task<IActionResult> MoveTo(int id, string? at)
     {
-        if (await GateAsync() is { } gate) return gate;
+        // 794: not behind the plan, as Cancel.
         var booking = await _db.Bookings.FirstOrDefaultAsync(b => b.Id == id && b.AgentUserId == AgentId && b.Status != BookingStatus.Held);
         if (booking == null || await _desk.ForAdviserAsync(AgentId) is not { } page) return NotFound();
         if (BookingPicker.Time(at) is not { } startsAt) return await MoveViewAsync(page, booking, null, null, "Please pick a time.");
@@ -243,12 +260,18 @@ public class BookingController : Controller
         };
     }
 
-    private async Task<ScreenModel> ScreenAsync(SettingsForm form, BookingSettings? settings)
+    private async Task<List<Booking>> UpcomingAsync()
     {
         var zone = await AgentTimeZoneHelper.ResolveForAgentAsync(_db, AgentId);
         var now = AgentTimeZoneHelper.FromUtc(DateTime.UtcNow, zone);
-        var upcoming = await _db.Bookings.AsNoTracking().Where(b => b.AgentUserId == AgentId && b.Status == BookingStatus.Booked && b.StartsAt >= now)
+        return await _db.Bookings.AsNoTracking().Where(b => b.AgentUserId == AgentId && b.Status == BookingStatus.Booked && b.StartsAt >= now)
             .OrderBy(b => b.StartsAt).Take(50).ToListAsync();
+    }
+
+    private async Task<ScreenModel> ScreenAsync(SettingsForm form, BookingSettings? settings)
+    {
+        var zone = await AgentTimeZoneHelper.ResolveForAgentAsync(_db, AgentId);
+        var upcoming = await UpcomingAsync();
         var kinds = await _db.MeetingTypes.AsNoTracking().Where(t => t.AgentUserId == AgentId).OrderBy(t => t.SortOrder).ThenBy(t => t.Id).ToListAsync();
         var address = settings is { IsOn: true }
             ? $"{(await ClientPortalUrls.GetBaseUrlAsync(_db, AgentId, _configuration)).TrimEnd('/')}/PublicWebsite/Book/{settings.PublicKey}" : null;
